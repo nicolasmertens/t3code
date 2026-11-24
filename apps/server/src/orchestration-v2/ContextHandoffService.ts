@@ -23,6 +23,8 @@ import {
   renderHistory,
   selectHistory,
 } from "@t3tools/provider-core/server/handoffBudget";
+import { compileDeterministicShackleConclusion } from "@browne/shackles/conclusion";
+import type { WorkspaceGitGroundTruth } from "@browne/shackles/gitGroundTruth";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
@@ -97,6 +99,20 @@ export interface ContextHandoffServiceV2Shape {
     readonly toProviderInstanceId: ProviderInstanceId;
     readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
     readonly parentItems: ReadonlyArray<OrchestrationV2TurnItem>;
+    readonly createdAt: DateTime.Utc;
+  }) => Effect.Effect<OrchestrationV2ContextHandoff, ContextHandoffServiceV2Error>;
+  readonly prepareShackleConclusion: (input: {
+    readonly threadId: ThreadId;
+    readonly targetRunId: RunId;
+    readonly fromProviderThreadIds: ReadonlyArray<ProviderThreadId>;
+    readonly toProviderThreadId: ProviderThreadId;
+    readonly providerInstanceId: ProviderInstanceId;
+    readonly shackleIndex: number;
+    readonly coveredRunOrdinals: OrchestrationV2ContextHandoff["coveredRunOrdinals"];
+    readonly priorConclusionText?: string | null;
+    readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+    readonly gitGroundTruth?: WorkspaceGitGroundTruth | null;
+    readonly maxTokens?: number;
     readonly createdAt: DateTime.Utc;
   }) => Effect.Effect<OrchestrationV2ContextHandoff, ContextHandoffServiceV2Error>;
 }
@@ -609,11 +625,62 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
       } satisfies OrchestrationV2ContextHandoff;
     });
 
+    const prepareShackleConclusion = Effect.fn(
+      "orchestrationV2.contextHandoff.prepareShackleConclusion",
+    )(function* (input: Parameters<ContextHandoffServiceV2Shape["prepareShackleConclusion"]>[0]) {
+      const handoffId = yield* idAllocator.allocate
+        .contextHandoff({
+          threadId: input.threadId,
+          fromProviderInstanceId: input.providerInstanceId,
+          toProviderInstanceId: input.providerInstanceId,
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) =>
+              new ContextHandoffPrepareError({
+                threadId: input.threadId,
+                targetRunId: input.targetRunId,
+                fromProviderThreadIds: Array.from(input.fromProviderThreadIds),
+                toProviderThreadId: input.toProviderThreadId,
+                cause,
+              }),
+          ),
+        );
+      const compiled = compileDeterministicShackleConclusion({
+        threadId: input.threadId,
+        shackleIndex: input.shackleIndex,
+        coveredRunOrdinals: input.coveredRunOrdinals,
+        ...(input.priorConclusionText === undefined
+          ? {}
+          : { priorConclusionText: input.priorConclusionText }),
+        items: input.items,
+        ...(input.gitGroundTruth === undefined ? {} : { gitGroundTruth: input.gitGroundTruth }),
+        maxTokens: input.maxTokens ?? 2_000,
+      });
+      return {
+        id: handoffId,
+        transferId: null,
+        threadId: input.threadId,
+        targetRunId: input.targetRunId,
+        fromProviderThreadIds: Array.from(input.fromProviderThreadIds),
+        toProviderThreadId: input.toProviderThreadId,
+        coveredRunOrdinals: input.coveredRunOrdinals,
+        strategy: "shackle_conclusion",
+        status: "ready",
+        summaryMessageId: null,
+        summaryText: compiled.text,
+        createdByProviderInstanceId: null,
+        createdAt: input.createdAt,
+        updatedAt: input.createdAt,
+      } satisfies OrchestrationV2ContextHandoff;
+    });
+
     return ContextHandoffServiceV2.of({
       prepareLegacyImport,
       prepareForkDelta,
       prepareProviderHandoff,
       prepareSideChatContext,
+      prepareShackleConclusion,
     });
   },
 );

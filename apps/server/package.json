@@ -36,6 +36,8 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.321",
+    "@browne/core": "workspace:*",
+    "@browne/shackles": "workspace:*",
     "@cursor/sdk": "1.4.2",
     "@effect/platform-node": "catalog:",
     "@effect/platform-node-shared": "catalog:",

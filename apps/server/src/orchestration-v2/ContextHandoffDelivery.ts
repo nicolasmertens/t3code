@@ -49,12 +49,13 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       return { context: "", delivered: Effect.void, unsent: Effect.void, inlineHandoffs: [] };
     const budget = typeof input.budget === "number" ? input.budget : yield* input.budget;
     let coverage = pending
-      .map(
-        (handoff) =>
-          `Context handoff (${handoff.strategy === "fork_delta_summary" ? "merge_back / fork_delta_summary" : handoff.strategy}):\n${
-            handoff.history?.coverage ??
-            `From thread ${handoff.threadId}, runs ${handoff.coveredRunOrdinals.from}-${handoff.coveredRunOrdinals.to}. Recover history with t3_thread_read, view=activity, afterPosition=-1; paginate with afterPosition=nextPosition, and use itemId/textOffset for long items.`
-          }`,
+      .map((handoff) =>
+        handoff.strategy === "shackle_conclusion"
+          ? `Shackle link context (automatic fresh session; prior transcript archived on thread ${handoff.threadId}, runs ${handoff.coveredRunOrdinals.from}-${handoff.coveredRunOrdinals.to}):`
+          : `Context handoff (${handoff.strategy === "fork_delta_summary" ? "merge_back / fork_delta_summary" : handoff.strategy}):\n${
+              handoff.history?.coverage ??
+              `From thread ${handoff.threadId}, runs ${handoff.coveredRunOrdinals.from}-${handoff.coveredRunOrdinals.to}. Recover history with t3_thread_read, view=activity, afterPosition=-1; paginate with afterPosition=nextPosition, and use itemId/textOffset for long items.`
+            }`,
       )
       .join("\n");
     if (historyCost([], coverage) > Math.min(4_000, budget / 2)) {
@@ -73,10 +74,25 @@ export const deliverContextHandoffs = Effect.fn("orchestrationV2.deliverContextH
       .filter((handoff) => handoff.history === undefined)
       .map((handoff) => handoff.summaryText)
       .join("\n\n");
-    const fullCoverage =
-      oldContext && historyCost([], `${coverage}\n${oldContext}`) + 512 <= budget
-        ? `${coverage}\n${oldContext}`
-        : coverage;
+    const hasShackleConclusion = pending.some(
+      (handoff) => handoff.strategy === "shackle_conclusion",
+    );
+    let fullCoverage = coverage;
+    if (oldContext) {
+      if (historyCost([], `${coverage}\n${oldContext}`) + 512 <= budget) {
+        fullCoverage = `${coverage}\n${oldContext}`;
+      } else if (hasShackleConclusion) {
+        const overhead = historyCost([], `${coverage}\n...[budget trim]`) + 512;
+        const allowedContextBytes = Math.max(0, budget - overhead);
+        if (allowedContextBytes > 128) {
+          const trimmed = Buffer.from(oldContext, "utf8")
+            .subarray(0, allowedContextBytes)
+            .toString("utf8")
+            .replace(/\uFFFD$/u, "");
+          fullCoverage = `${coverage}\n${trimmed}\n...[budget trim]`;
+        }
+      }
+    }
     const selected = selectHistory({
       messages,
       coverage: fullCoverage,

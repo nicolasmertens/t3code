@@ -144,6 +144,11 @@ import {
   visibleConversationItems,
   visibleDeltaRunOrdinals,
 } from "./ContextHandoffService.ts";
+import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";
+import {
+  evaluateAndPrepareShackleRollover,
+  isAutoShackleFeatureEnabled,
+} from "../browne/ShackleRolloverHook.ts";
 import { notificationTurnItem } from "@t3tools/provider-core/server/notification";
 import {
   cancelledBeforeStart,
@@ -8766,7 +8771,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       pendingMergeBackTransfer === undefined &&
       (!isProviderSwitch || freshContext)
     ) {
-      const reusableProviderThread = freshContext ? undefined : activeProviderThread;
       const adapter = yield* providerAdapters.get(modelSelection.instanceId).pipe(
         Effect.mapError(
           (cause) =>
@@ -8777,6 +8781,49 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
         ),
       );
+      const nextProviderThreadId = idAllocator.derive.providerThread({
+        driver: adapter.driver,
+        nativeThreadId: `pending:${runId}`,
+      });
+      const canConsiderAutoShackle =
+        isAutoShackleFeatureEnabled() &&
+        !freshContext &&
+        !isProviderSwitch &&
+        activeProviderThread !== undefined &&
+        projection.thread.autoShackleDisabled !== true &&
+        command.scheduledTaskId === undefined &&
+        command.restartContinuationOfRunId === undefined &&
+        command.manualContinuationOfRunId === undefined &&
+        command.usageLimitContinuationOfRunId === undefined &&
+        !isSlashCommandMessage({ role: "user", text: dispatchText });
+      const shackleReleasableSessions = canConsiderAutoShackle
+        ? sessionsReleasedByFreshContext(projection, activeProviderThread)
+        : [];
+      let shackleBlockingBackgroundWork = false;
+      for (const candidateSession of shackleReleasableSessions) {
+        if (yield* sessionHasBackgroundWork(candidateSession, projection.providerThreads)) {
+          shackleBlockingBackgroundWork = true;
+          break;
+        }
+      }
+      const shackleRollover = canConsiderAutoShackle
+        ? yield* evaluateAndPrepareShackleRollover({
+            projection,
+            activeProviderThread,
+            nextProviderThreadId,
+            targetRunId: runId,
+            providerInstanceId: modelSelection.instanceId,
+            hasBlockingBackgroundWork: shackleBlockingBackgroundWork,
+            now,
+            contextHandoffService,
+            readHandoffItems,
+          }).pipe(mapDispatchError(command))
+        : null;
+      if (shackleRollover !== null) {
+        sessionsToDetach.push(...shackleReleasableSessions);
+      }
+      const reusableProviderThread =
+        freshContext || shackleRollover !== null ? undefined : activeProviderThread;
       const providerSessionId =
         reusableProviderThread?.providerSessionId ??
         (yield* mapDispatchError(command)(
@@ -8786,12 +8833,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             threadId: command.threadId,
           }),
         ));
-      const providerThreadId =
-        reusableProviderThread?.id ??
-        idAllocator.derive.providerThread({
-          driver: adapter.driver,
-          nativeThreadId: `pending:${runId}`,
-        });
+      const providerThreadId = reusableProviderThread?.id ?? nextProviderThreadId;
       const legacyImportHandoff = shouldPrepareLegacyImportHandoff({
         hasNativeHistory:
           activeProviderThread !== undefined && activeProviderThread.nativeThreadRef !== null,
@@ -8810,6 +8852,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             })
             .pipe(mapDispatchError(command))
         : null;
+      const initialHandoffIds = [
+        ...(legacyImportHandoff === null ? [] : [legacyImportHandoff.id]),
+        ...(shackleRollover === null ? [] : [shackleRollover.handoff.id]),
+      ];
       const providerThread: OrchestrationV2ProviderThread =
         reusableProviderThread === undefined
           ? {
@@ -8824,7 +8870,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               status: "not_loaded",
               firstRunOrdinal: ordinal,
               lastRunOrdinal: ordinal,
-              handoffIds: legacyImportHandoff === null ? [] : [legacyImportHandoff.id],
+              handoffIds: initialHandoffIds,
               forkedFrom: null,
               createdAt: now,
               updatedAt: now,
@@ -8880,7 +8926,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         startedAt: null,
         completedAt: null,
         checkpointId: null,
-        contextHandoffId: legacyImportHandoff?.id ?? null,
+        contextHandoffId: shackleRollover?.handoff.id ?? legacyImportHandoff?.id ?? null,
         ...(command.sourcePlanRef === undefined ? {} : { sourcePlanRef: command.sourcePlanRef }),
         ...(command.restartContinuationOfRunId === undefined
           ? {}
@@ -9026,6 +9072,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           providerInstanceId: modelSelection.instanceId,
           occurredAt: now,
           payload: legacyImportHandoff,
+        });
+      }
+      if (shackleRollover !== null) {
+        yield* emitEvent({
+          type: "context-handoff.updated",
+          threadId: command.threadId,
+          runId,
+          providerInstanceId: modelSelection.instanceId,
+          occurredAt: now,
+          payload: shackleRollover.handoff,
         });
       }
       yield* emitEvent({
