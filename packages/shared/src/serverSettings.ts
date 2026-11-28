@@ -410,6 +410,7 @@ export function applyServerSettingsPatch(
     // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
     sidebarQueuePreferences: sidebarQueuePreferencesPatch,
+    projectTagSettings: projectTagSettingsPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
     projectAutoPullOverrides: _legacyAutoPull,
     projectScriptOverrides: _legacyScripts,
@@ -618,6 +619,14 @@ export function applyServerSettingsPatch(
           sidebarQueuePreferences: {
             ...current.sidebarQueuePreferences,
             ...sidebarQueuePreferencesPatch,
+          },
+        }
+      : {}),
+    ...(projectTagSettingsPatch !== undefined
+      ? {
+          projectTagSettings: {
+            ...current.projectTagSettings,
+            ...projectTagSettingsPatch,
           },
         }
       : {}),
