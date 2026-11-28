@@ -12792,33 +12792,72 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
     }),
   );
 
-  it.effect("changes nothing while a thread in the folder is busy", () =>
-    Effect.gen(function* () {
-      const promotion = yield* ScratchThreadPromotion.ScratchThreadPromotion;
-      const projects = yield* ProjectService.ProjectService;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const { folder, createThread } = yield* setup("busy");
-      const threadId = yield* createThread("idle", folder);
-      const busyId = yield* createThread("delegate", folder);
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        createdBy: "user",
-        creationSource: "web",
-        commandId: CommandId.make("promotion-busy-message"),
-        threadId: busyId,
-        messageId: MessageId.make("promotion-busy-message"),
-        text: "Keep this run active.",
-        attachments: [],
-        modelSelection,
-        dispatchMode: { type: "start_immediately" },
-      });
+  it.effect(
+    "schedules promotion when a thread in the folder is busy and promotes once it finishes",
+    () =>
+      Effect.gen(function* () {
+        const promotion = yield* ScratchThreadPromotion.ScratchThreadPromotion;
+        const projects = yield* ProjectService.ProjectService;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const { folder, createThread } = yield* setup("busy");
+        const threadId = yield* createThread("idle", folder);
+        const busyId = yield* createThread("delegate", folder);
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("promotion-busy-message"),
+          threadId: busyId,
+          messageId: MessageId.make("promotion-busy-message"),
+          text: "Keep this run active.",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "start_immediately" },
+        });
 
-      const error = yield* promotion.promote({ threadId }).pipe(Effect.flip);
+        const scheduled = yield* promotion.promote({ threadId });
 
-      assert.equal(error.message, '"busy delegate" is still working. Finish or stop it first.');
-      assert.isTrue(Option.isNone(yield* projects.getByWorkspaceRoot(folder)));
-      assert.equal((yield* shellOf(threadId))?.projectId, SCRATCH_PROJECT_ID);
-    }),
+        assert.equal(scheduled.scheduled, true);
+        assert.deepEqual(yield* promotion.promote({ threadId }), scheduled);
+        for (let i = 0; i < 10; i++) yield* Effect.yieldNow;
+        assert.isTrue(Option.isNone(yield* projects.getByWorkspaceRoot(folder)));
+        assert.equal((yield* shellOf(threadId))?.projectId, SCRATCH_PROJECT_ID);
+
+        const busyProjection = yield* orchestrator.getThreadProjection(busyId);
+        const activeRun = busyProjection.runs[0]!;
+        const afterSeq = yield* orchestrator.getThreadEventSequence(threadId);
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          commandId: CommandId.make("promotion-busy-complete"),
+          events: [
+            {
+              id: EventId.make("promotion-busy-complete-run"),
+              type: "run.updated",
+              threadId: busyId,
+              runId: activeRun.id,
+              occurredAt: now,
+              payload: { ...activeRun, status: "completed", startedAt: now, completedAt: now },
+            },
+          ],
+        });
+
+        yield* orchestrator
+          .streamStoredEventsFrom({
+            threadId,
+            afterSequence: afterSeq,
+            eventType: "thread.metadata-updated",
+          })
+          .pipe(Stream.runHead);
+
+        const created = yield* projects.getById(scheduled.projectId);
+        assert.equal(Option.getOrUndefined(created)?.workspaceRoot, folder);
+        assert.equal(Option.getOrUndefined(created)?.title, "busy idle");
+        assert.equal((yield* shellOf(threadId))?.projectId, scheduled.projectId);
+        assert.equal((yield* shellOf(busyId))?.projectId, scheduled.projectId);
+        assert.isNull((yield* shellOf(threadId))?.worktreePath);
+        assert.isNull((yield* shellOf(busyId))?.worktreePath);
+      }),
   );
 
   it.effect("finishes a partial move from either thread", () =>
@@ -13121,7 +13160,7 @@ it.layer(layerThreadProjectMoveTest)("moving a thread to another project", (it) 
   );
 
   it.effect(
-    "rejects busy threads, missing/archived/scratch targets, and unlisted threads without mutating state",
+    "rejects missing/archived/scratch targets and unlisted threads without mutating state",
     () =>
       Effect.gen(function* () {
         const moveService = yield* ThreadProjectMove.ThreadProjectMove;
@@ -13191,25 +13230,284 @@ it.layer(layerThreadProjectMoveTest)("moving a thread to another project", (it) 
           sideChatError.message,
           "Subagent, side chat, and workflow threads cannot be moved to another project.",
         );
+      }),
+  );
 
+  it.effect(
+    "schedules a move for a busy thread and completes it with task rebinding once the run finishes",
+    () =>
+      Effect.gen(function* () {
+        const moveService = yield* ThreadProjectMove.ThreadProjectMove;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const tasks = yield* ScheduledTaskService.ScheduledTaskService;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const { sourceId, targetId } = yield* ensureProjects("move-deferred");
+        const threadId = ThreadId.make("move-deferred-thread");
+
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("move-deferred:thread-create"),
+          threadId,
+          projectId: sourceId,
+          title: "Busy thread",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: "feat/busy",
+          worktreePath: "/tmp/move-deferred-worktree",
+        });
+        const { task } = yield* tasks.upsert({
+          id: ScheduledTaskId.make("move-deferred-bound-task"),
+          title: "Bound deferred task",
+          prompt: "Check status",
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60_000 },
+          projectId: sourceId,
+          threadId,
+          workspaceStrategy: { type: "root" },
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          createdBy: "user",
+          creationSource: "web",
+        });
         yield* orchestrator.dispatch({
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "web",
-          commandId: CommandId.make("move-reject:busy-dispatch"),
-          threadId: idleThreadId,
-          messageId: MessageId.make("move-reject:busy-msg"),
+          commandId: CommandId.make("move-deferred:busy-dispatch"),
+          threadId,
+          messageId: MessageId.make("move-deferred:busy-msg"),
           text: "Keep running",
           attachments: [],
           modelSelection,
           dispatchMode: { type: "start_immediately" },
         });
-        const busyError = yield* moveService
-          .move({ threadId: idleThreadId, projectId: targetId })
-          .pipe(Effect.flip);
-        assert.equal(busyError.message, '"Idle thread" is still working. Finish or stop it first.');
-        assert.equal((yield* orchestrator.getThreadShell(idleThreadId))?.projectId, sourceId);
+
+        assert.deepEqual(yield* moveService.move({ threadId, projectId: targetId }), {
+          projectId: targetId,
+          scheduled: true,
+        });
+        assert.equal((yield* orchestrator.getThreadShell(threadId))?.projectId, sourceId);
+
+        const projection = yield* orchestrator.getThreadProjection(threadId);
+        const run = projection.runs[0]!;
+        const afterSeq = yield* orchestrator.getThreadEventSequence(threadId);
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          commandId: CommandId.make("move-deferred:run-completed"),
+          events: [
+            {
+              id: EventId.make("move-deferred:run-completed-event"),
+              type: "run.updated",
+              threadId,
+              runId: run.id,
+              occurredAt: now,
+              payload: { ...run, status: "completed", startedAt: now, completedAt: now },
+            },
+          ],
+        });
+
+        yield* orchestrator
+          .streamStoredEventsFrom({
+            threadId,
+            afterSequence: afterSeq,
+            eventType: "thread.metadata-updated",
+          })
+          .pipe(Stream.runHead);
+
+        const after = yield* orchestrator.getThreadShell(threadId);
+        assert.equal(after?.projectId, targetId);
+        assert.isNull(after?.worktreePath);
+        assert.isNull(after?.branch);
+        const savedTask = (yield* tasks.list()).tasks.find((candidate) => candidate.id === task.id);
+        assert.equal(savedTask?.projectId, targetId);
       }),
+  );
+
+  it.effect("applies last-write-wins when a busy thread is scheduled to move multiple times", () =>
+    Effect.gen(function* () {
+      const moveService = yield* ThreadProjectMove.ThreadProjectMove;
+      const projects = yield* ProjectService.ProjectService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const { sourceId, targetId } = yield* ensureProjects("move-lww");
+      const secondTargetId = ProjectId.make("move-lww-second");
+      yield* projects.create({
+        commandId: CommandId.make("move-lww:second-create"),
+        projectId: secondTargetId,
+        title: "Second Target",
+        workspaceRoot: "/tmp/move-lww-second",
+      });
+      const threadId = ThreadId.make("move-lww-thread");
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("move-lww:thread-create"),
+        threadId,
+        projectId: sourceId,
+        title: "LWW thread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("move-lww:busy-dispatch"),
+        threadId,
+        messageId: MessageId.make("move-lww:busy-msg"),
+        text: "Keep running",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+      });
+
+      assert.deepEqual(yield* moveService.move({ threadId, projectId: targetId }), {
+        projectId: targetId,
+        scheduled: true,
+      });
+      assert.deepEqual(yield* moveService.move({ threadId, projectId: secondTargetId }), {
+        projectId: secondTargetId,
+        scheduled: true,
+      });
+
+      const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      const afterSeq = yield* orchestrator.getThreadEventSequence(threadId);
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        commandId: CommandId.make("move-lww:run-completed"),
+        events: [
+          {
+            id: EventId.make("move-lww:run-completed-event"),
+            type: "run.updated",
+            threadId,
+            runId: run.id,
+            occurredAt: now,
+            payload: { ...run, status: "completed", startedAt: now, completedAt: now },
+          },
+        ],
+      });
+
+      yield* orchestrator
+        .streamStoredEventsFrom({
+          threadId,
+          afterSequence: afterSeq,
+          eventType: "thread.metadata-updated",
+        })
+        .pipe(Stream.runHead);
+
+      assert.equal((yield* orchestrator.getThreadShell(threadId))?.projectId, secondTargetId);
+    }),
+  );
+
+  it.effect("waits for queued follow-up runs before executing a scheduled move", () =>
+    Effect.gen(function* () {
+      const moveService = yield* ThreadProjectMove.ThreadProjectMove;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const { sourceId, targetId } = yield* ensureProjects("move-queued");
+      const threadId = ThreadId.make("move-queued-thread");
+
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("move-queued:thread-create"),
+        threadId,
+        projectId: sourceId,
+        title: "Queued thread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("move-queued:dispatch-1"),
+        threadId,
+        messageId: MessageId.make("move-queued:msg-1"),
+        text: "First turn",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("move-queued:dispatch-2"),
+        threadId,
+        messageId: MessageId.make("move-queued:msg-2"),
+        text: "Queued turn",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "queue_after_active" },
+      });
+
+      assert.deepEqual(yield* moveService.move({ threadId, projectId: targetId }), {
+        projectId: targetId,
+        scheduled: true,
+      });
+
+      const runs = (yield* orchestrator.getThreadProjection(threadId)).runs.toSorted(
+        (left, right) => left.ordinal - right.ordinal,
+      );
+      const run1 = runs[0]!;
+      const run2 = runs[1]!;
+      const now = yield* DateTime.now;
+      yield* eventSink.write({
+        commandId: CommandId.make("move-queued:run-1-completed"),
+        events: [
+          {
+            id: EventId.make("move-queued:run-1-completed-event"),
+            type: "run.updated",
+            threadId,
+            runId: run1.id,
+            occurredAt: now,
+            payload: { ...run1, status: "completed", startedAt: now, completedAt: now },
+          },
+        ],
+      });
+
+      for (let i = 0; i < 10; i++) yield* Effect.yieldNow;
+      assert.equal((yield* orchestrator.getThreadShell(threadId))?.projectId, sourceId);
+
+      const afterSeq = yield* orchestrator.getThreadEventSequence(threadId);
+      yield* eventSink.write({
+        commandId: CommandId.make("move-queued:run-2-completed"),
+        events: [
+          {
+            id: EventId.make("move-queued:run-2-completed-event"),
+            type: "run.updated",
+            threadId,
+            runId: run2.id,
+            occurredAt: now,
+            payload: { ...run2, status: "completed", startedAt: now, completedAt: now },
+          },
+        ],
+      });
+
+      yield* orchestrator
+        .streamStoredEventsFrom({
+          threadId,
+          afterSequence: afterSeq,
+          eventType: "thread.metadata-updated",
+        })
+        .pipe(Stream.runHead);
+
+      assert.equal((yield* orchestrator.getThreadShell(threadId))?.projectId, targetId);
+    }),
   );
 });
 

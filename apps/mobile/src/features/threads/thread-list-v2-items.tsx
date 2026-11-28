@@ -1089,7 +1089,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               id: "turn-into-project",
               title: gt("Turn into project"),
               image: "folder.badge.plus",
-              attributes: { disabled: !threadCanArchive(thread.runtime) },
             } satisfies MenuAction,
           ]
         : []),
@@ -1099,11 +1098,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
               id: "move-to-project",
               title: gt("Move to project"),
               image: "folder",
-              attributes: { disabled: !threadCanArchive(thread.runtime) },
               subactions: moveProjectTargets.map((project) => ({
                 id: `move-to-project:${project.id}`,
                 title: project.name,
-                attributes: { disabled: !threadCanArchive(thread.runtime) },
               })),
             } satisfies MenuAction,
           ]

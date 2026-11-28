@@ -13101,5 +13101,10 @@
   "27d76249d09eb69f": "Guide de revue prêt",
   "faa3bb26abb39c93": "Échec du guide de revue",
   "b7df38b7d8792d78": "Ouvrir le guide",
-  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue"
+  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
+  "445aad8abbaf075e": "Déplacement planifié",
+  "3c428869cc70baae": "Sera déplacé vers {project} à la fin de ce tour",
+  "af73b651ec7e4fbd": "Sera déplacé à la fin de ce tour",
+  "c53b6f67898d3546": "Création du projet planifiée",
+  "a210ab3c23760c84": "Deviendra un projet à la fin de ce tour"
 }

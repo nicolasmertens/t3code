@@ -13108,5 +13108,10 @@
   "27d76249d09eb69f": "Granskningsguiden är klar",
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
-  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide"
+  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
+  "445aad8abbaf075e": "Flytt schemalagd",
+  "3c428869cc70baae": "Flyttas till {project} när den här rundan är klar",
+  "af73b651ec7e4fbd": "Flyttas när den här rundan är klar",
+  "c53b6f67898d3546": "Projektskapande schemalagt",
+  "a210ab3c23760c84": "Görs om till ett projekt när den här rundan är klar"
 }

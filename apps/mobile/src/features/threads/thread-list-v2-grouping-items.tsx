@@ -201,7 +201,6 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
               id: "turn-into-project",
               title: gt("Turn into project"),
               image: "folder.badge.plus",
-              attributes: { disabled: !threadCanArchive(thread.runtime) },
             } satisfies MenuAction,
           ]
         : []),
@@ -211,11 +210,9 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
               id: "move-to-project",
               title: gt("Move to project"),
               image: "folder",
-              attributes: { disabled: !threadCanArchive(thread.runtime) },
               subactions: moveProjectTargets.map((project) => ({
                 id: `move-to-project:${project.id}`,
                 title: project.name,
-                attributes: { disabled: !threadCanArchive(thread.runtime) },
               })),
             } satisfies MenuAction,
           ]
@@ -835,6 +832,7 @@ export const ThreadListV2ShelfProjectHeader = memo(function ThreadListV2ShelfPro
     shelf: ThreadListV2ShelfProjectFolderListItem["shelf"],
     projectKey: string,
   ) => void;
+  readonly onNewThreadInProject?: (project: EnvironmentProject) => void;
   readonly onSnoozeThreads?: (
     threads: readonly EnvironmentThreadShell[],
     snoozedUntil: string,
@@ -923,6 +921,17 @@ export const ThreadListV2ShelfProjectHeader = memo(function ThreadListV2ShelfPro
           iconTintClassName={mutedIcon}
           onSnoozeThreads={props.onSnoozeThreads}
         />
+      ) : null}
+      {props.onNewThreadInProject ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt("New thread in {project}", { project: item.title })}
+          hitSlop={6}
+          className="size-7 items-center justify-center rounded-full active:opacity-60"
+          onPress={() => props.onNewThreadInProject?.(item.representative)}
+        >
+          <SymbolView name="plus" size={14} tintColorClassName={mutedIcon} type="monochrome" />
+        </Pressable>
       ) : null}
     </View>
   );
