@@ -79,6 +79,8 @@ import {
   FolderPlusIcon,
   PlusIcon,
   SettingsIcon,
+  TagIcon,
+  XIcon,
 } from "lucide-react";
 import {
   useEffect,
@@ -139,6 +141,7 @@ import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
+import { projectSnapshotToTagCandidate, useProjectTags } from "../hooks/useProjectTags";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerSettleAndAdvance } from "../settleAndAdvance";
@@ -183,6 +186,14 @@ import type { SidebarThreadSummary } from "../types";
 import { cn } from "~/lib/utils";
 import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
 import { ProjectRowActions } from "./ProjectComboboxRow";
+import { ProjectTagInlineEditor } from "./sidebar/ProjectTagInlineEditor";
+import {
+  collectProjectTagSummaries,
+  projectMatchesScopeSearchQuery,
+  resolveActiveProjectTag,
+  resolveEffectiveProjectTags,
+  suggestProjectTagBundles,
+} from "@t3tools/client-runtime/state/project-tags";
 import {
   buildDraftActionMenuItems,
   buildThreadActionMenuItems,
@@ -270,7 +281,7 @@ import {
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
-import { TooltipProvider } from "./ui/tooltip";
+import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -1285,6 +1296,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const projectGroupsRef = useRef(projectGroups);
   const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
+  const sidebarProjectScopeActiveOnly = useUiStateStore(
+    (store) => store.sidebarProjectScopeActiveOnly,
+  );
+  const setSidebarProjectScopeActiveOnly = useUiStateStore(
+    (store) => store.setSidebarProjectScopeActiveOnly,
+  );
+  const {
+    tagsByProjectKey,
+    autoRules: projectTagAutoRules,
+    addProjectTag,
+    removeProjectTag,
+    applySuggestedBundles,
+  } = useProjectTags();
+  const [editingTagsProjectKey, setEditingTagsProjectKey] = useState<string | null>(null);
+  const [dismissedSuggestSignature, setDismissedSuggestSignature] = useState<string | null>(null);
   const [projectScopeMenuState, dispatchProjectScopeMenu] = useReducer(
     reduceSidebarProjectScopeMenuState,
     { open: false, query: "" },
@@ -1396,6 +1422,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? asLaunchingThread(thread)
             : thread,
         );
+  const nonSettledProjectRefKeys = new Set<string>();
+  for (const thread of listedThreads) {
+    if (thread.archivedAt !== null) continue;
+    const configLoaded = serverConfigs.has(thread.environmentId);
+    if (configLoaded && thread.settledOverride === "settled") continue;
+    nonSettledProjectRefKeys.add(`${thread.environmentId}:${thread.projectId}`);
+  }
+  const activeProjectKeySet = new Set(
+    scopeGroups
+      .filter((project) =>
+        project.memberProjectRefs.some((ref) =>
+          nonSettledProjectRefKeys.has(`${ref.environmentId}:${ref.projectId}`),
+        ),
+      )
+      .map((project) => project.projectKey),
+  );
+  const hasSettledOnlyProjects = scopeGroups.some(
+    (project) => !project.isScratch && !activeProjectKeySet.has(project.projectKey),
+  );
   const routeRowThreadKey =
     routeThreadRef === null
       ? null
@@ -1451,16 +1496,76 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     (item) => item.value,
     projectScopeMenuState.open,
   );
+  const tagCandidates = scopeGroups.map(projectSnapshotToTagCandidate);
+  const effectiveTagsByProjectKey = new Map(
+    tagCandidates.map(
+      (candidate) =>
+        [
+          candidate.projectKey,
+          resolveEffectiveProjectTags(candidate, tagsByProjectKey, projectTagAutoRules),
+        ] as const,
+    ),
+  );
+  const tagSummaries = collectProjectTagSummaries(
+    tagCandidates,
+    tagsByProjectKey,
+    projectTagAutoRules,
+  );
+  const allKnownProjectTags = tagSummaries.map((summary) => summary.tag);
+  const activeProjectTag = resolveActiveProjectTag(projectScopeKeys, tagSummaries);
+  const suggestedBundles = suggestProjectTagBundles(
+    tagCandidates,
+    tagsByProjectKey,
+    projectTagAutoRules,
+  );
+  const suggestSignature = suggestedBundles
+    .map((item) => `${item.tag}:${item.projectKeys.join(",")}`)
+    .join("|");
+  const trimmedScopeQuery = projectScopeMenuState.query.trim();
+  const showSuggestBanner =
+    suggestedBundles.length > 0 &&
+    dismissedSuggestSignature !== suggestSignature &&
+    trimmedScopeQuery.length === 0;
+  const visibleTagSummaries =
+    trimmedScopeQuery.length === 0
+      ? tagSummaries
+      : tagSummaries.filter((summary) =>
+          projectMatchesScopeSearchQuery(summary.tag, [summary.tag], trimmedScopeQuery, (text, q) =>
+            projectScopeFilter.contains({ label: text }, q, (candidate) => candidate.label),
+          ),
+        );
+  const editingTagsProject = editingTagsProjectKey
+    ? (projectGroupByScopeKey.get(editingTagsProjectKey) ?? null)
+    : null;
   const selectedProjectScopeItem =
     projectScopeKeys.length > 1
       ? null
       : (projectScopeItems.find((item) => item.value === (projectScopeKeys[0] ?? "all")) ??
         projectScopeItems.find((item) => item.value === "all")!);
   const filteredProjectScopeItems = filterSidebarProjectScopeItems({
-    items: projectScopeItems,
+    items:
+      sidebarProjectScopeActiveOnly && trimmedScopeQuery.length === 0
+        ? projectScopeItems.filter(
+            (item) =>
+              item.value === ADD_PROJECT_SCOPE_ITEM_VALUE ||
+              item.value === "all" ||
+              projectScopeKeys.includes(item.value) ||
+              activeProjectKeySet.has(item.value),
+          )
+        : projectScopeItems,
     query: projectScopeMenuState.query,
     matches: (item, query) =>
-      projectScopeFilter.contains(item, query, (candidate) => candidate.label),
+      projectMatchesScopeSearchQuery(
+        item.label,
+        effectiveTagsByProjectKey.get(item.value) ?? [],
+        query,
+        (text, candidateQuery) =>
+          projectScopeFilter.contains(
+            { label: text },
+            candidateQuery,
+            (candidate) => candidate.label,
+          ),
+      ),
   });
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
@@ -4078,6 +4183,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   onOpenChange={(open, eventDetails) => {
                     if (eventDetails.isCanceled) return;
                     if (open) suppressNextScopeChangeRef.current = false;
+                    if (!open) setEditingTagsProjectKey(null);
                     dispatchProjectScopeMenu({ type: "open-changed", open });
                   }}
                   onItemHighlighted={(item) => {
@@ -4097,7 +4203,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       setProjectScopeKeys([]);
                     } else if (
                       eventDetails.event instanceof MouseEvent &&
-                      eventDetails.event.shiftKey
+                      (eventDetails.event.shiftKey ||
+                        eventDetails.event.metaKey ||
+                        eventDetails.event.ctrlKey)
                     ) {
                       // Canceling skips Base UI's commit, which would freeze the search query, and its close.
                       eventDetails.cancel();
@@ -4111,13 +4219,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     render={
                       <SidebarHeaderIconButton
                         label={
-                          scopedProjectGroups.length > 0
-                            ? gt("Projects: {projects}", {
-                                projects: scopedProjectGroups
-                                  .map((project) => project.displayName)
-                                  .join(", "),
-                              })
-                            : gt("Projects")
+                          activeProjectTag
+                            ? gt("Projects: {projects}", { projects: activeProjectTag })
+                            : scopedProjectGroups.length > 0
+                              ? gt("Projects: {projects}", {
+                                  projects: scopedProjectGroups
+                                    .map((project) => project.displayName)
+                                    .join(", "),
+                                })
+                              : gt("Projects")
                         }
                       />
                     }
@@ -4149,7 +4259,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   <ComboboxPopup
                     align="start"
                     collisionAvoidance={{ side: "flip", align: "shift" }}
-                    className="w-[min(18rem,var(--available-width))] overflow-hidden"
+                    className="w-[min(20rem,var(--available-width))] overflow-hidden"
                     finalFocus={(closeType) => closeType === "keyboard"}
                   >
                     <ComboboxSearchInput
@@ -4199,6 +4309,183 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         })
                       }
                     />
+                    {editingTagsProject ? (
+                      <ProjectTagInlineEditor
+                        compact
+                        autoFocus
+                        projectName={editingTagsProject.displayName}
+                        tags={effectiveTagsByProjectKey.get(editingTagsProject.projectKey) ?? []}
+                        suggestedExistingTags={allKnownProjectTags}
+                        onAddTag={(rawTag) => addProjectTag(editingTagsProject.projectKey, rawTag)}
+                        onRemoveTag={(tag) =>
+                          removeProjectTag(editingTagsProject.projectKey, tag, tagCandidates)
+                        }
+                        onDone={() => setEditingTagsProjectKey(null)}
+                      />
+                    ) : (
+                      <>
+                        {showSuggestBanner ? (
+                          <div
+                            className="flex items-center gap-1.5 border-b border-border/60 bg-accent/45 px-2.5 py-1.5 text-2xs"
+                            onPointerDown={(event) => event.stopPropagation()}
+                          >
+                            <TagIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
+                            <span className="min-w-0 flex-1 truncate text-foreground">
+                              {gt("Suggested: {bundles}", {
+                                bundles: suggestedBundles
+                                  .map((item) => `${item.tag} (${item.projectKeys.length})`)
+                                  .join(", "),
+                              })}
+                            </span>
+                            <Button
+                              size="micro"
+                              type="button"
+                              onPointerDown={(event) => event.stopPropagation()}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                applySuggestedBundles(suggestedBundles);
+                              }}
+                            >
+                              {gt("Apply")}
+                            </Button>
+                            <Button
+                              size="icon-tiny"
+                              variant="ghost-muted"
+                              type="button"
+                              aria-label={gt("Dismiss bundle suggestions")}
+                              onPointerDown={(event) => event.stopPropagation()}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setDismissedSuggestSignature(suggestSignature);
+                              }}
+                            >
+                              <XIcon aria-hidden />
+                            </Button>
+                          </div>
+                        ) : null}
+                        {visibleTagSummaries.length > 0 ||
+                        hasSettledOnlyProjects ||
+                        sidebarProjectScopeActiveOnly ? (
+                          <div
+                            className="flex flex-wrap items-center gap-1 border-b border-border/60 px-2.5 py-2"
+                            onPointerDown={(event) => event.stopPropagation()}
+                          >
+                            {visibleTagSummaries.length > 0 ? (
+                              <button
+                                type="button"
+                                aria-pressed={projectScopeKeys.length === 0}
+                                className={cn(
+                                  "inline-flex cursor-pointer items-center rounded-md border px-2 py-0.5 text-2xs font-medium transition-colors",
+                                  projectScopeKeys.length === 0
+                                    ? "border-primary bg-primary text-primary-foreground"
+                                    : "border-border bg-secondary text-secondary-foreground hover:border-ring",
+                                )}
+                                onPointerDown={(event) => event.stopPropagation()}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setProjectScopeKeys([]);
+                                  dispatchProjectScopeMenu({ type: "open-changed", open: false });
+                                }}
+                              >
+                                {gt("All")}
+                              </button>
+                            ) : null}
+                            {visibleTagSummaries.map((summary) => {
+                              const isExactBundleActive =
+                                activeProjectTag?.toLowerCase() === summary.tag.toLowerCase();
+                              const allIncluded =
+                                !isExactBundleActive &&
+                                summary.projectKeys.length > 0 &&
+                                summary.projectKeys.every((key) => projectScopeKeys.includes(key));
+                              return (
+                                <Tooltip key={summary.tag}>
+                                  <TooltipTrigger
+                                    render={
+                                      <button
+                                        type="button"
+                                        aria-pressed={isExactBundleActive || allIncluded}
+                                        className={cn(
+                                          "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-2xs font-medium transition-colors",
+                                          isExactBundleActive
+                                            ? "border-primary bg-primary text-primary-foreground"
+                                            : allIncluded
+                                              ? "border-ring bg-accent text-accent-foreground"
+                                              : "border-border bg-secondary text-secondary-foreground hover:border-ring",
+                                        )}
+                                        onPointerDown={(event) => event.stopPropagation()}
+                                        onClick={(event) => {
+                                          event.stopPropagation();
+                                          if (event.shiftKey || event.metaKey || event.ctrlKey) {
+                                            const includesAll = summary.projectKeys.every((key) =>
+                                              projectScopeKeys.includes(key),
+                                            );
+                                            const nextKeys = includesAll
+                                              ? projectScopeKeys.filter(
+                                                  (key) => !summary.projectKeys.includes(key),
+                                                )
+                                              : [
+                                                  ...new Set([
+                                                    ...projectScopeKeys,
+                                                    ...summary.projectKeys,
+                                                  ]),
+                                                ];
+                                            setProjectScopeKeys(nextKeys);
+                                            return;
+                                          }
+                                          setProjectScopeKeys(summary.projectKeys);
+                                          dispatchProjectScopeMenu({
+                                            type: "open-changed",
+                                            open: false,
+                                          });
+                                        }}
+                                      >
+                                        <span className="truncate">{summary.tag}</span>
+                                        <span className="opacity-75">({summary.count})</span>
+                                      </button>
+                                    }
+                                  />
+                                  <TooltipPopup side="bottom">
+                                    {gt("Click to filter by {tag}; Shift-click to combine", {
+                                      tag: summary.tag,
+                                    })}
+                                  </TooltipPopup>
+                                </Tooltip>
+                              );
+                            })}
+                            {hasSettledOnlyProjects || sidebarProjectScopeActiveOnly ? (
+                              <Tooltip>
+                                <TooltipTrigger
+                                  render={
+                                    <button
+                                      type="button"
+                                      aria-pressed={sidebarProjectScopeActiveOnly}
+                                      className={cn(
+                                        "ml-auto inline-flex cursor-pointer items-center rounded-md border px-2 py-0.5 text-2xs font-medium transition-colors",
+                                        sidebarProjectScopeActiveOnly
+                                          ? "border-ring bg-accent text-accent-foreground"
+                                          : "border-border bg-background/70 text-muted-foreground hover:border-ring hover:text-foreground",
+                                      )}
+                                      onPointerDown={(event) => event.stopPropagation()}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        setSidebarProjectScopeActiveOnly(
+                                          !sidebarProjectScopeActiveOnly,
+                                        );
+                                      }}
+                                    >
+                                      {gt("Active only")}
+                                    </button>
+                                  }
+                                />
+                                <TooltipPopup side="bottom">
+                                  {gt("Hide projects with only settled threads")}
+                                </TooltipPopup>
+                              </Tooltip>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </>
+                    )}
                     <ComboboxEmpty>
                       <T>No matching projects.</T>
                     </ComboboxEmpty>
@@ -4215,6 +4502,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                         }
                         const project = projectGroupByScopeKey.get(item.value) ?? null;
+                        const rowTags = project
+                          ? (effectiveTagsByProjectKey.get(project.projectKey) ?? [])
+                          : [];
                         const isSelected = project
                           ? projectScopeKeys.includes(item.value)
                           : projectScopeKeys.length === 0;
@@ -4238,6 +4528,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               )}
                             </ProjectScopeRowIcon>
                             <span className="min-w-0 truncate text-sm">{item.label}</span>
+                            {rowTags.length > 0 ? (
+                              <span className="flex shrink-0 items-center gap-1">
+                                {rowTags.slice(0, 2).map((tag) => (
+                                  <span
+                                    key={tag}
+                                    className="max-w-16 truncate rounded bg-muted px-1.5 py-0.5 text-3xs leading-none text-muted-foreground"
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                                {rowTags.length > 2 ? (
+                                  <span className="text-3xs text-muted-foreground">
+                                    +{rowTags.length - 2}
+                                  </span>
+                                ) : null}
+                              </span>
+                            ) : null}
                             {project && showProjectEnvironments ? (
                               <ProjectEnvironmentBadge
                                 group={project}
@@ -4247,6 +4554,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             ) : null}
                             {project ? (
                               <ProjectRowActions
+                                tags={
+                                  !project.isScratch ? (
+                                    <Button
+                                      size="icon-xs"
+                                      variant="ghost-muted"
+                                      tabIndex={-1}
+                                      aria-hidden="true"
+                                      title={gt("Edit tags for {project}", {
+                                        project: project.displayName,
+                                      })}
+                                      onPointerDown={(event) => event.stopPropagation()}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        setEditingTagsProjectKey((current) =>
+                                          current === project.projectKey
+                                            ? null
+                                            : project.projectKey,
+                                        );
+                                      }}
+                                    >
+                                      <TagIcon className="size-3.5" />
+                                    </Button>
+                                  ) : undefined
+                                }
                                 pin={
                                   canPinProject(project) ? (
                                     <ProjectPinButton

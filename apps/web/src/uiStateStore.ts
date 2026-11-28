@@ -1,8 +1,16 @@
 import { Debouncer } from "@tanstack/react-pacer";
-import { PullRequestMergeMethod, type SidebarQueueGroupMode } from "@t3tools/contracts";
+import {
+  PullRequestMergeMethod,
+  type ProjectTagAutoRule,
+  type SidebarQueueGroupMode,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { normalizeProjectPathForComparison } from "@t3tools/client-runtime/state/projects";
+import {
+  normalizeProjectTag,
+  normalizeProjectTags,
+} from "@t3tools/client-runtime/state/project-tags";
 
 export type { SidebarQueueGroupMode };
 
@@ -36,6 +44,10 @@ export interface PersistedUiState {
   sidebarQueuePreferencesSyncedAt?: string | null;
   sidebarStatusGroupExpandedById?: Record<string, boolean>;
   sidebarShelfFolderExpandedById?: Record<string, boolean>;
+  projectTagsByKey?: Record<string, string[]>;
+  projectTagAutoRules?: ProjectTagAutoRule[];
+  projectTagSettingsSyncedAt?: string | null;
+  sidebarProjectScopeActiveOnly?: boolean;
   pullRequestMergeMethod?: string;
 }
 
@@ -49,6 +61,10 @@ export interface UiProjectState {
   sidebarQueuePreferencesSyncedAt: string | null;
   sidebarStatusGroupExpandedById: Record<string, boolean>;
   sidebarShelfFolderExpandedById: Record<string, boolean>;
+  projectTagsByKey: Record<string, string[]>;
+  projectTagAutoRules: ProjectTagAutoRule[];
+  projectTagSettingsSyncedAt: string | null;
+  sidebarProjectScopeActiveOnly: boolean;
 }
 
 export interface UiThreadState {
@@ -76,6 +92,10 @@ const initialState: UiState = {
   sidebarQueuePreferencesSyncedAt: null,
   sidebarStatusGroupExpandedById: {},
   sidebarShelfFolderExpandedById: {},
+  projectTagsByKey: {},
+  projectTagAutoRules: [],
+  projectTagSettingsSyncedAt: null,
+  sidebarProjectScopeActiveOnly: false,
   threadLastVisitedAtById: {},
   defaultAdvertisedEndpointKey: null,
   pullRequestMergeMethod: "merge",
@@ -117,6 +137,46 @@ function sanitizeOptionalKey(value: unknown): string | null {
 
 function sanitizeSidebarGroupMode(value: unknown): SidebarQueueGroupMode | null {
   return value === "flat" || value === "project" || value === "status" ? value : null;
+}
+
+function sanitizeProjectTagsByKey(value: unknown): Record<string, string[]> {
+  if (!value || typeof value !== "object") {
+    return {};
+  }
+  const result: Record<string, string[]> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key.length === 0 || !Array.isArray(entry)) continue;
+    const normalized = normalizeProjectTags(
+      entry.filter((tag): tag is string => typeof tag === "string"),
+    );
+    if (normalized.length > 0) {
+      result[key] = normalized;
+    }
+  }
+  return result;
+}
+
+function sanitizeProjectTagAutoRules(value: unknown): ProjectTagAutoRule[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const rules: ProjectTagAutoRule[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const candidate = item as Partial<ProjectTagAutoRule>;
+    if (
+      candidate.kind !== "title_prefix" &&
+      candidate.kind !== "workspace_parent" &&
+      candidate.kind !== "git_owner"
+    ) {
+      continue;
+    }
+    const tag = typeof candidate.tag === "string" ? normalizeProjectTag(candidate.tag) : null;
+    const ruleValue = typeof candidate.value === "string" ? candidate.value.trim() : "";
+    if (!tag || ruleValue.length === 0) continue;
+    rules.push({ tag, kind: candidate.kind, value: ruleValue });
+  }
+  return rules;
 }
 
 const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
@@ -180,6 +240,13 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
     sidebarQueuePreferencesSyncedAt: sanitizeOptionalKey(parsed.sidebarQueuePreferencesSyncedAt),
     sidebarStatusGroupExpandedById: sanitizeBooleanRecord(parsed.sidebarStatusGroupExpandedById),
     sidebarShelfFolderExpandedById: sanitizeBooleanRecord(parsed.sidebarShelfFolderExpandedById),
+    projectTagsByKey: sanitizeProjectTagsByKey(parsed.projectTagsByKey),
+    projectTagAutoRules: sanitizeProjectTagAutoRules(parsed.projectTagAutoRules),
+    projectTagSettingsSyncedAt: sanitizeOptionalKey(parsed.projectTagSettingsSyncedAt),
+    sidebarProjectScopeActiveOnly:
+      typeof parsed.sidebarProjectScopeActiveOnly === "boolean"
+        ? parsed.sidebarProjectScopeActiveOnly
+        : initialState.sidebarProjectScopeActiveOnly,
     pullRequestMergeMethod: isPullRequestMergeMethod(parsed.pullRequestMergeMethod)
       ? parsed.pullRequestMergeMethod
       : initialState.pullRequestMergeMethod,
@@ -232,6 +299,10 @@ export function persistState(state: UiState): void {
         sidebarQueuePreferencesSyncedAt: state.sidebarQueuePreferencesSyncedAt,
         sidebarStatusGroupExpandedById: state.sidebarStatusGroupExpandedById,
         sidebarShelfFolderExpandedById: state.sidebarShelfFolderExpandedById,
+        projectTagsByKey: state.projectTagsByKey,
+        projectTagAutoRules: state.projectTagAutoRules,
+        projectTagSettingsSyncedAt: state.projectTagSettingsSyncedAt,
+        sidebarProjectScopeActiveOnly: state.sidebarProjectScopeActiveOnly,
         pullRequestMergeMethod: state.pullRequestMergeMethod,
       } satisfies PersistedUiState),
     );
@@ -508,6 +579,12 @@ interface UiStateStore extends UiState {
   setStatusGroupsExpandedBatch: (entries: ReadonlyArray<readonly [string, boolean]>) => void;
   setShelfFolderExpanded: (folderKey: string, expanded: boolean) => void;
   setShelfFoldersExpandedBatch: (entries: ReadonlyArray<readonly [string, boolean]>) => void;
+  setProjectTagSettings: (input: {
+    readonly tagsByProjectKey: Readonly<Record<string, readonly string[]>>;
+    readonly autoRules: readonly ProjectTagAutoRule[];
+    readonly syncedAt?: string | null | undefined;
+  }) => void;
+  setSidebarProjectScopeActiveOnly: (enabled: boolean) => void;
   setPullRequestMergeMethod: (method: PullRequestMergeMethod) => void;
   setProjectExpanded: (projectIds: string | readonly string[], expanded: boolean) => void;
   setProjectsExpandedBatch: (entries: ReadonlyArray<readonly [readonly string[], boolean]>) => void;
@@ -542,6 +619,21 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
     set((state) => setShelfFolderExpanded(state, folderKey, expanded)),
   setShelfFoldersExpandedBatch: (entries) =>
     set((state) => setShelfFoldersExpandedBatch(state, entries)),
+  setProjectTagSettings: (input) =>
+    set((state) => ({
+      ...state,
+      projectTagsByKey: sanitizeProjectTagsByKey(input.tagsByProjectKey),
+      projectTagAutoRules: sanitizeProjectTagAutoRules(input.autoRules),
+      ...(input.syncedAt === undefined
+        ? {}
+        : { projectTagSettingsSyncedAt: sanitizeOptionalKey(input.syncedAt) }),
+    })),
+  setSidebarProjectScopeActiveOnly: (enabled) =>
+    set((state) =>
+      state.sidebarProjectScopeActiveOnly === enabled
+        ? state
+        : { ...state, sidebarProjectScopeActiveOnly: enabled },
+    ),
   setPullRequestMergeMethod: (method) => set((state) => setPullRequestMergeMethod(state, method)),
   setProjectExpanded: (projectIds, expanded) =>
     set((state) => setProjectExpanded(state, projectIds, expanded)),

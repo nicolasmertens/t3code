@@ -99,6 +99,29 @@ export const SidebarQueuePreferences = Schema.Struct({
   updatedAt: Schema.optionalKey(Schema.String),
 });
 export type SidebarQueuePreferences = typeof SidebarQueuePreferences.Type;
+
+export const ProjectTagAutoRuleKind = Schema.Literals([
+  "title_prefix",
+  "workspace_parent",
+  "git_owner",
+]);
+export type ProjectTagAutoRuleKind = typeof ProjectTagAutoRuleKind.Type;
+
+export const ProjectTagAutoRule = Schema.Struct({
+  tag: TrimmedNonEmptyString,
+  kind: ProjectTagAutoRuleKind,
+  value: TrimmedNonEmptyString,
+});
+export type ProjectTagAutoRule = typeof ProjectTagAutoRule.Type;
+
+export const ProjectTagSettings = Schema.Struct({
+  tagsByProjectKey: Schema.optionalKey(
+    Schema.Record(Schema.String, Schema.Array(TrimmedNonEmptyString)),
+  ),
+  autoRules: Schema.optionalKey(Schema.Array(ProjectTagAutoRule)),
+  updatedAt: Schema.optionalKey(Schema.String),
+});
+export type ProjectTagSettings = typeof ProjectTagSettings.Type;
 export const MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS = 1;
 export const MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS = 90;
 export const SidebarAutoSettleAfterDays = Schema.Number.check(
@@ -1488,6 +1511,7 @@ export const ServerSettings = Schema.Struct({
   sidebarQueuePreferences: SidebarQueuePreferences.pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  projectTagSettings: ProjectTagSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   compactIdleThreads: LegacyCompactIdleThreads.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -1945,6 +1969,7 @@ export const ServerSettingsPatch = Schema.Struct({
   simlockDeviceHostsEnabled: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleAfterDays: Schema.optionalKey(Schema.NullOr(SidebarAutoSettleAfterDays)),
   sidebarQueuePreferences: Schema.optionalKey(SidebarQueuePreferences),
+  projectTagSettings: Schema.optionalKey(ProjectTagSettings),
   compactIdleThreads: Schema.optionalKey(LegacyCompactIdleThreads),
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),

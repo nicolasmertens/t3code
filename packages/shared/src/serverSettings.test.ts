@@ -1126,3 +1126,30 @@ describe("sidebarQueuePreferences patching", () => {
     });
   });
 });
+
+describe("projectTagSettings patching", () => {
+  it("merges partial updates onto existing projectTagSettings", () => {
+    const first = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      projectTagSettings: {
+        tagsByProjectKey: { "env:mubo": ["Mubo"] },
+        updatedAt: "2026-11-28T15:00:00.000Z",
+      },
+    });
+    expect(first.projectTagSettings).toEqual({
+      tagsByProjectKey: { "env:mubo": ["Mubo"] },
+      updatedAt: "2026-11-28T15:00:00.000Z",
+    });
+
+    const second = applyServerSettingsPatch(first, {
+      projectTagSettings: {
+        autoRules: [{ tag: "Mubo", kind: "title_prefix", value: "Mubo" }],
+        updatedAt: "2026-11-28T15:01:00.000Z",
+      },
+    });
+    expect(second.projectTagSettings).toEqual({
+      tagsByProjectKey: { "env:mubo": ["Mubo"] },
+      autoRules: [{ tag: "Mubo", kind: "title_prefix", value: "Mubo" }],
+      updatedAt: "2026-11-28T15:01:00.000Z",
+    });
+  });
+});

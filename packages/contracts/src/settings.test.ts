@@ -576,3 +576,26 @@ describe("sidebar queue preferences", () => {
     );
   });
 });
+
+describe("project tag settings", () => {
+  it("defaults to empty object and round-trips tagsByProjectKey and autoRules", () => {
+    expect(decodeServerSettings({}).projectTagSettings).toEqual({});
+    const patch = {
+      projectTagSettings: {
+        tagsByProjectKey: {
+          "github.com/acme/mubo": ["Mubo"],
+          "env-1:mrtns-gs21": ["MRTNS", "Prio"],
+        },
+        autoRules: [
+          { tag: "Mubo", kind: "title_prefix" as const, value: "Mubo" },
+          { tag: "MRTNS", kind: "title_prefix" as const, value: "MRTNS" },
+        ],
+        updatedAt: "2026-11-28T15:00:00.000Z",
+      },
+    };
+    expect(decodeServerSettingsPatch(patch)).toEqual(patch);
+    const decoded = decodeServerSettings(patch);
+    expect(decoded.projectTagSettings).toEqual(patch.projectTagSettings);
+    expect(encodeServerSettings(decoded).projectTagSettings).toEqual(patch.projectTagSettings);
+  });
+});

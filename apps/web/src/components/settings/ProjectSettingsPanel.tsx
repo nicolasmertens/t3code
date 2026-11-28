@@ -62,6 +62,12 @@ import {
   SCRATCH_PROJECT_TITLE,
   scopeProjectSettingsGroup,
 } from "./ProjectSettingsPanel.logic";
+import {
+  collectProjectTagSummaries,
+  resolveEffectiveProjectTags,
+} from "@t3tools/client-runtime/state/project-tags";
+import { projectSnapshotToTagCandidate, useProjectTags } from "../../hooks/useProjectTags";
+import { ProjectTagInlineEditor } from "../sidebar/ProjectTagInlineEditor";
 import { useSettingsProjectGroups } from "./useSettingsProjectGroups";
 import { readUnloadedThreadCount } from "../../state/olderSettledShelf";
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
@@ -253,6 +259,7 @@ export function ProjectSettingsPanel({
     <ProjectDetail
       key={`${selected.projectKey}:${environmentId ?? "all"}:${checkoutKey ?? "all"}`}
       group={scopedGroup}
+      allGroups={groups}
       allMembers={selected.memberProjects}
       hasOtherMembers={members.length < selected.memberProjects.length}
     />
@@ -261,10 +268,12 @@ export function ProjectSettingsPanel({
 
 function ProjectDetail({
   group,
+  allGroups,
   allMembers,
   hasOtherMembers,
 }: {
   group: SidebarProjectSnapshot;
+  allGroups: ReadonlyArray<SidebarProjectSnapshot>;
   /** Pin and archive belong to the whole project, even when one machine is picked. */
   allMembers: ReadonlyArray<SidebarProjectGroupMember>;
   hasOtherMembers: boolean;
@@ -292,6 +301,24 @@ function ProjectDetail({
 
   const faviconPath = group.faviconPath ?? null;
   const projectIcon = group.projectIcon ?? null;
+  const {
+    tagsByProjectKey,
+    autoRules: projectTagAutoRules,
+    addProjectTag,
+    removeProjectTag,
+  } = useProjectTags();
+  const tagCandidates = allGroups.map(projectSnapshotToTagCandidate);
+  const currentProjectCandidate = projectSnapshotToTagCandidate(group);
+  const currentProjectTags = resolveEffectiveProjectTags(
+    currentProjectCandidate,
+    tagsByProjectKey,
+    projectTagAutoRules,
+  );
+  const suggestedExistingTags = collectProjectTagSummaries(
+    tagCandidates,
+    tagsByProjectKey,
+    projectTagAutoRules,
+  ).map((summary) => summary.tag);
   const pickProjectFavicon =
     typeof window !== "undefined" &&
     group.memberProjects.every(
@@ -642,6 +669,23 @@ function ProjectDetail({
               </div>
             }
           />
+          {!group.isScratch ? (
+            <SettingsRow
+              title={gt("Tags")}
+              description={gt(
+                "Bundle related projects or flag priorities in the sidebar project filter.",
+              )}
+              control={
+                <ProjectTagInlineEditor
+                  projectName={group.displayName}
+                  tags={currentProjectTags}
+                  suggestedExistingTags={suggestedExistingTags}
+                  onAddTag={(rawTag) => addProjectTag(group.projectKey, rawTag)}
+                  onRemoveTag={(tag) => removeProjectTag(group.projectKey, tag, tagCandidates)}
+                />
+              }
+            />
+          ) : null}
           {canOrganize ? (
             <>
               <SettingsRow

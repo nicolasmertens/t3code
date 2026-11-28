@@ -27,6 +27,10 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     sidebarQueuePreferencesSyncedAt: null,
     sidebarStatusGroupExpandedById: {},
     sidebarShelfFolderExpandedById: {},
+    projectTagsByKey: {},
+    projectTagAutoRules: [],
+    projectTagSettingsSyncedAt: null,
+    sidebarProjectScopeActiveOnly: false,
     threadLastVisitedAtById: {},
     defaultAdvertisedEndpointKey: null,
     pullRequestMergeMethod: "merge",
@@ -131,6 +135,10 @@ describe("parsePersistedState", () => {
       sidebarQueuePreferencesSyncedAt: null,
       sidebarStatusGroupExpandedById: {},
       sidebarShelfFolderExpandedById: {},
+      projectTagsByKey: {},
+      projectTagAutoRules: [],
+      projectTagSettingsSyncedAt: null,
+      sidebarProjectScopeActiveOnly: false,
       pullRequestMergeMethod: "merge",
     });
   });
@@ -224,11 +232,47 @@ describe("uiStateStore persistence", () => {
       sidebarQueuePreferencesSyncedAt: null,
       sidebarStatusGroupExpandedById: {},
       sidebarShelfFolderExpandedById: {},
+      projectTagsByKey: {},
+      projectTagAutoRules: [],
+      projectTagSettingsSyncedAt: null,
+      sidebarProjectScopeActiveOnly: false,
       pullRequestMergeMethod: "merge",
     });
     expect(parsePersistedState(persisted)).toEqual({
       ...state,
     });
+  });
+
+  it("persists project tags, auto-rules, and Active only toggle", () => {
+    const prev = useUiStateStore.getState();
+    try {
+      useUiStateStore.setState({
+        ...prev,
+        projectTagsByKey: {},
+        projectTagAutoRules: [],
+        projectTagSettingsSyncedAt: null,
+        sidebarProjectScopeActiveOnly: false,
+      });
+      useUiStateStore.getState().setProjectTagSettings({
+        tagsByProjectKey: { "env:mubo": ["#Mubo", "mubo", "Prio"] },
+        autoRules: [{ tag: "#Mubo", kind: "title_prefix", value: "Mubo" }],
+        syncedAt: "2026-11-28T15:00:00.000Z",
+      });
+      useUiStateStore.getState().setSidebarProjectScopeActiveOnly(true);
+
+      persistState(useUiStateStore.getState());
+      const persisted = JSON.parse(
+        localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}",
+      ) as PersistedUiState;
+      expect(parsePersistedState(persisted)).toMatchObject({
+        projectTagsByKey: { "env:mubo": ["Mubo", "Prio"] },
+        projectTagAutoRules: [{ tag: "Mubo", kind: "title_prefix", value: "Mubo" }],
+        projectTagSettingsSyncedAt: "2026-11-28T15:00:00.000Z",
+        sidebarProjectScopeActiveOnly: true,
+      });
+    } finally {
+      useUiStateStore.setState(prev, true);
+    }
   });
 
   it("restores the sidebar project scope across reloads", () => {
