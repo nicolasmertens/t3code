@@ -4,6 +4,8 @@ import {
   DesktopAppBrandingSchema,
   DesktopEnvironmentBootstrapSchema,
   DesktopMediaReadSchema,
+  DesktopRevealMediaInputSchema,
+  DesktopRevealMediaResultSchema,
   DesktopThemeSchema,
   EDITORS,
   EditorId,
@@ -24,6 +26,7 @@ import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import * as DesktopBackendConfiguration from "../../backend/DesktopBackendConfiguration.ts";
 import * as DesktopBackendManager from "../../backend/DesktopBackendManager.ts";
@@ -418,6 +421,148 @@ export const readMedia = DesktopIpc.makeIpcMethod({
       },
       catch: (cause) => new MediaReadError({ message: "Could not read media.", cause }),
     }).pipe(Effect.orElseSucceed(() => null));
+  }),
+});
+
+function cleanRevealSegment(raw: string, stripLeadingDots: boolean): string {
+  const lastSegment = raw.split(/[\\/]/).filter(Boolean).at(-1) ?? "";
+  const stripped = lastSegment
+    .replace(/[\u0000-\u001f\u007f:*?"<>|]/g, "")
+    .trim()
+    .replace(/[. ]+$/, "");
+  const cleaned = stripLeadingDots ? stripped.replace(/^[. ]+/, "") : stripped;
+  return cleaned === "." || cleaned === ".." ? "" : cleaned;
+}
+
+function sanitizeRevealFileName(raw: string): string {
+  const cleaned = cleanRevealSegment(raw, false);
+  if (cleaned.length === 0) return "file";
+  if (cleaned.length <= 200) return cleaned;
+  const dotIndex = cleaned.lastIndexOf(".");
+  const ext = dotIndex > 0 && cleaned.length - dotIndex <= 20 ? cleaned.slice(dotIndex) : "";
+  const stem = cleaned.slice(0, 200 - ext.length).replace(/[. ]+$/, "") || "file";
+  return `${stem}${ext}`;
+}
+
+function sanitizeRevealFolderName(raw: string | undefined): string | null {
+  if (raw === undefined) return null;
+  const cleaned = cleanRevealSegment(raw, true);
+  return cleaned.length === 0 ? null : cleaned.slice(0, 80);
+}
+
+function resolveDownloadsDirectory(
+  environment: DesktopEnvironment.DesktopEnvironment["Service"],
+  path: Path.Path,
+): string {
+  try {
+    const dir =
+      typeof Electron.app?.getPath === "function" ? Electron.app.getPath("downloads") : "";
+    if (dir.trim().length > 0) return dir;
+  } catch {
+    // Fall back to homeDirectory/Downloads when Electron app paths are unavailable.
+  }
+  return path.join(environment.homeDirectory, "Downloads");
+}
+
+export const revealMediaInFileManager = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.REVEAL_MEDIA_IN_FILE_MANAGER_CHANNEL,
+  payload: DesktopRevealMediaInputSchema,
+  result: Schema.NullOr(DesktopRevealMediaResultSchema),
+  handler: Effect.fn("desktop.ipc.window.revealMediaInFileManager")(function* (input, event) {
+    const window = yield* (yield* ElectronWindow.ElectronWindow).main;
+    if (
+      event === undefined ||
+      Option.isNone(window) ||
+      window.value.webContents.id !== event.sender.id
+    ) {
+      return null;
+    }
+    if ((input.url === undefined) === (input.data === undefined)) {
+      return null;
+    }
+
+    let bytes: Uint8Array | null = null;
+    if (input.data !== undefined) {
+      if (input.data.byteLength > READ_MEDIA_MAX_BYTES) {
+        return null;
+      }
+      bytes = input.data;
+    } else if (input.url !== undefined) {
+      if (!/^https?:$/.test(URL.parse(input.url)?.protocol ?? "")) {
+        return null;
+      }
+      const targetUrl = input.url;
+      const disallowHtml = input.disallowHtml === true;
+      const session = window.value.webContents.session;
+      bytes = yield* Effect.tryPromise({
+        try: async () => {
+          const response = await session.fetch(targetUrl, { credentials: "include" });
+          const mimeType = response.headers.get("content-type") ?? "";
+          if (!response.ok || !response.body) {
+            await response.body?.cancel();
+            return null;
+          }
+          if (disallowHtml && mimeType.split(";", 1)[0]?.trim().toLowerCase() === "text/html") {
+            await response.body.cancel();
+            return null;
+          }
+          const chunks: Uint8Array[] = [];
+          let size = 0;
+          for await (const chunk of response.body) {
+            size += chunk.byteLength;
+            if (size > READ_MEDIA_MAX_BYTES) {
+              return null;
+            }
+            chunks.push(chunk);
+          }
+          return Buffer.concat(chunks);
+        },
+        catch: (cause) => new MediaReadError({ message: "Could not read media.", cause }),
+      }).pipe(Effect.orElseSucceed(() => null));
+    }
+    if (bytes === null) {
+      return null;
+    }
+
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const random = yield* SecureRandom.SecureRandom;
+    const downloadsDir = resolveDownloadsDirectory(environment, path);
+
+    const appFolder = sanitizeRevealFolderName(environment.branding?.baseName) ?? "Browne";
+    const baseDir = path.join(downloadsDir, appFolder);
+    const subFolder = sanitizeRevealFolderName(input.folderName);
+    const targetDir = subFolder ? path.join(baseDir, subFolder) : baseDir;
+    const fileName = sanitizeRevealFileName(input.fileName);
+    const destPath = path.join(targetDir, fileName);
+    const relativeToBase = path.relative(baseDir, destPath);
+    if (
+      relativeToBase === "" ||
+      relativeToBase.startsWith("..") ||
+      path.isAbsolute(relativeToBase)
+    ) {
+      return null;
+    }
+
+    const tmpSuffix = yield* random.uuidV4();
+    const tmpPath = path.join(targetDir, `.${fileName}.${tmpSuffix}.tmp`);
+    const payloadBytes = bytes;
+    const written = yield* Effect.gen(function* () {
+      yield* fs.makeDirectory(targetDir, { recursive: true });
+      yield* Effect.gen(function* () {
+        yield* fs.writeFile(tmpPath, payloadBytes);
+        yield* fs.rename(tmpPath, destPath);
+      }).pipe(Effect.ensuring(fs.remove(tmpPath, { force: true }).pipe(Effect.ignore)));
+      return true;
+    }).pipe(Effect.orElseSucceed(() => false));
+    if (!written) {
+      return null;
+    }
+
+    const shell = yield* ElectronShell.ElectronShell;
+    yield* shell.showItemInFolder(destPath);
+    return { path: destPath };
   }),
 });
 

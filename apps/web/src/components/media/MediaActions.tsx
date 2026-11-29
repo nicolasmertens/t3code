@@ -12,6 +12,7 @@ import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthFilesystemReadScope,
+  AuthOrchestrationOperateScope,
   type AssetResource,
   type ContextMenuItem,
   type EnvironmentId,
@@ -19,21 +20,37 @@ import {
   type SessionGrantInput,
   type ContextMenuSource,
 } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-react";
 import { useRef, useState, type ReactElement } from "react";
 
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
 import { readLocalApi } from "../../localApi";
+import { getLocalFileManagerName } from "../../lib/utils";
+import { useRemoteOpenState } from "../../remoteOpen";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { assetEnvironment } from "../../state/assets";
 import { useEnvironmentQuery } from "../../state/query";
-import { environmentSession, readPreparedConnection } from "../../state/session";
+import { serverEnvironment } from "../../state/server";
+import {
+  environmentSession,
+  readEnvironmentScope,
+  readPreparedConnection,
+  useEnvironmentScope,
+} from "../../state/session";
+import { shellEnvironment } from "../../state/shell";
 import { m } from "../../i18n/messages";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { downloadMedia, readMediaPng } from "./mediaContent";
+import {
+  downloadMedia,
+  extractRevealFolderName,
+  readMediaPng,
+  revealMediaInDesktopFileManager,
+} from "./mediaContent";
 
 export interface MediaActionSource {
   readonly kind: "image" | "video";
@@ -61,6 +78,7 @@ function canReadHostMedia(environmentId: EnvironmentId | null): boolean {
 }
 
 export function useMediaActions(source: MediaActionSource) {
+  const environmentId = source.asset?.environmentId ?? null;
   const hostEnvironmentId =
     source.asset &&
     (source.asset.resource._tag === "workspace-file" || source.asset.resource._tag === "media-file")
@@ -69,9 +87,27 @@ export function useMediaActions(source: MediaActionSource) {
   const fileSession = useEnvironmentQuery(
     hostEnvironmentId === null ? null : environmentSession.sessionStateAtom(hostEnvironmentId),
   );
+  const remoteOpenState = useRemoteOpenState(environmentId);
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const canReadMedia =
     hostEnvironmentId === null ||
     (fileSession.error === null && fileSession.data !== null && allowsHostMedia(fileSession.data));
+  const canRevealOnHost =
+    environmentId !== null &&
+    source.reference?.kind === "file" &&
+    remoteOpenState.mode === "local-exec" &&
+    serverConfig?.shellRevealInFileManager === true &&
+    serverConfig.availableEditors.includes("file-manager");
+  const canRevealViaDesktop =
+    !canRevealOnHost &&
+    typeof window !== "undefined" &&
+    typeof window.desktopBridge?.revealMediaInFileManager === "function";
+  const canRevealInFileManager = canRevealOnHost || canRevealViaDesktop;
+  const revealInFileManagerDisabled = canRevealOnHost
+    ? !canOperateHost
+    : !canReadMedia || (source.src === null && source.asset === undefined);
   const assertCanReadMedia = () => {
     if (!canReadHostMedia(hostEnvironmentId)) {
       throw new Error(m(msg("This connection cannot read host files.")));
@@ -114,7 +150,46 @@ export function useMediaActions(source: MediaActionSource) {
       new ClipboardItem({ "image/png": actionUrl().then(readMediaPng) }),
     ]);
   };
-  return { save, copyImage, canReadMedia, assertCanReadMedia };
+  const revealInFileManager = async () => {
+    if (canRevealOnHost && environmentId !== null && source.reference?.kind === "file") {
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+        throw new Error(m(msg("This connection cannot reveal files on this environment.")));
+      }
+      const result = await openInEditor({
+        environmentId,
+        input: { cwd: source.reference.path, editor: "file-manager", reveal: true },
+      });
+      if (result._tag === "Failure") {
+        throw squashAtomCommandFailure(result);
+      }
+      return;
+    }
+    if (canRevealViaDesktop) {
+      const url = await actionUrl();
+      const folderName =
+        source.reference?.kind === "file"
+          ? extractRevealFolderName(source.reference.path)
+          : undefined;
+      await revealMediaInDesktopFileManager({
+        url,
+        fileName: mediaFileName(source),
+        folderName,
+        disallowHtml: true,
+      });
+      return;
+    }
+    throw new Error(m(msg("Unable to reveal file")));
+  };
+  return {
+    save,
+    copyImage,
+    revealInFileManager,
+    canRevealInFileManager,
+    canRevealViaDesktop,
+    revealInFileManagerDisabled,
+    canReadMedia,
+    assertCanReadMedia,
+  };
 }
 
 export function MediaActions({
@@ -126,7 +201,16 @@ export function MediaActions({
   children: ReactElement;
   showTooltip?: boolean;
 }) {
-  const { save, copyImage, canReadMedia, assertCanReadMedia } = useMediaActions(source);
+  const {
+    save,
+    copyImage,
+    revealInFileManager,
+    canRevealInFileManager,
+    canRevealViaDesktop,
+    revealInFileManagerDisabled,
+    canReadMedia,
+    assertCanReadMedia,
+  } = useMediaActions(source);
   const [tooltipOpen, setTooltipOpen] = useState(false);
   const menuOpen = useRef(false);
   const reference = source.reference;
@@ -160,6 +244,19 @@ export function MediaActions({
           label: m(msg("Open in file viewer")),
           disabled: !canReadMedia,
         });
+      if (canRevealInFileManager) {
+        items.push({
+          id: "reveal-in-file-manager",
+          label: m(
+            msg("Open in {fileManager}", {
+              fileManager: getLocalFileManagerName(
+                typeof navigator === "undefined" ? "" : (navigator.platform ?? ""),
+              ),
+            }),
+          ),
+          disabled: revealInFileManagerDisabled,
+        });
+      }
       items.push({
         id: "save",
         label: isImage ? m(msg("Save image")) : m(msg("Save video")),
@@ -184,13 +281,15 @@ export function MediaActions({
               ? m(msg("Could not copy url"))
               : action === "open-file"
                 ? m(msg("Could not open in file viewer"))
-                : action === "save"
-                  ? isImage
-                    ? m(msg("Could not save image"))
-                    : m(msg("Could not save video"))
-                  : action === "copy-image"
-                    ? m(msg("Could not copy image"))
-                    : m(msg("Could not complete media action"));
+                : action === "reveal-in-file-manager"
+                  ? m(msg("Unable to reveal file"))
+                  : action === "save"
+                    ? isImage
+                      ? m(msg("Could not save image"))
+                      : m(msg("Could not save video"))
+                    : action === "copy-image"
+                      ? m(msg("Could not copy image"))
+                      : m(msg("Could not complete media action"));
       const text =
         action === "copy-full-path" && reference?.kind === "file"
           ? reference.path
@@ -219,6 +318,15 @@ export function MediaActions({
       } else if (action === "open-file") {
         assertCanReadMedia();
         source.onOpenFile?.();
+      } else if (action === "reveal-in-file-manager") {
+        if (canRevealViaDesktop) {
+          progressToast = toastManager.add({
+            type: "loading",
+            title: m(msg("Preparing file…")),
+          });
+        }
+        await revealInFileManager();
+        if (progressToast) toastManager.close(progressToast);
       } else if (action === "save" || action === "copy-image") {
         progressToast = toastManager.add({
           type: "loading",

@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type { ManagedPolicyLimits } from "@t3tools/contracts";
+import type { DesktopRevealMediaResult, ManagedPolicyLimits } from "@t3tools/contracts";
 import { EDITORS, REMOTE_CAPABLE_EDITOR_IDS } from "@t3tools/contracts";
 import { resolveEditorCommand } from "@t3tools/shared/editor";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -29,10 +30,12 @@ import * as DesktopBackendConfiguration from "../../backend/DesktopBackendConfig
 import * as DesktopBackendManager from "../../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
+import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts";
 import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
+import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -42,6 +45,7 @@ import {
   pickProjectFavicon,
   probeRemoteEditors,
   readMedia,
+  revealMediaInFileManager,
   syncHtmlFullscreen,
   toLocalBackendPath,
 } from "./window.ts";
@@ -389,6 +393,150 @@ describe("readMedia", () => {
         data: new Uint8Array(),
       });
     }),
+  );
+});
+
+describe("revealMediaInFileManager", () => {
+  it.effect(
+    "downloads remote URLs and inline bytes into Downloads/<app> safely and reveals them",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const homeDir = yield* fs.makeTempDirectoryScoped();
+        const showItemInFolder = vi.fn(() => Effect.void);
+        const mib = new Uint8Array(1024 * 1024);
+        const fetch = vi.fn(async (url: string) => {
+          if (url.endsWith("/missing.png")) return new Response("Not Found", { status: 404 });
+          if (url.endsWith("/page.html")) {
+            return new Response("<html>hi</html>", {
+              status: 200,
+              headers: { "content-type": "text/html; charset=utf-8" },
+            });
+          }
+          if (url.endsWith("/logo.png")) {
+            return new Response(new Uint8Array([1, 2, 3]), {
+              status: 200,
+              headers: { "content-type": "image/png" },
+            });
+          }
+          let sent = 0;
+          const huge = new ReadableStream<Uint8Array>({
+            pull: (controller) => (sent++ < 257 ? controller.enqueue(mib) : controller.close()),
+          });
+          return new Response(huge);
+        });
+        const main = {
+          webContents: { id: 1, session: { fetch } },
+        } as unknown as Electron.BrowserWindow;
+        const shellLayer = Layer.succeed(ElectronShell.ElectronShell, {
+          openExternal: () => Effect.succeed(true),
+          openSystemSettings: () => Effect.succeed(true),
+          copyText: () => Effect.void,
+          showItemInFolder,
+        } satisfies ElectronShell.ElectronShell["Service"]);
+        const environmentLayer = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+          homeDirectory: homeDir,
+          branding: { baseName: "Browne", stageLabel: "Beta", displayName: "Browne" },
+        } as DesktopEnvironment.DesktopEnvironment["Service"]);
+
+        const invoke = (
+          payload: Parameters<typeof revealMediaInFileManager.handler>[0],
+          senderId = 1,
+        ) =>
+          revealMediaInFileManager
+            .handler(payload, { sender: { id: senderId } })
+            .pipe(
+              Effect.provide(
+                Layer.mergeAll(
+                  Layer.mock(ElectronWindow.ElectronWindow)({ main: Effect.succeedSome(main) }),
+                  shellLayer,
+                  environmentLayer,
+                ),
+              ),
+            );
+
+        // Rejects untrusted sender and non-http(s) URLs without fetching or revealing.
+        assert.strictEqual(
+          yield* invoke({ url: "https://example.com/logo.png", fileName: "logo.png" }, 2),
+          null,
+        );
+        assert.strictEqual(yield* invoke({ url: "file:///etc/passwd", fileName: "passwd" }), null);
+        assert.strictEqual(fetch.mock.calls.length, 0);
+        assert.strictEqual(showItemInFolder.mock.calls.length, 0);
+
+        // Fetches remote URL and reveals inside Downloads/Browne/<folderName>/<fileName>.
+        const remoteResult = yield* invoke({
+          url: "https://example.com/logo.png",
+          fileName: "step48-linkedin-logo.png",
+          folderName: "linkedin-assets",
+          disallowHtml: true,
+        });
+        const expectedRemotePath = path.join(
+          homeDir,
+          "Downloads",
+          "Browne",
+          "linkedin-assets",
+          "step48-linkedin-logo.png",
+        );
+        assert.deepEqual(remoteResult, { path: expectedRemotePath });
+        assert.deepEqual(yield* fs.readFile(expectedRemotePath), new Uint8Array([1, 2, 3]));
+
+        // Writes inline data directly and reveals it.
+        const inlineResult = yield* invoke({
+          data: new Uint8Array([9, 8, 7]),
+          fileName: "inline.png",
+        });
+        const expectedInlinePath = path.join(homeDir, "Downloads", "Browne", "inline.png");
+        assert.deepEqual(inlineResult, { path: expectedInlinePath });
+        assert.deepEqual(yield* fs.readFile(expectedInlinePath), new Uint8Array([9, 8, 7]));
+
+        // Sanitizes traversal attempts so output stays inside baseDir.
+        const baseDir = path.join(homeDir, "Downloads", "Browne");
+        const sanitizedResult = (yield* invoke({
+          data: new Uint8Array([4, 5]),
+          fileName: "../../etc/passwd",
+          folderName: "../outside",
+        })) as DesktopRevealMediaResult | null;
+        if (sanitizedResult === null) {
+          throw new Error("expected sanitized result");
+        }
+        const rel = path.relative(baseDir, sanitizedResult.path);
+        assert.isFalse(rel.startsWith(".."));
+        assert.isFalse(path.isAbsolute(rel));
+
+        // Returns null on HTTP 404, oversized payload, and text/html when disallowHtml is true.
+        assert.strictEqual(
+          yield* invoke({ url: "https://example.com/missing.png", fileName: "missing.png" }),
+          null,
+        );
+        assert.strictEqual(
+          yield* invoke({ url: "https://example.com/huge.mp4", fileName: "huge.mp4" }),
+          null,
+        );
+        assert.strictEqual(
+          yield* invoke({
+            url: "https://example.com/page.html",
+            fileName: "page.html",
+            disallowHtml: true,
+          }),
+          null,
+        );
+
+        // Allows text/html when disallowHtml is omitted/false.
+        const htmlResult = yield* invoke({
+          url: "https://example.com/page.html",
+          fileName: "page.html",
+        });
+        const expectedHtmlPath = path.join(homeDir, "Downloads", "Browne", "page.html");
+        assert.deepEqual(htmlResult, { path: expectedHtmlPath });
+        assert.deepEqual(showItemInFolder.mock.calls, [
+          [expectedRemotePath],
+          [expectedInlinePath],
+          [sanitizedResult.path],
+          [expectedHtmlPath],
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 });
 
