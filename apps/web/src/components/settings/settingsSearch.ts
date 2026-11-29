@@ -312,7 +312,7 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "project-overview",
     title: msg("Project overview"),
     to: "/settings/projects",
-    searchTerms: [msg("name icon emoji image checkout remove delete")],
+    searchTerms: [msg("name icon color monogram emoji image checkout remove delete")],
   },
   {
     id: "default-model",

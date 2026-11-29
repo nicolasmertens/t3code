@@ -831,3 +831,112 @@ describe("project name composition", () => {
     ]);
   });
 });
+
+describe("project icon color picker", () => {
+  it("sets and resets a custom color for an automatic project across every checkout", async () => {
+    setup();
+    await using _screen = await mountPanel();
+
+    await userEvent.click(page.getByRole("button", { name: "Choose a project icon color" }));
+    await userEvent.click(page.getByRole("button", { name: "Emerald" }));
+
+    await vi.waitFor(() => expect(state.update).toHaveBeenCalledTimes(2));
+    expect(state.update.mock.calls.map(([request]) => request)).toEqual([
+      {
+        environmentId: primaryId,
+        input: {
+          projectId: state.projects[0]!.id,
+          faviconPath: null,
+          projectIcon: { kind: "monogram", text: "SR", color: "emerald" },
+        },
+      },
+      {
+        environmentId: remoteId,
+        input: {
+          projectId: state.projects[1]!.id,
+          faviconPath: null,
+          projectIcon: { kind: "monogram", text: "SR", color: "emerald" },
+        },
+      },
+    ]);
+    await expect
+      .element(page.getByRole("button", { name: "Emerald" }))
+      .toHaveAttribute("aria-pressed", "true");
+
+    await userEvent.click(page.getByRole("button", { name: "Use automatic color" }));
+    await vi.waitFor(() => expect(state.update).toHaveBeenCalledTimes(4));
+    expect(state.update.mock.calls.slice(2).map(([request]) => request)).toEqual([
+      {
+        environmentId: primaryId,
+        input: { projectId: state.projects[0]!.id, faviconPath: null, projectIcon: null },
+      },
+      {
+        environmentId: remoteId,
+        input: { projectId: state.projects[1]!.id, faviconPath: null, projectIcon: null },
+      },
+    ]);
+  });
+
+  it("recolors an existing Lucide icon without changing its icon name", async () => {
+    setup();
+    state.projects = state.projects.map((project) => ({
+      ...project,
+      projectIcon: { kind: "lucide", name: "cloud", color: "red" },
+    }));
+    await using _screen = await mountPanel();
+
+    await userEvent.click(page.getByRole("button", { name: "Choose a project icon color" }));
+    await userEvent.click(page.getByRole("button", { name: "Emerald" }));
+
+    await vi.waitFor(() => expect(state.update).toHaveBeenCalledTimes(2));
+    expect(state.update.mock.calls.map(([request]) => request)).toEqual([
+      {
+        environmentId: primaryId,
+        input: {
+          projectId: state.projects[0]!.id,
+          faviconPath: null,
+          projectIcon: { kind: "lucide", name: "cloud", color: "emerald" },
+        },
+      },
+      {
+        environmentId: remoteId,
+        input: {
+          projectId: state.projects[1]!.id,
+          faviconPath: null,
+          projectIcon: { kind: "lucide", name: "cloud", color: "emerald" },
+        },
+      },
+    ]);
+  });
+
+  it("hides the color picker for emoji and custom image icons, and disables it without write access", async () => {
+    setup();
+    state.projects = state.projects.map((project) => ({
+      ...project,
+      projectIcon: { kind: "emoji", emoji: "🚀" },
+    }));
+    await using emojiScreen = await mountPanel();
+    await expect
+      .element(page.getByRole("button", { name: "Choose a project icon color" }))
+      .not.toBeInTheDocument();
+    await emojiScreen.unmount();
+
+    setup();
+    state.projects = state.projects.map((project) => ({
+      ...project,
+      faviconPath: "logo.png",
+    }));
+    await using imageScreen = await mountPanel();
+    await expect
+      .element(page.getByRole("button", { name: "Choose a project icon color" }))
+      .not.toBeInTheDocument();
+    await imageScreen.unmount();
+
+    setup();
+    await grant(remoteId, AsyncResult.success(session([])));
+    await using _lockedScreen = await mountPanel();
+    await expect
+      .element(page.getByRole("button", { name: "Choose a project icon color" }))
+      .toBeDisabled();
+  });
+});

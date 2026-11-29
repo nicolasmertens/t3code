@@ -117,10 +117,17 @@ export const PROJECT_ICON_COLORS: ReadonlyArray<{
   },
 ];
 
-const PROJECT_ICON_COLOR_CLASSES = Object.fromEntries(
-  PROJECT_ICON_COLORS.map(({ value, className }) => [value, className]),
-) as Record<ProjectIconColor, string>;
+type ProjectIconColorOption = (typeof PROJECT_ICON_COLORS)[number];
+
+const PROJECT_ICON_COLOR_OPTIONS = Object.fromEntries(
+  PROJECT_ICON_COLORS.map((option) => [option.value, option]),
+) as Record<ProjectIconColor, ProjectIconColorOption>;
+
+/** Return the display metadata and Tailwind classes for a project icon palette color. */
+export function projectIconColorOption(color: ProjectIconColor): ProjectIconColorOption {
+  return PROJECT_ICON_COLOR_OPTIONS[color];
+}
 
 export function projectIconColorClassName(color: ProjectIconColor): string {
-  return PROJECT_ICON_COLOR_CLASSES[color];
+  return PROJECT_ICON_COLOR_OPTIONS[color].className;
 }

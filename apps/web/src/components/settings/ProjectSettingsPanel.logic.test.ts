@@ -3,9 +3,14 @@ import { EnvironmentId, ProjectId, SourceControlProviderKind, ThreadId } from "@
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
 
 import { buildSidebarProjectSnapshots } from "../../sidebarProjectGrouping";
+import { deriveProjectIdentity } from "../../projectIdentity";
 import type { Project } from "../../types";
 import {
+  applyProjectIconColor,
   projectGroupTitleNeedsUpdate,
+  projectRenameUpdate,
+  resetProjectIconColor,
+  resolveProjectIconColor,
   scopeProjectSettingsGroup,
 } from "./ProjectSettingsPanel.logic";
 
@@ -189,5 +194,204 @@ describe("projectGroupTitleNeedsUpdate", () => {
       false,
     );
     expect(projectGroupTitleNeedsUpdate([renamed, renamed], "repo", true)).toBe(false);
+  });
+});
+
+describe("project icon color helpers", () => {
+  const autoIdentity = deriveProjectIdentity("Shared repo");
+  const differentColor = autoIdentity.color === "emerald" ? "blue" : "emerald";
+
+  it("resolves editable color state across automatic, override, scratch, emoji, and file icons", () => {
+    expect(
+      resolveProjectIconColor({
+        title: "Shared repo",
+        faviconPath: null,
+        projectIcon: null,
+      }),
+    ).toEqual({ color: autoIdentity.color, isAutomatic: true });
+
+    expect(
+      resolveProjectIconColor({
+        title: "Shared repo",
+        faviconPath: null,
+        projectIcon: { kind: "monogram", text: autoIdentity.monogram, color: autoIdentity.color },
+      }),
+    ).toEqual({ color: autoIdentity.color, isAutomatic: false });
+
+    expect(
+      resolveProjectIconColor({
+        title: "Shared repo",
+        faviconPath: null,
+        projectIcon: { kind: "monogram", text: "Q7", color: autoIdentity.color },
+      }),
+    ).toEqual({ color: autoIdentity.color, isAutomatic: true });
+
+    expect(
+      resolveProjectIconColor({
+        title: "Shared repo",
+        faviconPath: null,
+        projectIcon: { kind: "monogram", text: "Q7", color: differentColor },
+      }),
+    ).toEqual({ color: differentColor, isAutomatic: false });
+
+    expect(
+      resolveProjectIconColor({
+        title: "Shared repo",
+        faviconPath: null,
+        projectIcon: { kind: "lucide", name: "cloud", color: autoIdentity.color },
+      }),
+    ).toEqual({ color: autoIdentity.color, isAutomatic: true });
+
+    expect(
+      resolveProjectIconColor({
+        title: "Shared repo",
+        faviconPath: null,
+        projectIcon: { kind: "lucide", name: "cloud", color: differentColor },
+      }),
+    ).toEqual({ color: differentColor, isAutomatic: false });
+
+    expect(
+      resolveProjectIconColor({
+        isScratch: true,
+        title: "No project",
+        faviconPath: null,
+        projectIcon: { kind: "lucide", name: "message-square-dashed", color: "gray" },
+      }),
+    ).toEqual({ color: "gray", isAutomatic: true });
+
+    expect(
+      resolveProjectIconColor({
+        isScratch: true,
+        title: "No project",
+        faviconPath: null,
+        projectIcon: { kind: "lucide", name: "message-square-dashed", color: "blue" },
+      }),
+    ).toEqual({ color: "blue", isAutomatic: false });
+
+    expect(
+      resolveProjectIconColor({
+        title: "Shared repo",
+        faviconPath: null,
+        projectIcon: { kind: "emoji", emoji: "🚀" },
+      }),
+    ).toBeNull();
+
+    expect(
+      resolveProjectIconColor({
+        title: "Shared repo",
+        faviconPath: "assets/icon.svg",
+        projectIcon: null,
+      }),
+    ).toBeNull();
+  });
+
+  it("applies colors while preserving custom monograms and Lucide icons", () => {
+    expect(applyProjectIconColor({ title: "Shared repo", projectIcon: null }, "emerald")).toEqual({
+      faviconPath: null,
+      projectIcon: { kind: "monogram", text: "SR", color: "emerald" },
+    });
+
+    expect(
+      applyProjectIconColor(
+        { title: "Shared repo", projectIcon: { kind: "monogram", text: "Q7", color: "blue" } },
+        "emerald",
+      ),
+    ).toEqual({
+      faviconPath: null,
+      projectIcon: { kind: "monogram", text: "Q7", color: "emerald" },
+    });
+
+    expect(
+      applyProjectIconColor(
+        { title: "Shared repo", projectIcon: { kind: "lucide", name: "cloud", color: "red" } },
+        "emerald",
+      ),
+    ).toEqual({
+      faviconPath: null,
+      projectIcon: { kind: "lucide", name: "cloud", color: "emerald" },
+    });
+  });
+
+  it("resets automatic monogram colors back to null while preserving custom icons", () => {
+    expect(
+      resetProjectIconColor({
+        title: "Shared repo",
+        projectIcon: { kind: "monogram", text: "SR", color: differentColor },
+      }),
+    ).toEqual({ faviconPath: null, projectIcon: null });
+
+    expect(
+      resetProjectIconColor({
+        title: "Shared repo",
+        projectIcon: { kind: "monogram", text: "Q7", color: differentColor },
+      }),
+    ).toEqual({
+      faviconPath: null,
+      projectIcon: { kind: "monogram", text: "Q7", color: autoIdentity.color },
+    });
+
+    expect(
+      resetProjectIconColor({
+        title: "Shared repo",
+        projectIcon: { kind: "lucide", name: "cloud", color: differentColor },
+      }),
+    ).toEqual({
+      faviconPath: null,
+      projectIcon: { kind: "lucide", name: "cloud", color: autoIdentity.color },
+    });
+
+    expect(
+      resetProjectIconColor({
+        isScratch: true,
+        title: "No project",
+        projectIcon: { kind: "lucide", name: "message-square-dashed", color: "blue" },
+      }),
+    ).toEqual({
+      faviconPath: null,
+      projectIcon: { kind: "lucide", name: "message-square-dashed", color: "gray" },
+    });
+  });
+
+  it("keeps auto-derived monogram letters synchronized on rename", () => {
+    expect(
+      projectRenameUpdate(
+        {
+          title: "Shared repo",
+          projectIcon: { kind: "monogram", text: "SR", color: "emerald" },
+        },
+        "Alpha Beta",
+      ),
+    ).toEqual({
+      title: "Alpha Beta",
+      projectIcon: { kind: "monogram", text: "AB", color: "emerald" },
+    });
+
+    expect(
+      projectRenameUpdate(
+        {
+          title: "Shared repo",
+          projectIcon: { kind: "monogram", text: "SR", color: "emerald" },
+        },
+        "Star Runner",
+      ),
+    ).toEqual({ title: "Star Runner" });
+
+    expect(
+      projectRenameUpdate(
+        {
+          title: "Shared repo",
+          projectIcon: { kind: "monogram", text: "Q7", color: "emerald" },
+        },
+        "Alpha Beta",
+      ),
+    ).toEqual({ title: "Alpha Beta" });
+
+    expect(
+      projectRenameUpdate({ title: "Shared repo", projectIcon: customIcon }, "Alpha Beta"),
+    ).toEqual({ title: "Alpha Beta" });
+
+    expect(projectRenameUpdate({ title: "Shared repo", projectIcon: null }, "Alpha Beta")).toEqual({
+      title: "Alpha Beta",
+    });
   });
 });

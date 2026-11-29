@@ -1,4 +1,6 @@
+import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { isProjectFaviconFallbackUrl } from "@t3tools/shared/projectFavicon";
 import { useComposerMenuState } from "../chat/useComposerMenuState";
 import { m as resolveMessage } from "../../i18n/messages";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
@@ -7,7 +9,11 @@ import { useEnvironmentsWithScope } from "../../state/session";
 import { mapAtomCommandResult, settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { planProjectRemoval } from "@t3tools/client-runtime/state/projects";
-import { type EnvironmentId, type SidebarProjectGroupingMode } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ProjectIconColor,
+  type SidebarProjectGroupingMode,
+} from "@t3tools/contracts";
 import {
   checkProjectAccess,
   reportProjectFailure,
@@ -32,9 +38,9 @@ import {
 } from "../../sidebarProjectGrouping";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useThreadShells, waitForProjectRemoval } from "../../state/entities";
-import { refreshProjectFaviconUrl } from "../../state/assets";
+import { projectFaviconUrlAtom, refreshProjectFaviconUrl } from "../../state/assets";
 import { projectEnvironment } from "../../state/projects";
-import { ProjectFavicon } from "../ProjectFavicon";
+import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -54,11 +60,16 @@ import {
 } from "./ProjectFaviconPickerDialog";
 import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
+import { ProjectIconColorPicker } from "./ProjectIconColorPicker";
 import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
 import {
+  applyProjectIconColor,
   defaultProjectIcon,
   hasDefaultProjectIcon,
   projectGroupTitleNeedsUpdate,
+  projectRenameUpdate,
+  resetProjectIconColor,
+  resolveProjectIconColor,
   SCRATCH_PROJECT_TITLE,
   scopeProjectSettingsGroup,
 } from "./ProjectSettingsPanel.logic";
@@ -77,6 +88,49 @@ const ProjectIconPickerDialog = lazy(() =>
     default: module.ProjectIconPickerDialog,
   })),
 );
+
+function AutomaticProjectIconColorPicker({
+  project,
+  color,
+  open,
+  onOpenChange,
+  disabled,
+  saving,
+  onSelectColor,
+  onResetColor,
+}: {
+  readonly project: ProjectFaviconProject;
+  readonly color: ProjectIconColor;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly disabled: boolean;
+  readonly saving: boolean;
+  readonly onSelectColor: (color: ProjectIconColor) => void;
+  readonly onResetColor: () => void;
+}) {
+  const src = useAtomValue(
+    projectFaviconUrlAtom({
+      environmentId: project.environmentId,
+      cwd: project.workspaceRoot,
+      faviconPath: project.faviconPath,
+    }),
+  );
+  const hasAutoFavicon = Boolean(src && !isProjectFaviconFallbackUrl(src));
+
+  return (
+    <ProjectIconColorPicker
+      color={color}
+      isAutomatic
+      hasAutoFavicon={hasAutoFavicon}
+      open={open}
+      onOpenChange={onOpenChange}
+      disabled={disabled}
+      saving={saving}
+      onSelectColor={onSelectColor}
+      onResetColor={onResetColor}
+    />
+  );
+}
 
 function isGroupingSelection(value: unknown): value is SidebarProjectGroupingMode | "inherit" {
   return (
@@ -351,11 +405,18 @@ function ProjectDetail({
       return;
     }
     if (!projectGroupTitleNeedsUpdate(group.memberProjects, title, wasEdited)) return;
-    await updateAllMembers({ title }, gt("Failed to rename project"));
+    await updateAllMembers(
+      (member) => projectRenameUpdate(member, title),
+      gt("Failed to rename project"),
+    );
   };
 
+  const projectIconColor = resolveProjectIconColor(group);
   const [faviconPickerOpen, setFaviconPickerOpen] = useComposerMenuState(!canEditGroup);
   const [iconPickerOpen, setIconPickerOpen] = useComposerMenuState(!canEditGroup);
+  const [colorPickerOpen, setColorPickerOpen] = useComposerMenuState(
+    !canEditGroup || projectIconColor === null,
+  );
   const [isSavingFavicon, setIsSavingFavicon] = useState(false);
   const savingFaviconRef = useRef(false);
   const setProjectIcon = async (input: Parameters<typeof updateAllMembers>[0]) => {
@@ -644,8 +705,37 @@ function ProjectDetail({
               ) : null
             }
             control={
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 <ProjectFavicon project={group} className="size-6" />
+                {projectIconColor !== null ? (
+                  projectIcon === null && faviconPath === null ? (
+                    <AutomaticProjectIconColorPicker
+                      project={group}
+                      color={projectIconColor.color}
+                      open={colorPickerOpen}
+                      onOpenChange={setColorPickerOpen}
+                      disabled={!canEditGroup}
+                      saving={isSavingFavicon}
+                      onSelectColor={(color) =>
+                        void setProjectIcon(applyProjectIconColor(group, color))
+                      }
+                      onResetColor={() => void setProjectIcon(resetProjectIconColor)}
+                    />
+                  ) : (
+                    <ProjectIconColorPicker
+                      color={projectIconColor.color}
+                      isAutomatic={projectIconColor.isAutomatic}
+                      open={colorPickerOpen}
+                      onOpenChange={setColorPickerOpen}
+                      disabled={!canEditGroup}
+                      saving={isSavingFavicon}
+                      onSelectColor={(color) =>
+                        void setProjectIcon(applyProjectIconColor(group, color))
+                      }
+                      onResetColor={() => void setProjectIcon(resetProjectIconColor)}
+                    />
+                  )
+                ) : null}
                 <Button
                   size="sm"
                   variant="outline"
