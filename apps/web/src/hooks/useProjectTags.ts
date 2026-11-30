@@ -268,22 +268,12 @@ export function useKnownThreadAndProjectTags(): {
   const tagSummaries = collectProjectTagSummaries(tagCandidates, tagsByProjectKey, autoRules);
   const activeScopeTags = resolveActiveProjectTags(chosenProjectScopeKeys, tagSummaries);
 
-  const scratchProjectKeys = new Set(
-    projectGroups
-      .filter((group) => group.isScratch)
-      .flatMap((group) =>
-        group.memberProjectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
-      ),
-  );
-  const scratchThreadTags = threads.flatMap((thread) =>
-    thread.archivedAt === null &&
-    scratchProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)
-      ? (thread.tags ?? [])
-      : [],
+  const threadTags = threads.flatMap((thread) =>
+    thread.archivedAt === null ? (thread.tags ?? []) : [],
   );
   const allKnownTags = normalizeProjectTags([
     ...tagSummaries.map((summary) => summary.tag),
-    ...scratchThreadTags,
+    ...threadTags,
   ]);
   return { allKnownTags, activeScopeTags };
 }

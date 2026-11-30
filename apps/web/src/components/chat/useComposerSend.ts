@@ -1631,8 +1631,7 @@ export function useComposerSend(input: ComposerSendInput) {
           ? useComposerDraftStore.getState().getDraftSession(draftId)
           : null;
       const checkoutPullRequestUrl = checkoutPullRequestUrlToLink(liveDraftSession);
-      const draftTags =
-        activeProjectIsScratch && liveDraftSession?.tags ? liveDraftSession.tags : [];
+      const draftTags = liveDraftSession?.tags ?? [];
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
       const startPromise = startThreadTurn({
         environmentId,

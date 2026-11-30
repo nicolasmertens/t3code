@@ -24,7 +24,6 @@ import {
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { MiddleTruncate } from "../ui/middle-truncate";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
@@ -34,7 +33,6 @@ import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
-import { ProjectFavicon } from "../ProjectFavicon";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -49,6 +47,7 @@ import { useTalkToFleetState } from "../../speech/talkToFleetClient";
 import { isTalkToFleetWebActive } from "../../speech/talkToFleetState";
 import type { DraftId } from "~/composerDraftStore";
 import { GuestShareIndicator } from "./GuestShareControls";
+import { HeaderProjectMovePopover } from "./HeaderProjectMovePopover";
 import { ScratchThreadTagsControl } from "./ScratchThreadTagsControl";
 
 const EMPTY_TAGS: ReadonlyArray<string> = Object.freeze([]);
@@ -283,44 +282,19 @@ export const ChatHeader = memo(function ChatHeader({
       >
         {activeProject ? (
           <>
-            <WorkspaceBreadcrumbItem className="shrink gap-1.5">
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      type="button"
-                      aria-label={gt("New thread in {project}", { project: activeProjectName })}
-                      onClick={onNewThreadInProject}
-                      className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    />
-                  }
-                >
-                  <ProjectFavicon project={activeProject} className="size-3.5" />
-                  <MiddleTruncate
-                    data-slot="workspace-breadcrumb-text"
-                    value={activeProjectName ?? ""}
-                    showTitle={false}
-                    variant="cap-aligned"
-                  />
-                </TooltipTrigger>
-                <TooltipPopup side="top">
-                  <T>
-                    New thread in <Var>{activeProjectName}</Var>
-                  </T>
-                </TooltipPopup>
-              </Tooltip>
-              {activeProject.isScratch ? (
-                <ScratchThreadTagsControl
-                  variant="header"
-                  environmentId={activeThreadEnvironmentId}
-                  threadId={activeThreadId}
-                  draftId={draftId}
-                  isServerThread={isServerThread}
-                  tags={activeThreadTags ?? EMPTY_TAGS}
-                  canEdit={isServerThread ? canOperateThread : draftId !== null}
-                  showEmptyTrigger={isServerThread}
-                />
-              ) : null}
+            <WorkspaceBreadcrumbItem className="shrink">
+              <HeaderProjectMovePopover
+                activeProject={activeProject}
+                activeProjectName={activeProjectName ?? ""}
+                activeThreadEnvironmentId={activeThreadEnvironmentId}
+                activeThreadId={activeThreadId}
+                activeThreadTitle={activeThreadTitle}
+                activeThreadTags={activeThreadTags ?? EMPTY_TAGS}
+                isServerThread={isServerThread}
+                draftId={draftId}
+                canOperateThread={canOperateThread}
+                onNewThreadInProject={onNewThreadInProject}
+              />
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator>
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
@@ -363,7 +337,7 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
+        <WorkspaceBreadcrumbItem current className="min-w-10 flex-1 gap-1.5">
           {renamingTitle !== null ? (
             <input
               autoFocus
@@ -416,7 +390,7 @@ export const ChatHeader = memo(function ChatHeader({
                 render={
                   <h2
                     aria-label={activeThreadTitle}
-                    className="min-w-0 flex-1"
+                    className="min-w-0"
                     dir={textDirection(activeThreadTitle)}
                   />
                 }
@@ -440,6 +414,19 @@ export const ChatHeader = memo(function ChatHeader({
                 </T>
               </TooltipPopup>
             </Tooltip>
+          ) : null}
+          {renamingTitle === null ? (
+            <ScratchThreadTagsControl
+              variant="header"
+              environmentId={activeThreadEnvironmentId}
+              threadId={activeThreadId}
+              draftId={draftId}
+              isServerThread={isServerThread}
+              tags={activeThreadTags ?? EMPTY_TAGS}
+              canEdit={isServerThread ? canOperateThread : draftId !== null}
+              targetLabel={activeThreadTitle}
+              showEmptyTrigger
+            />
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>

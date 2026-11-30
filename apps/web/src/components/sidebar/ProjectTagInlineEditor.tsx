@@ -19,10 +19,15 @@ export function ProjectTagInlineEditor(props: {
   const gt = useGT();
   const [draft, setDraft] = useState("");
   const currentLower = new Set(props.tags.map((tag) => tag.toLowerCase()));
-  const quickAssignTags = props.suggestedExistingTags
-    .filter((tag) => !currentLower.has(tag.toLowerCase()))
-    .slice(0, 6);
   const normalizedDraft = normalizeProjectTag(draft);
+  const draftLower = (normalizedDraft ?? "").toLowerCase();
+  const quickAssignTags = props.suggestedExistingTags
+    .filter(
+      (tag) =>
+        !currentLower.has(tag.toLowerCase()) &&
+        (draftLower.length === 0 || tag.toLowerCase().includes(draftLower)),
+    )
+    .slice(0, 8);
 
   const commitDraft = () => {
     if (!normalizedDraft) return;
@@ -100,6 +105,7 @@ export function ProjectTagInlineEditor(props: {
               onClick={(event) => {
                 event.stopPropagation();
                 props.onAddTag(tag);
+                setDraft("");
               }}
             >
               <PlusIcon className="size-2.5" aria-hidden />

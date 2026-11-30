@@ -33,6 +33,7 @@ interface ScratchThreadTagsControlProps {
   readonly tags: readonly string[];
   readonly canEdit: boolean;
   readonly variant: "hero" | "header";
+  readonly targetLabel?: string;
   readonly showEmptyTrigger?: boolean;
 }
 
@@ -131,20 +132,19 @@ export function ScratchThreadTagsControl(props: ScratchThreadTagsControlProps) {
   }
 
   const isHeader = props.variant === "header";
+  const targetLabel = props.targetLabel ?? gt("No project");
   const pillClassName = isHeader
     ? "inline-flex max-w-full items-center gap-1 rounded border border-border/70 bg-secondary/75 px-1.5 py-0.5 text-2xs font-medium leading-none text-secondary-foreground"
     : "inline-flex max-w-full items-center gap-1 rounded-md border border-border/80 bg-secondary/80 px-2 py-0.5 text-xs font-medium text-secondary-foreground";
   const triggerAriaLabel =
-    props.tags.length > 0
-      ? gt("Edit tags for {project}", { project: gt("No project") })
-      : gt("Add tag");
+    props.tags.length > 0 ? gt("Edit tags for {project}", { project: targetLabel }) : gt("Add tag");
 
   return (
     <span
       data-scratch-thread-tags={props.variant}
       className={cn(
-        "pointer-events-auto inline-flex flex-wrap items-center gap-1",
-        isHeader && "shrink-0 [-webkit-app-region:no-drag]",
+        "pointer-events-auto inline-flex items-center gap-1",
+        isHeader ? "shrink-0 flex-nowrap [-webkit-app-region:no-drag]" : "flex-wrap",
       )}
     >
       {props.tags.map((tag) => (
@@ -182,22 +182,26 @@ export function ScratchThreadTagsControl(props: ScratchThreadTagsControlProps) {
                       aria-label={triggerAriaLabel}
                       onClick={(event) => event.stopPropagation()}
                       className={cn(
-                        "inline-flex cursor-pointer items-center gap-1 border border-dashed border-border/80 bg-background/60 text-muted-foreground transition-colors hover:border-ring hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                        "inline-flex cursor-pointer items-center transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                         isHeader
-                          ? "size-5 justify-center rounded [-webkit-app-region:no-drag]"
-                          : props.tags.length > 0
-                            ? "h-5 rounded-md px-1.5 text-2xs"
-                            : "h-5 rounded-md px-2 text-2xs",
+                          ? "h-5 shrink-0 gap-0.5 rounded border border-dashed border-border/50 bg-transparent px-1.5 text-2xs font-normal leading-none text-muted-foreground/60 hover:border-border hover:bg-secondary/50 hover:text-foreground [-webkit-app-region:no-drag]"
+                          : cn(
+                              "h-5 gap-1 rounded-md border border-dashed border-border/80 bg-background/60 text-2xs text-muted-foreground hover:border-ring hover:text-foreground",
+                              props.tags.length > 0 ? "px-1.5" : "px-2",
+                            ),
                       )}
                     />
                   }
                 />
               }
             >
-              {props.tags.length > 0 ? (
+              {isHeader ? (
+                <>
+                  <PlusIcon className="size-2.5 shrink-0" aria-hidden />
+                  <span>{gt("tag")}</span>
+                </>
+              ) : props.tags.length > 0 ? (
                 <PlusIcon className="size-3" aria-hidden />
-              ) : isHeader ? (
-                <TagIcon className="size-3" aria-hidden />
               ) : (
                 <>
                   <TagIcon className="size-3" aria-hidden />
@@ -217,7 +221,7 @@ export function ScratchThreadTagsControl(props: ScratchThreadTagsControlProps) {
               <ProjectTagInlineEditor
                 compact
                 autoFocus
-                projectName={gt("No project")}
+                projectName={targetLabel}
                 tags={props.tags}
                 suggestedExistingTags={allKnownTags}
                 onAddTag={handleAddTag}
