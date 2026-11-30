@@ -201,11 +201,25 @@ export function useThreadActionMenu(input: {
             ?.name ?? null;
         const result = await moveThreadToProject(threadRef, targetProjectId);
         if (result._tag === "Success") {
-          toastManager.add({
-            type: "success",
-            title: m(msg("Thread moved to project")),
-            description: targetProjectName ?? thread.title,
-          });
+          if (result.value?.scheduled) {
+            toastManager.add({
+              type: "success",
+              title: m(msg("Move scheduled")),
+              description: targetProjectName
+                ? m(
+                    msg("Moves to {project} when this turn finishes", {
+                      project: targetProjectName,
+                    }),
+                  )
+                : m(msg("Moves when this turn finishes")),
+            });
+          } else {
+            toastManager.add({
+              type: "success",
+              title: m(msg("Thread moved to project")),
+              description: targetProjectName ?? thread.title,
+            });
+          }
         } else if (!isAtomCommandInterrupted(result)) {
           failureToast(
             m(msg("Could not move thread to project")),
@@ -305,11 +319,19 @@ export function useThreadActionMenu(input: {
         case "turn-into-project": {
           const result = await turnThreadIntoProject(threadRef);
           if (result._tag === "Success") {
-            toastManager.add({
-              type: "success",
-              title: m(msg("Project created")),
-              description: thread.title,
-            });
+            if (result.value?.scheduled) {
+              toastManager.add({
+                type: "success",
+                title: m(msg("Project creation scheduled")),
+                description: m(msg("Turns into a project when this turn finishes")),
+              });
+            } else {
+              toastManager.add({
+                type: "success",
+                title: m(msg("Project created")),
+                description: thread.title,
+              });
+            }
           } else if (!isAtomCommandInterrupted(result)) {
             failureToast(
               m(msg("Could not turn thread into a project")),

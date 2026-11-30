@@ -1,6 +1,6 @@
 import type { ContextMenuSource, EnvironmentId } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import { AlarmClockOffIcon, ChevronDownIcon } from "lucide-react";
+import { AlarmClockOffIcon, ChevronDownIcon, SquarePenIcon } from "lucide-react";
 import { T, useGT, Var } from "gt-react";
 import { memo, useState } from "react";
 
@@ -31,6 +31,7 @@ export const SidebarShelfProjectHeader = memo(function SidebarShelfProjectHeader
   onSnooze?:
     | ((group: SidebarProjectSnapshot, preset: Pick<SnoozePreset, "snoozedUntil">) => void)
     | undefined;
+  onNewThread?: ((group: SidebarProjectSnapshot) => void) | undefined;
   onToggle: (shelf: SidebarShelfKey, group: SidebarProjectSnapshot) => void;
   onContextMenu: (
     group: SidebarProjectSnapshot,
@@ -47,7 +48,8 @@ export const SidebarShelfProjectHeader = memo(function SidebarShelfProjectHeader
   const showSnooze = Boolean(
     shelf === "working" && props.canSnooze && props.snoozeEnvironmentId && props.onSnooze,
   );
-  const hasAction = showWake || showSnooze;
+  const showNewThread = Boolean(props.onNewThread);
+  const actionCount = (showWake || showSnooze ? 1 : 0) + (showNewThread ? 1 : 0);
   const excludeProjectKeys = new Set(
     group.memberProjectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`),
   );
@@ -74,9 +76,11 @@ export const SidebarShelfProjectHeader = memo(function SidebarShelfProjectHeader
         }}
         className={cn(
           "flex h-7 w-full cursor-pointer items-center gap-2 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none transition-colors hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-          hasAction &&
+          actionCount >= 2 &&
+            "group-hover/shelf-folder:pe-14 group-has-[[data-sidebar-action-for]:focus]/shelf-folder:pe-14",
+          actionCount === 1 &&
             "group-hover/shelf-folder:pe-8 group-has-[[data-sidebar-action-for]:focus]/shelf-folder:pe-8",
-          snoozeOpen && "pe-8",
+          snoozeOpen && (actionCount >= 2 ? "pe-14" : "pe-8"),
         )}
       >
         <ChevronDownIcon
@@ -94,54 +98,80 @@ export const SidebarShelfProjectHeader = memo(function SidebarShelfProjectHeader
           {totalCount}
         </span>
       </button>
-      {showWake ? (
-        <span className="absolute inset-y-0 right-1.5 flex items-center opacity-0 focus-within:opacity-100 group-hover/shelf-folder:opacity-100 pointer-coarse:opacity-100">
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  data-sidebar-action-for={rowId}
-                  data-testid="sidebar-shelf-folder-wake"
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  aria-label={gt("Wake {project}", { project: group.displayName })}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    props.onWake?.(group);
-                  }}
-                />
-              }
-            >
-              <AlarmClockOffIcon aria-hidden />
-            </TooltipTrigger>
-            <TooltipPopup>
-              <T>
-                Wake <Var>{group.displayName}</Var>
-              </T>
-            </TooltipPopup>
-          </Tooltip>
-        </span>
-      ) : showSnooze ? (
+      {actionCount > 0 ? (
         <span
           className={cn(
-            "absolute inset-y-0 right-1.5 flex items-center opacity-0 focus-within:opacity-100 group-hover/shelf-folder:opacity-100 pointer-coarse:opacity-100",
+            "absolute inset-y-0 right-1.5 flex items-center gap-0.5 opacity-0 focus-within:opacity-100 group-hover/shelf-folder:opacity-100 pointer-coarse:opacity-100",
             snoozeOpen && "opacity-100",
           )}
         >
-          <SnoozePopover
-            open={snoozeOpen}
-            onOpenChange={setSnoozeOpen}
-            onSnooze={(preset) => props.onSnooze?.(group, preset)}
-            timestampFormat={props.timestampFormat ?? "locale"}
-            environmentId={props.snoozeEnvironmentId!}
-            defaultTab="interval"
-            excludeProjectKeys={excludeProjectKeys}
-            triggerVariant="folder-header"
-            actionForRowId={rowId}
-            testId="sidebar-shelf-folder-snooze"
-            ariaLabel={gt("Snooze {project}", { project: group.displayName })}
-            tooltipLabel={gt("Snooze {project}", { project: group.displayName })}
-          />
+          {showWake ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    data-sidebar-action-for={rowId}
+                    data-testid="sidebar-shelf-folder-wake"
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    aria-label={gt("Wake {project}", { project: group.displayName })}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      props.onWake?.(group);
+                    }}
+                  />
+                }
+              >
+                <AlarmClockOffIcon aria-hidden />
+              </TooltipTrigger>
+              <TooltipPopup>
+                <T>
+                  Wake <Var>{group.displayName}</Var>
+                </T>
+              </TooltipPopup>
+            </Tooltip>
+          ) : showSnooze ? (
+            <SnoozePopover
+              open={snoozeOpen}
+              onOpenChange={setSnoozeOpen}
+              onSnooze={(preset) => props.onSnooze?.(group, preset)}
+              timestampFormat={props.timestampFormat ?? "locale"}
+              environmentId={props.snoozeEnvironmentId!}
+              defaultTab="interval"
+              excludeProjectKeys={excludeProjectKeys}
+              triggerVariant="folder-header"
+              actionForRowId={rowId}
+              testId="sidebar-shelf-folder-snooze"
+              ariaLabel={gt("Snooze {project}", { project: group.displayName })}
+              tooltipLabel={gt("Snooze {project}", { project: group.displayName })}
+            />
+          ) : null}
+          {showNewThread ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    data-sidebar-action-for={rowId}
+                    data-testid="sidebar-shelf-folder-new-thread"
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    aria-label={gt("New thread in {project}", { project: group.displayName })}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      props.onNewThread?.(group);
+                    }}
+                  />
+                }
+              >
+                <SquarePenIcon aria-hidden />
+              </TooltipTrigger>
+              <TooltipPopup>
+                <T>
+                  New thread in <Var>{group.displayName}</Var>
+                </T>
+              </TooltipPopup>
+            </Tooltip>
+          ) : null}
         </span>
       ) : null}
     </li>

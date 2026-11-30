@@ -125,17 +125,18 @@ function setupSidebarMocks(
   );
   const routeRef = scopeThreadRef(ENV, routeThread.id);
   vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: routeRef });
+  const handleNewThread = vi.fn().mockResolvedValue(null);
   vi.mocked(useHandleNewThread).mockReturnValue({
     activeDraftThread: null,
     activeThread: routeThread,
     defaultProjectRef: scopeProjectRef(ENV, projects[0]!.id),
     defaultProjectFallbackReady: true,
-    handleNewThread: vi.fn().mockResolvedValue(null),
+    handleNewThread,
     routeDraftId: null,
     routeThreadRef: routeRef,
   });
 
-  return { moveMock };
+  return { moveMock, handleNewThread };
 }
 
 describe("sidebar queue grouping and triage", () => {
@@ -754,5 +755,136 @@ describe("sidebar project folder snooze and wake", () => {
     }>;
     expect(menuItems.find((item) => item.id === "wake-project")?.label).toBe("Wake project (2)");
     await vi.waitFor(() => expect(unsnoozeThread).toHaveBeenCalledTimes(4));
+  });
+
+  it("starts a new thread from hover New thread buttons on Working, Snoozed, and Settled shelf project folders", async () => {
+    using stack = new DisposableStack();
+    for (const key of [
+      "t3code:sidebar:working-expanded",
+      "t3code:sidebar:snoozed-expanded",
+      "t3code:sidebar:settled-expanded",
+    ]) {
+      const previous = localStorage.getItem(key);
+      stack.defer(() => {
+        if (previous === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, previous);
+      });
+      localStorage.setItem(key, "false");
+    }
+
+    const fleet = makeProject("fleet", "Fleet Architecture");
+    const godwit = makeProject("godwit", "GodWit Mail");
+    const latestCompletedRun = {
+      runId: "run-1" as never,
+      status: "completed" as const,
+      requestedAt: "2026-03-10T10:00:00.000Z",
+      startedAt: "2026-03-10T10:00:05.000Z",
+      completedAt: "2026-03-10T10:05:00.000Z",
+      assistantMessageId: null,
+    };
+    const completedRuntime = {
+      status: "completed" as const,
+      activeRunId: null,
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      providerName: "Codex",
+      lastError: null,
+      updatedAt: "2026-03-10T10:05:00.000Z",
+    };
+
+    const activeThread = makeThreadFixture({
+      environmentId: ENV,
+      id: ThreadId.make("t-active"),
+      projectId: fleet.id,
+      title: "Idle Fleet Thread",
+      latestRun: latestCompletedRun,
+      runtime: completedRuntime,
+      lastVisitedAt: "2026-03-10T10:06:00.000Z",
+    });
+    const workingFleet = makeThreadFixture({
+      environmentId: ENV,
+      id: ThreadId.make("t-working-fleet"),
+      projectId: fleet.id,
+      title: "Working Fleet Task",
+      runtime: {
+        status: "running",
+        activeRunId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: "2026-03-10T11:30:00.000Z",
+      },
+    });
+    const snoozedGodwit = makeThreadFixture({
+      environmentId: ENV,
+      id: ThreadId.make("t-snoozed-godwit"),
+      projectId: godwit.id,
+      title: "Snoozed GodWit Task",
+      snoozedAt: "2026-03-10T11:00:00.000Z",
+      snoozedUntil: "2099-03-10T15:00:00.000Z",
+    });
+    const settledFleet = makeThreadFixture({
+      environmentId: ENV,
+      id: ThreadId.make("t-settled-fleet"),
+      projectId: fleet.id,
+      title: "Settled Fleet Task",
+      settledOverride: "settled",
+      settledAt: "2026-03-10T10:30:00.000Z",
+      latestRun: latestCompletedRun,
+      runtime: completedRuntime,
+      lastVisitedAt: "2026-03-10T10:04:00.000Z",
+    });
+
+    const { handleNewThread } = setupSidebarMocks(
+      stack,
+      [fleet, godwit],
+      [activeThread, workingFleet, snoozedGodwit, settledFleet],
+      activeThread,
+    );
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: true });
+    useUiStateStore.getState().setSidebarGroupMode("project");
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: `/local/${activeThread.id}` },
+    );
+
+    await userEvent.click(screen.getByTestId("sidebar-working-shelf-toggle"));
+    await userEvent.click(screen.getByTestId("sidebar-snoozed-shelf-toggle"));
+    await userEvent.click(screen.getByTestId("sidebar-settled-shelf-toggle"));
+
+    const workingFleetFolder = screen
+      .getByTestId("sidebar-working-project-folder")
+      .filter({ hasText: "Fleet Architecture" })
+      .first();
+    await userEvent.hover(workingFleetFolder);
+    await expect
+      .element(workingFleetFolder.getByTestId("sidebar-shelf-folder-snooze"))
+      .toBeVisible();
+    await userEvent.click(workingFleetFolder.getByTestId("sidebar-shelf-folder-new-thread"));
+    await vi.waitFor(() => expect(handleNewThread).toHaveBeenCalledTimes(1));
+    expect(handleNewThread).toHaveBeenLastCalledWith(scopeProjectRef(ENV, fleet.id));
+
+    const snoozedGodwitFolder = screen
+      .getByTestId("sidebar-snoozed-project-folder")
+      .filter({ hasText: "GodWit Mail" })
+      .first();
+    await userEvent.hover(snoozedGodwitFolder);
+    await expect
+      .element(snoozedGodwitFolder.getByTestId("sidebar-shelf-folder-wake"))
+      .toBeVisible();
+    await userEvent.click(snoozedGodwitFolder.getByTestId("sidebar-shelf-folder-new-thread"));
+    await vi.waitFor(() => expect(handleNewThread).toHaveBeenCalledTimes(2));
+    expect(handleNewThread).toHaveBeenLastCalledWith(scopeProjectRef(ENV, godwit.id));
+
+    const settledFleetFolder = screen
+      .getByTestId("sidebar-settled-project-folder")
+      .filter({ hasText: "Fleet Architecture" })
+      .first();
+    await userEvent.hover(settledFleetFolder);
+    await userEvent.click(settledFleetFolder.getByTestId("sidebar-shelf-folder-new-thread"));
+    await vi.waitFor(() => expect(handleNewThread).toHaveBeenCalledTimes(3));
+    expect(handleNewThread).toHaveBeenLastCalledWith(scopeProjectRef(ENV, fleet.id));
   });
 });

@@ -13110,5 +13110,10 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "445aad8abbaf075e": "Move scheduled",
+  "3c428869cc70baae": "Moves to {project} when this turn finishes",
+  "af73b651ec7e4fbd": "Moves when this turn finishes",
+  "c53b6f67898d3546": "Project creation scheduled",
+  "a210ab3c23760c84": "Turns into a project when this turn finishes"
 }

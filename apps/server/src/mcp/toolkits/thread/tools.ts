@@ -33,7 +33,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   description:
-    "Pin, snooze, settle, archive, mark unread, or move_to_project (with projectId) an idle thread. Omit `threadId` for this thread. `snooze` needs `snoozedUntil`. Settling this thread applies at turn end. A failed turn or queued message leaves it active.",
+    "Pin, snooze, settle, archive, mark unread, or move_to_project (with projectId) a thread. Omit `threadId` for this thread. `snooze` needs `snoozedUntil`. Settling or moving a busy thread applies when its turn finishes (settling leaves a failed turn or queued message active).",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -55,7 +55,10 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   success: Schema.Union([
     OrchestrationV2DispatchCommandResult,
     Schema.Struct({ settlesWhenTurnEnds: Schema.Literal(true) }),
-    Schema.Struct({ projectId: ProjectId }),
+    Schema.Struct({
+      projectId: ProjectId,
+      scheduled: Schema.optionalKey(Schema.Boolean),
+    }),
   ]),
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,

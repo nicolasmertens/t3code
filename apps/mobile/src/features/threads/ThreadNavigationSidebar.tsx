@@ -520,6 +520,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             snoozeEnvironmentIds={snoozeEnvironmentIds}
             snoozePresetsByEnvironmentId={snoozePresetsByEnvironmentId}
             onToggle={grouping.toggleShelfProjectFolder}
+            onNewThreadInProject={props.onNewThreadInProject}
             onSnoozeThreads={handleSnoozeProjectThreads}
             onWakeThreads={handleWakeProjectThreads}
           />
