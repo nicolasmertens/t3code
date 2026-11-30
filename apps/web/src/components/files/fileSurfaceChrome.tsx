@@ -1,12 +1,14 @@
 import type { ReactNode } from "react";
 
+import { FolderClosedIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
+import { FileExplorerIcon, FinderIcon } from "~/components/Icons";
 import { Spinner } from "~/components/ui/spinner";
 import { Button } from "~/components/ui/button";
 import { Toggle } from "~/components/ui/toggle";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { DIFF_SURFACE_THEME_UNSAFE_CSS } from "~/lib/diffRendering";
-import { cn } from "~/lib/utils";
+import { cn, isMacPlatform, isWindowsPlatform } from "~/lib/utils";
 
 export const FILE_SURFACE_SUBHEADER_CLASS =
   "flex h-10 min-h-10 shrink-0 items-center gap-2 border-b border-border/60 bg-background px-3 in-data-[preview-panel-mode=inline]:mb-3 in-data-[preview-panel-mode=inline]:h-7 in-data-[preview-panel-mode=inline]:min-h-7 in-data-[preview-panel-mode=inline]:border-b-transparent";
@@ -58,6 +60,17 @@ export const FILE_LINK_REVEAL_UNSAFE_CSS = `
     color: var(--diffs-selection-number-fg) !important;
   }
 `;
+
+export function LocalFileManagerIcon({ className = "size-3.5" }: { readonly className?: string }) {
+  const platform = typeof navigator === "undefined" ? "" : (navigator.platform ?? "");
+  if (isMacPlatform(platform)) {
+    return <FinderIcon className={className} />;
+  }
+  if (isWindowsPlatform(platform)) {
+    return <FileExplorerIcon className={className} />;
+  }
+  return <FolderClosedIcon className={className} />;
+}
 
 export function FileSurfaceAction(props: {
   readonly label: string;

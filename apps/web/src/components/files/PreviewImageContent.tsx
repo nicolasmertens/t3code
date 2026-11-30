@@ -4,12 +4,14 @@ import { MaximizeIcon, MinusIcon, PlusIcon, ScanIcon } from "lucide-react";
 import { ExpandedImageDialog } from "~/components/chat/ExpandedImageDialog";
 import { observeResize } from "~/lib/observeResize";
 import { AttachmentImage } from "../media/AttachmentImage";
+import type { MediaActionSource } from "../media/MediaActions";
 import { FileSurfaceAction, FileSurfaceFailure } from "./fileSurfaceChrome";
 
 export default function PreviewImageContent(props: {
   readonly src: string;
   readonly name: string;
   readonly mimeType?: string;
+  readonly actionsSource?: MediaActionSource | undefined;
   readonly onError?: () => void;
 }) {
   const gt = useGT();
@@ -124,6 +126,7 @@ export default function PreviewImageContent(props: {
                 src: props.src,
                 name: props.name,
                 ...(props.mimeType ? { mimeType: props.mimeType } : {}),
+                ...(props.actionsSource ? { actionsSource: props.actionsSource } : {}),
               },
             ],
             index: 0,

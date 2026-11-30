@@ -47,7 +47,7 @@ import { buildFileTreePathUpdates, shouldRebuildFileTree } from "./fileTreePathR
 import { loadFileAncestors } from "./loadFileAncestors";
 import { useDirectoryEntries } from "./useDirectoryEntries";
 import { useProjectPathSearch } from "~/state/queries";
-import { isMacPlatform } from "~/lib/utils";
+import { getLocalFileManagerName, isMacPlatform } from "~/lib/utils";
 import { type PreviewAction, subscribePreviewAction } from "../preview/previewActionBus";
 
 interface FileBrowserPanelProps {
@@ -57,6 +57,7 @@ interface FileBrowserPanelProps {
   selectedPath: string | null;
   selectedPathRevealId: number;
   onOpenFile: (relativePath: string) => void;
+  onRevealFile?: ((relativePath: string) => void | Promise<void>) | undefined;
   /** Host-folder entries use absolute paths. Avoid full traversal: disable expand-all and search only
    * loaded folders. */
   hostFolder?: boolean;
@@ -167,6 +168,7 @@ export default function FileBrowserPanel({
   selectedPath,
   selectedPathRevealId,
   onOpenFile,
+  onRevealFile,
   onRefreshSelectedFile,
   workspaceMutationId,
   hostFolder = false,
@@ -232,12 +234,31 @@ export default function FileBrowserPanel({
         : { x: anchorRect.left, y: anchorRect.bottom };
       const fileTarget = { environmentId, filePath: relativePath, workspaceRoot: cwd };
       const fileMenuItems = fileContextMenu.buildItems(fileTarget);
+      const canDesktopRevealFile =
+        !item.path.endsWith("/") &&
+        onRevealFile !== undefined &&
+        !fileMenuItems.some((entry) => entry.id === "reveal-in-folder");
+      const openInFileManagerItem = canDesktopRevealFile
+        ? [
+            {
+              id: "reveal-in-file-manager",
+              label: gt("Open in {fileManager}", {
+                fileManager: getLocalFileManagerName(
+                  typeof navigator === "undefined" ? "" : navigator.platform,
+                  messages,
+                ),
+              }),
+              icon: "folder-tree",
+            },
+          ]
+        : [];
       // The app menu owns focus; the tree's outside-click handler would dismiss it before click.
       context.close({ restoreFocus: !pointerIsFresh });
       void settlePromise(async () => {
         const clicked = await api.contextMenu.show(
           [
             ...fileMenuItems,
+            ...openInFileManagerItem,
             { id: "copy-mention", label: gt("Copy mention") },
             { id: "add-to-chat", label: gt("Add to chat") },
           ],
@@ -250,6 +271,10 @@ export default function FileBrowserPanel({
           fileMenuItems.some((entry) => entry.id === clicked) || clicked.startsWith("editor:");
         if (isFileMenuAction) {
           await fileContextMenu.activate(clicked as FileContextMenuAction, fileTarget);
+          return;
+        }
+        if (clicked === "reveal-in-file-manager" && onRevealFile) {
+          await onRevealFile(panelPath(relativePath));
           return;
         }
         if (clicked === "copy-mention") {

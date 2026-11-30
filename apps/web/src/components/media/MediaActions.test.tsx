@@ -1,5 +1,6 @@
 import {
   AuthFilesystemReadScope,
+  AuthOrchestrationOperateScope,
   EnvironmentId,
   ThreadId,
   type AuthSessionState,
@@ -18,13 +19,22 @@ function deferred<T>() {
 
 const state = vi.hoisted(() => ({
   sessions: new Map<string, Pick<AuthSessionState, "authenticated" | "scopes">>(),
+  operateGranted: true,
+  remoteOpenMode: "remote-unavailable" as "local-exec" | "remote-links" | "remote-unavailable",
+  serverConfig: null as {
+    shellRevealInFileManager?: boolean;
+    availableEditors: string[];
+  } | null,
   mint: vi.fn(),
   download: vi.fn(),
   png: vi.fn(),
+  revealDesktop: vi.fn(),
+  openInEditor: vi.fn(),
   showMenu: vi.fn(),
   openFile: vi.fn(),
   clipboard: vi.fn(),
   copyText: vi.fn(),
+  toastClose: vi.fn(),
   menuFinished: null as (() => void) | null,
 }));
 
@@ -33,6 +43,24 @@ vi.mock("react", async (importOriginal) => ({
   useCallback: <A,>(callback: A) => callback,
   useRef: <A,>(current: A) => ({ current }),
   useState: <A,>(initial: A) => [initial, () => {}],
+}));
+vi.mock("@effect/atom-react", () => ({
+  useAtomValue: () => state.serverConfig,
+}));
+vi.mock("../../remoteOpen", () => ({
+  useRemoteOpenState: () =>
+    state.remoteOpenMode === "remote-links"
+      ? { mode: "remote-links", host: { kind: "ssh-alias", host: "agents" } }
+      : { mode: state.remoteOpenMode },
+}));
+vi.mock("../../state/server", () => ({
+  serverEnvironment: { configValueAtom: (environmentId: string | null) => environmentId },
+}));
+vi.mock("../../state/shell", () => ({
+  shellEnvironment: { openInEditor: {} },
+}));
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: () => state.openInEditor,
 }));
 vi.mock("../../hooks/useCopyToClipboard", () => ({ writeTextToClipboard: state.copyText }));
 vi.mock("../../localApi", () => ({
@@ -43,6 +71,10 @@ vi.mock("../../state/use-atom-query-runner", () => ({ useAtomQueryRunner: () => 
 vi.mock("../../state/session", () => ({
   environmentSession: { sessionStateAtom: (environmentId: string) => environmentId },
   readPreparedConnection: () => ({ httpBaseUrl: "https://host.test" }),
+  readEnvironmentScope: (_environmentId: string, scope: string) =>
+    scope === AuthOrchestrationOperateScope ? state.operateGranted : true,
+  useEnvironmentScope: (_environmentId: string | null, scope: string) =>
+    scope === AuthOrchestrationOperateScope ? state.operateGranted : true,
 }));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: (environmentId: string) => ({
@@ -58,7 +90,15 @@ vi.mock("../../rpc/atomRegistry", () => ({
     },
   },
 }));
-vi.mock("./mediaContent", () => ({ downloadMedia: state.download, readMediaPng: state.png }));
+vi.mock("./mediaContent", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./mediaContent")>();
+  return {
+    extractRevealFolderName: actual.extractRevealFolderName,
+    downloadMedia: state.download,
+    readMediaPng: state.png,
+    revealMediaInDesktopFileManager: state.revealDesktop,
+  };
+});
 vi.mock("../ui/tooltip", () => ({
   Tooltip: "Tooltip",
   TooltipTrigger: "TooltipTrigger",
@@ -72,6 +112,7 @@ vi.mock("../ui/toast", () => ({
       return "toast";
     },
     update: () => state.menuFinished?.(),
+    close: () => state.toastClose(),
   },
 }));
 
@@ -123,14 +164,22 @@ function openMenu(source: MediaActionSource) {
 beforeEach(() => {
   state.sessions.clear();
   state.sessions.set(environmentId, denied);
+  state.operateGranted = true;
+  state.remoteOpenMode = "remote-unavailable";
+  state.serverConfig = null;
   state.mint
     .mockReset()
     .mockResolvedValue(AsyncResult.success({ relativeUrl: "/api/assets/image.png", expiresAt: 1 }));
   state.download.mockReset().mockResolvedValue(undefined);
   state.png.mockReset().mockResolvedValue(new Blob(["png"], { type: "image/png" }));
+  state.revealDesktop
+    .mockReset()
+    .mockResolvedValue({ path: "/Users/nico/Downloads/Browne/repo/image.png" });
+  state.openInEditor.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   state.showMenu.mockReset().mockResolvedValue(null);
   state.openFile.mockReset();
   state.copyText.mockReset().mockResolvedValue(true);
+  state.toastClose.mockReset();
   state.menuFinished = null;
   class TestClipboardItem {
     constructor(readonly items: Record<string, Promise<Blob>>) {}
@@ -139,7 +188,10 @@ beforeEach(() => {
     await Promise.all(items.flatMap((item) => Object.values(item.items)));
   });
   vi.stubGlobal("ClipboardItem", TestClipboardItem);
-  vi.stubGlobal("navigator", { clipboard: { write: state.clipboard } });
+  vi.stubGlobal("navigator", {
+    platform: "MacIntel",
+    clipboard: { write: state.clipboard },
+  });
 });
 
 afterEach(() => vi.unstubAllGlobals());
@@ -187,3 +239,106 @@ it.each(["save", "copy-image", "open-file"])(
     expect(state.openFile).not.toHaveBeenCalled();
   },
 );
+
+it("reveals local host media in place and enforces operate scope", async () => {
+  state.sessions.set(environmentId, granted);
+  state.remoteOpenMode = "local-exec";
+  state.serverConfig = {
+    shellRevealInFileManager: true,
+    availableEditors: ["file-manager"],
+  };
+  const choice = deferred<string>();
+  state.showMenu.mockReturnValue(choice.promise);
+  openMenu(hostSource());
+  expect(state.showMenu).toHaveBeenCalledWith(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: "reveal-in-file-manager",
+        label: "Open in Finder",
+        disabled: false,
+      }),
+    ]),
+    { x: 1, y: 1 },
+    "mouse",
+  );
+  choice.resolve("reveal-in-file-manager");
+  await vi.waitFor(() => expect(state.openInEditor).toHaveBeenCalledTimes(1));
+  expect(state.openInEditor).toHaveBeenCalledWith({
+    environmentId,
+    input: { cwd: "/repo/image.png", editor: "file-manager", reveal: true },
+  });
+  expect(state.revealDesktop).not.toHaveBeenCalled();
+
+  state.openInEditor.mockClear();
+  state.operateGranted = false;
+  const deniedChoice = deferred<string>();
+  const completed = deferred<void>();
+  state.showMenu.mockReturnValue(deniedChoice.promise);
+  state.menuFinished = () => completed.resolve();
+  openMenu(hostSource());
+  expect(state.showMenu).toHaveBeenLastCalledWith(
+    expect.arrayContaining([
+      expect.objectContaining({ id: "reveal-in-file-manager", disabled: true }),
+    ]),
+    { x: 1, y: 1 },
+    "mouse",
+  );
+  deniedChoice.resolve("reveal-in-file-manager");
+  await completed.promise;
+  expect(state.openInEditor).not.toHaveBeenCalled();
+});
+
+it("reveals remote media via desktop bridge and enforces read scope", async () => {
+  state.remoteOpenMode = "remote-links";
+  vi.stubGlobal("window", {
+    desktopBridge: { revealMediaInFileManager: vi.fn() },
+  });
+  openMenu(hostSource());
+  expect(state.showMenu).toHaveBeenCalledWith(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: "reveal-in-file-manager",
+        label: "Open in Finder",
+        disabled: true,
+      }),
+    ]),
+    { x: 1, y: 1 },
+    "mouse",
+  );
+  await expect(useMediaActions(hostSource()).revealInFileManager()).rejects.toThrow(
+    "cannot read host files",
+  );
+  expect(state.revealDesktop).not.toHaveBeenCalled();
+
+  state.sessions.set(environmentId, granted);
+  const choice = deferred<string>();
+  state.showMenu.mockReturnValue(choice.promise);
+  openMenu(hostSource());
+  expect(state.showMenu).toHaveBeenLastCalledWith(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: "reveal-in-file-manager",
+        label: "Open in Finder",
+        disabled: false,
+      }),
+    ]),
+    { x: 1, y: 1 },
+    "mouse",
+  );
+  choice.resolve("reveal-in-file-manager");
+  await vi.waitFor(() => expect(state.revealDesktop).toHaveBeenCalledTimes(1));
+  expect(state.revealDesktop).toHaveBeenCalledWith({
+    url: "https://host.test/api/assets/image.png",
+    fileName: "image.png",
+    folderName: "repo",
+    disallowHtml: true,
+  });
+  expect(state.toastClose).toHaveBeenCalledTimes(1);
+});
+
+it("omits Open in Finder when neither local file manager nor desktop reveal is available", () => {
+  state.sessions.set(environmentId, granted);
+  openMenu(hostSource());
+  const items = state.showMenu.mock.calls[0]?.[0] as Array<{ id: string }>;
+  expect(items.some((item) => item.id === "reveal-in-file-manager")).toBe(false);
+});

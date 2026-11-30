@@ -68,15 +68,69 @@ async function fetchMediaBlob(src: string): Promise<Blob> {
   );
 }
 
+async function readRawMediaBlob(src: string): Promise<Blob> {
+  return /^data:/i.test(src) ? readDataUrlBlob(src) : fetchMediaBlob(src);
+}
+
 async function readMediaBlob(src: string): Promise<Blob> {
-  if (/^data:/i.test(src)) return readDataUrlBlob(src);
-  const blob = await fetchMediaBlob(src);
+  const blob = await readRawMediaBlob(src);
   if (blob.type.split(";", 1)[0] === "text/html") {
     throw new Error(
       m(msg("This link returned a web page instead of media. Open the original URL.")),
     );
   }
   return blob;
+}
+
+export function extractRevealFolderName(hostPath: string | undefined): string | undefined {
+  if (!hostPath) return undefined;
+  const segments = hostPath.split(/[\\/]+/).filter(Boolean);
+  if (segments.length < 2) return undefined;
+  return segments[segments.length - 2];
+}
+
+export async function revealMediaInDesktopFileManager(input: {
+  readonly url?: string | undefined;
+  readonly data?: Uint8Array | undefined;
+  readonly fileName: string;
+  readonly folderName?: string | undefined;
+  readonly disallowHtml?: boolean | undefined;
+}): Promise<{ readonly path: string }> {
+  const reveal =
+    typeof window === "undefined" ? undefined : window.desktopBridge?.revealMediaInFileManager;
+  if (typeof reveal !== "function") {
+    throw new Error(m(msg("Unable to reveal file")));
+  }
+  const folderPayload = input.folderName ? { folderName: input.folderName } : {};
+  let result: { readonly path: string } | null = null;
+  if (input.data !== undefined) {
+    result = await reveal({
+      data: input.data,
+      fileName: input.fileName,
+      ...folderPayload,
+    });
+  } else if (input.url !== undefined && /^https?:/i.test(input.url)) {
+    result = await reveal({
+      url: input.url,
+      fileName: input.fileName,
+      ...folderPayload,
+      ...(input.disallowHtml !== undefined ? { disallowHtml: input.disallowHtml } : {}),
+    });
+  } else if (input.url !== undefined) {
+    const blob = await (input.disallowHtml === true
+      ? readMediaBlob(input.url)
+      : readRawMediaBlob(input.url));
+    const data = new Uint8Array(await blob.arrayBuffer());
+    result = await reveal({
+      data,
+      fileName: input.fileName,
+      ...folderPayload,
+    });
+  }
+  if (result === null) {
+    throw new Error(m(msg("Unable to reveal file")));
+  }
+  return result;
 }
 
 export async function downloadMedia(src: string, name: string): Promise<void> {

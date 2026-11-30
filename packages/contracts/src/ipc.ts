@@ -1085,6 +1085,20 @@ export const DesktopMediaReadSchema = Schema.Struct({
 });
 export type DesktopMediaRead = typeof DesktopMediaReadSchema.Type;
 
+export const DesktopRevealMediaInputSchema = Schema.Struct({
+  url: Schema.optionalKey(Schema.String),
+  data: Schema.optionalKey(Schema.Uint8Array),
+  fileName: Schema.String,
+  folderName: Schema.optionalKey(Schema.String),
+  disallowHtml: Schema.optionalKey(Schema.Boolean),
+});
+export type DesktopRevealMediaInput = typeof DesktopRevealMediaInputSchema.Type;
+
+export const DesktopRevealMediaResultSchema = Schema.Struct({
+  path: Schema.String,
+});
+export type DesktopRevealMediaResult = typeof DesktopRevealMediaResultSchema.Type;
+
 /** `value` is the resolved locale from `prepare` and the transcript from `transcribe`. */
 export const DesktopAppleSpeechResultSchema = Schema.Union([
   Schema.Struct({ ok: Schema.Literal(true), value: Schema.String }),
@@ -1204,6 +1218,10 @@ export interface DesktopBridge {
   openExternal: (url: string) => Promise<boolean>;
   /** Reads http(s) media in the main process, outside renderer CORS and CSP; null on network failure. */
   readMedia: (url: string) => Promise<DesktopMediaRead | null>;
+  /** Downloads or writes a remote/inline file into the local Downloads/<app> folder and reveals it in the OS file manager; null on failure. */
+  revealMediaInFileManager?: (
+    input: DesktopRevealMediaInput,
+  ) => Promise<DesktopRevealMediaResult | null>;
   openSystemSettings: (pane: SystemSettingsPane) => Promise<boolean>;
   checkSystemPermission: (pane: SystemSettingsPane) => Promise<boolean>;
   probeRemoteEditors: () => Promise<readonly EditorId[]>;

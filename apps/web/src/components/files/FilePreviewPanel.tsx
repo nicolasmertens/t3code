@@ -6,6 +6,7 @@ import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipb
 import { Spinner } from "~/components/ui/spinner";
 import {
   type AssetResource,
+  AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
   type EditorId,
   type EnvironmentId,
@@ -24,7 +25,7 @@ import {
   binaryPreviewKind,
 } from "@t3tools/shared/filePreview";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import {
   VirtualizedFile,
   type File as FileInstance,
@@ -44,8 +45,10 @@ import { useEditableAfterHighlight } from "./useEditableAfterHighlight";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import {
   isAtomCommandInterrupted,
+  settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { mediaFileReference } from "@t3tools/client-runtime/media-reference";
 import { FolderTree, Globe2, WrapTextIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
@@ -66,6 +69,10 @@ import { useAssetUrlRefresh, useAssetUrlState } from "~/assets/assetUrls";
 import { OpenInPicker } from "~/components/chat/OpenInPicker";
 import { MediaVideoPlayer } from "~/components/media/MediaVideoPlayer";
 import { MediaActions, type MediaActionSource } from "~/components/media/MediaActions";
+import {
+  extractRevealFolderName,
+  revealMediaInDesktopFileManager,
+} from "~/components/media/mediaContent";
 import { useRemoteOpenState } from "~/remoteOpen";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useTheme } from "~/hooks/useTheme";
@@ -73,7 +80,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { getLocalStorageItem, setLocalStorageItem, useLocalStorage } from "~/hooks/useLocalStorage";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { PREFERRED_HIGHLIGHTER } from "~/lib/syntaxHighlighting";
-import { cn, isMacPlatform } from "~/lib/utils";
+import { cn, getLocalFileManagerName, isMacPlatform } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import type { ChatFileAttachment } from "~/types";
 import { isHostPath } from "@t3tools/shared/path";
@@ -88,7 +95,8 @@ import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/envi
 import { hostEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { previewEnvironment } from "~/state/preview";
 import { serverEnvironment } from "~/state/server";
-import { useEnvironmentScope } from "~/state/session";
+import { readEnvironmentScope, readPreparedConnection, useEnvironmentScope } from "~/state/session";
+import { shellEnvironment } from "~/state/shell";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 
@@ -121,6 +129,7 @@ import {
   FileSurfaceAction,
   FileSurfaceFailure,
   FileSurfaceLoading,
+  LocalFileManagerIcon,
 } from "./fileSurfaceChrome";
 import SourceFilePreview from "./ReadOnlySourcePreview";
 import LargeFilePreview from "./LargeFilePreview";
@@ -231,7 +240,12 @@ function WorkspaceImagePreview(props: {
   return assetUrl._tag === "Success" && imageUrl !== null ? (
     <MediaActions source={actionsSource}>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <PreviewImage key={imageUrl} src={imageUrl} name={props.alt} />
+        <PreviewImage
+          key={imageUrl}
+          src={imageUrl}
+          name={props.alt}
+          actionsSource={actionsSource}
+        />
       </div>
     </MediaActions>
   ) : (
@@ -1261,6 +1275,7 @@ export default function FilePreviewPanel({
   const [wordWrapOverride, setWordWrapOverride] = useState<boolean | null>(null);
   const wordWrap = wordWrapOverride ?? defaultWordWrap;
   const canOperatePreview = useEnvironmentScope(environmentId, AuthPreviewOperateScope);
+  const canOperateHost = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const hostEnvironmentId = useAtomValue(hostEnvironmentIdAtom);
   const remoteOpenState = useRemoteOpenState(environmentId);
@@ -1274,6 +1289,10 @@ export default function FilePreviewPanel({
   const openPreview = useAtomCommand(previewEnvironment.open, {
     reportFailure: false,
   });
+  const openInEditor = useAtomCommand(shellEnvironment.openInEditor, {
+    reportFailure: false,
+  });
+  const [revealingFile, setRevealingFile] = useState(false);
   const isVideo = relativePath !== null && isWorkspaceVideoPreviewPath(relativePath);
   const isAudio = relativePath !== null && !isVideo && isWorkspaceAudioPreviewPath(relativePath);
   const isImage = relativePath !== null && !isVideo && isWorkspaceImagePreviewPath(relativePath);
@@ -1560,6 +1579,110 @@ export default function FilePreviewPanel({
     })();
   };
 
+  const hasDesktopReveal =
+    typeof window !== "undefined" &&
+    typeof window.desktopBridge?.revealMediaInFileManager === "function";
+  const canRevealOnHost =
+    remoteOpenState.mode === "local-exec" &&
+    revealsInFileManager &&
+    (serverConfig?.availableEditors.includes("file-manager") ?? false);
+  const canRevealFile =
+    previewPath !== null &&
+    !isFolder &&
+    absolutePath !== null &&
+    attachment === undefined &&
+    (canRevealOnHost || hasDesktopReveal);
+  const revealFileDisabled = revealingFile || (canRevealOnHost ? !canOperateHost : !canReadFiles);
+
+  const revealWorkspaceFile = async (targetAbsolutePath: string): Promise<void> => {
+    if (revealingFile) return;
+    const useHostReveal =
+      remoteOpenState.mode === "local-exec" &&
+      serverConfig?.shellRevealInFileManager === true &&
+      serverConfig.availableEditors.includes("file-manager");
+    if (useHostReveal) {
+      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: gt("Unable to reveal file"),
+            description: gt("This connection cannot reveal files on this environment."),
+          }),
+        );
+        return;
+      }
+      setRevealingFile(true);
+      const result = await openInEditor({
+        environmentId,
+        input: { cwd: targetAbsolutePath, editor: "file-manager", reveal: true },
+      });
+      setRevealingFile(false);
+      if (result._tag === "Failure") {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: gt("Unable to reveal file"),
+            description: thrownErrorMessage(error, m) ?? targetAbsolutePath,
+          }),
+        );
+      }
+      return;
+    }
+    if (!hasDesktopReveal) return;
+    if (!canReadFiles) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt("Unable to reveal file"),
+          description: gt("This connection cannot read host files."),
+        }),
+      );
+      return;
+    }
+    setRevealingFile(true);
+    const progressToast = toastManager.add({
+      type: "loading",
+      title: gt("Preparing file…"),
+    });
+    const result = await settlePromise(async () => {
+      const connection = readPreparedConnection(environmentId);
+      if (!connection) {
+        throw new Error(gt("Reconnect to this environment and try again."));
+      }
+      const resource = largeFileResource(threadRef, targetAbsolutePath, draft ? cwd : null);
+      const minted = await createAssetUrl({ environmentId, input: { resource } });
+      if (minted._tag === "Failure") {
+        throw squashAtomCommandFailure(minted);
+      }
+      const url = resolveAssetUrl(connection.httpBaseUrl, minted.value.relativeUrl);
+      if (!url) {
+        throw new Error(gt("The environment returned an invalid media URL."));
+      }
+      const fileName = targetAbsolutePath.split(/[\\/]/).at(-1) || "file";
+      await revealMediaInDesktopFileManager({
+        url,
+        fileName,
+        folderName: extractRevealFolderName(targetAbsolutePath),
+        disallowHtml: false,
+      });
+    });
+    setRevealingFile(false);
+    if (AsyncResult.isSuccess(result)) {
+      toastManager.close(progressToast);
+      return;
+    }
+    const error = squashAtomCommandFailure(result);
+    toastManager.update(
+      progressToast,
+      stackedThreadToast({
+        type: "error",
+        title: gt("Unable to reveal file"),
+        description: thrownErrorMessage(error, m) ?? gt("Please try again."),
+      }),
+    );
+  };
+
   if (attachment === undefined && !canReadFiles) {
     if (fileAccess.isPending) {
       return (
@@ -1615,6 +1738,24 @@ export default function FilePreviewPanel({
               compact
               revealFileManager={revealsInFileManager}
             />
+          ) : null}
+          {canRevealFile && absolutePath ? (
+            <FileSurfaceAction
+              label={
+                revealingFile
+                  ? gt("Preparing file…")
+                  : gt("Open in {fileManager}", {
+                      fileManager: getLocalFileManagerName(
+                        typeof navigator === "undefined" ? "" : navigator.platform,
+                        m,
+                      ),
+                    })
+              }
+              disabled={revealFileDisabled}
+              onPress={() => void revealWorkspaceFile(absolutePath)}
+            >
+              <LocalFileManagerIcon />
+            </FileSurfaceAction>
           ) : null}
           {canToggleRendered && renderedMode ? (
             <FileSurfaceAction
@@ -1922,6 +2063,14 @@ export default function FilePreviewPanel({
                 onOpenFile={onOpenFile}
                 answersPanelFind={!previewPath}
                 workspaceMutationId={workspaceMutationId}
+                {...(hasDesktopReveal && canReadFiles
+                  ? {
+                      onRevealFile: (targetPath: string) =>
+                        revealWorkspaceFile(
+                          resolvePathLinkTarget(targetPath, hostFolderPath ?? cwd),
+                        ),
+                    }
+                  : {})}
                 {...(previewPath && !isMedia && !isPdf
                   ? {
                       onRefreshSelectedFile: () => {

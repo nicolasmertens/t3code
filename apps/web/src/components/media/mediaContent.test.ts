@@ -1,6 +1,10 @@
 import { expect, it, vi } from "vite-plus/test";
 
-import { readMediaPng } from "./mediaContent";
+import {
+  extractRevealFolderName,
+  readMediaPng,
+  revealMediaInDesktopFileManager,
+} from "./mediaContent";
 
 const PNG_BYTES = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -70,6 +74,63 @@ it("reads media the renderer cannot fetch through the desktop main process", asy
     expect(fetch).toHaveBeenCalledOnce();
     expect(readMedia).toHaveBeenCalledWith("https://example.com/image.png");
     expect([...new Uint8Array(await png.arrayBuffer())]).toEqual(PNG_BYTES);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("extracts the parent folder name from host paths", () => {
+  expect(
+    extractRevealFolderName("/home/nico/.t3/scratch/linkedin-assets/step48-linkedin-logo.png"),
+  ).toBe("linkedin-assets");
+  expect(extractRevealFolderName("C:\\Users\\nico\\images\\shot.png")).toBe("images");
+  expect(extractRevealFolderName("logo.png")).toBeUndefined();
+  expect(extractRevealFolderName(undefined)).toBeUndefined();
+});
+
+it("reveals remote and inline media via the desktop bridge", async () => {
+  const revealMediaInFileManager = vi
+    .fn()
+    .mockResolvedValueOnce({ path: "/Users/nico/Downloads/Browne/linkedin-assets/logo.png" })
+    .mockResolvedValueOnce({ path: "/Users/nico/Downloads/Browne/inline.png" });
+  vi.stubGlobal("window", { desktopBridge: { revealMediaInFileManager } });
+  using fetch = vi.spyOn(globalThis, "fetch");
+  try {
+    expect(
+      await revealMediaInDesktopFileManager({
+        url: "https://example.com/logo.png",
+        fileName: "logo.png",
+        folderName: "linkedin-assets",
+        disallowHtml: true,
+      }),
+    ).toEqual({ path: "/Users/nico/Downloads/Browne/linkedin-assets/logo.png" });
+    expect(revealMediaInFileManager).toHaveBeenNthCalledWith(1, {
+      url: "https://example.com/logo.png",
+      fileName: "logo.png",
+      folderName: "linkedin-assets",
+      disallowHtml: true,
+    });
+
+    const dataUrl = `data:image/png;base64,${btoa(String.fromCharCode(...PNG_BYTES))}`;
+    expect(
+      await revealMediaInDesktopFileManager({
+        url: dataUrl,
+        fileName: "inline.png",
+      }),
+    ).toEqual({ path: "/Users/nico/Downloads/Browne/inline.png" });
+    expect(revealMediaInFileManager).toHaveBeenNthCalledWith(2, {
+      data: new Uint8Array(PNG_BYTES),
+      fileName: "inline.png",
+    });
+    expect(fetch).not.toHaveBeenCalled();
+
+    revealMediaInFileManager.mockResolvedValueOnce(null);
+    await expect(
+      revealMediaInDesktopFileManager({
+        url: "https://example.com/missing.png",
+        fileName: "missing.png",
+      }),
+    ).rejects.toThrow("Unable to reveal file");
   } finally {
     vi.unstubAllGlobals();
   }

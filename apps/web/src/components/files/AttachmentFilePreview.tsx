@@ -33,8 +33,12 @@ import { maskMarkdownFrontmatter } from "@t3tools/shared/markdownFrontmatter";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { toastManager } from "~/components/ui/toast";
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import {
+  extractRevealFolderName,
+  revealMediaInDesktopFileManager,
+} from "~/components/media/mediaContent";
 import { useClientSettings } from "~/hooks/useSettings";
-import { cn } from "~/lib/utils";
+import { cn, getLocalFileManagerName } from "~/lib/utils";
 
 import { BinaryFilePreview } from "./BinaryFilePreview";
 import { PreviewImage } from "./PreviewImage";
@@ -47,6 +51,7 @@ import {
   FileSurfaceFailure,
   FileSurfaceLoading,
   FileSurfaceNotice,
+  LocalFileManagerIcon,
 } from "./fileSurfaceChrome";
 
 const LargeTextViewer = lazy(() => import("./LargeTextViewer"));
@@ -158,6 +163,10 @@ export function AttachmentFilePreview(props: {
   );
   const prepareDownload = useAssetUrlRefresh(props.asset?.environmentId ?? null, downloadResource);
   const [saving, setSaving] = useState(false);
+  const [revealing, setRevealing] = useState(false);
+  const canRevealViaDesktop =
+    typeof window !== "undefined" &&
+    typeof window.desktopBridge?.revealMediaInFileManager === "function";
   const [localUrl, setLocalUrl] = useState<string | null>(null);
   const [remoteUrl, setRemoteUrl] = useState<string | null>(null);
   const [rendered, setRendered] = useState(true);
@@ -281,6 +290,44 @@ export function AttachmentFilePreview(props: {
         });
       }
       setSaving(false);
+    });
+  };
+
+  const revealFile = () => {
+    if (!canRevealViaDesktop) return;
+    setRevealing(true);
+    void settlePromise(async () => {
+      if (props.file) {
+        const data = new Uint8Array(await props.file.arrayBuffer());
+        await revealMediaInDesktopFileManager({
+          data,
+          fileName: props.name,
+          disallowHtml: false,
+        });
+        return;
+      }
+      const target = await prepareDownload();
+      if (!target) throw new Error(gt("Reconnect to the environment and try again."));
+      const folderName =
+        assetResource && "path" in assetResource
+          ? extractRevealFolderName(assetResource.path)
+          : undefined;
+      await revealMediaInDesktopFileManager({
+        url: target,
+        fileName: props.name,
+        ...(folderName ? { folderName } : {}),
+        disallowHtml: false,
+      });
+    }).then((result) => {
+      if (!AsyncResult.isSuccess(result)) {
+        const cause = Cause.squash(result.cause);
+        toastManager.add({
+          type: "error",
+          title: gt("Unable to reveal file"),
+          description: thrownErrorMessage(cause, m) ?? gt("Please try again."),
+        });
+      }
+      setRevealing(false);
     });
   };
 
@@ -483,6 +530,24 @@ export function AttachmentFilePreview(props: {
             }}
           >
             {isCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
+          </FileSurfaceAction>
+        ) : null}
+        {url && canRevealViaDesktop ? (
+          <FileSurfaceAction
+            label={
+              revealing
+                ? gt("Preparing file…")
+                : gt("Open in {fileManager}", {
+                    fileManager: getLocalFileManagerName(
+                      typeof navigator === "undefined" ? "" : navigator.platform,
+                      messages,
+                    ),
+                  })
+            }
+            disabled={revealing}
+            onPress={revealFile}
+          >
+            <LocalFileManagerIcon />
           </FileSurfaceAction>
         ) : null}
         {url ? (
