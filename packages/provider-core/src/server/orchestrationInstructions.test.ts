@@ -4,6 +4,7 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+  T3_CODE_ORCHESTRATION_SECTIONS,
   t3AcpPromptWithInstructions,
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
@@ -96,5 +97,20 @@ describe("T3 device instructions", () => {
       "Again.",
     );
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "## T3 Code devices");
+  });
+});
+
+describe("T3 orchestration instructions", () => {
+  it("guides agents to use t3_thread_launch when starting a thread in another project", () => {
+    assert.include(
+      T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+      "For a thread in another or referenced project, use `t3_thread_launch` with that project's `projectId` (and `environmentId` on another machine), a concise `title`, and the user's request in `message`; never use `create_threads` for another project.",
+    );
+  });
+
+  it("keeps every orchestration section under Codex's 4,000-byte limit", () => {
+    for (const section of T3_CODE_ORCHESTRATION_SECTIONS) {
+      assert.isBelow(Buffer.byteLength(section, "utf8"), 4_000);
+    }
   });
 });

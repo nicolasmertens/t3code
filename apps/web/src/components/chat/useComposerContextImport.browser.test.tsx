@@ -1,9 +1,13 @@
-import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import {
+  projectContextRecord,
+  threadContextRecord,
+} from "@t3tools/shared/composerContextReferences";
 import { useEffect } from "react";
 import {
   type ComposerContextRecord,
   ComposerContextId,
   EnvironmentId,
+  ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
@@ -272,5 +276,72 @@ it.each(["same", "other-environment"] as const)(
       expect(repeated.get(pasted.contextId)).toBe(importedId);
     });
     expect(store.getComposerDraft(target)!.threadContexts).toEqual(records);
+  },
+);
+
+it.each(["same", "other-environment"] as const)(
+  "preserves project identity across repeated pastes: %s",
+  async (variant) => {
+    const otherEnvironment = variant === "other-environment";
+    const target = DraftId.make(`project-collision-${variant}`);
+    const store = useComposerDraftStore.getState();
+    using _draft = { [Symbol.dispose]: () => store.clearComposerContent(target) };
+    const environmentId = EnvironmentId.make("project-source");
+    const otherEnvironmentId = EnvironmentId.make("other-project-source");
+    const first = projectContextRecord(
+      { environmentId, projectId: ProjectId.make("same-id") },
+      { title: "First", workspaceRoot: "/work/first" },
+    );
+    const pasted = otherEnvironment
+      ? projectContextRecord(
+          { environmentId: otherEnvironmentId, projectId: first.projectId },
+          { title: "Second", workspaceRoot: "/work/second" },
+        )
+      : first;
+    store.addProjectContexts(target, [first], { appendReference: false });
+    let importer!: Importer;
+    await using _screen = await render(
+      <Harness
+        input={{
+          environmentId,
+          linkedEnvironments: new Map([[otherEnvironmentId, "Other machine"]]),
+          activeThread: undefined,
+          activeThreadId: null,
+          composerDraftTarget: target,
+          attachmentDraftTarget: target,
+          attachmentTargetKey: target,
+          attachmentTargetKeyRef: { current: target },
+          questionAttachmentTarget: null,
+          pendingUserInputs: [],
+          composerContextRecords: new Map([[first.contextId, { kind: "project", record: first }]]),
+          composerImages: [],
+          composerFilesRef: { current: [] },
+          pendingThreadImportsRef: { current: new Map() },
+          promptRef: { current: "" },
+          addComposerFilesToDraft: () => [],
+        }}
+        ready={(value) => {
+          importer = value;
+        }}
+      />,
+    );
+    let importedId: string | undefined;
+    await act(() => {
+      importedId = importer
+        .importContextRecords([pasted], pasted.environmentId, target)
+        .get(pasted.contextId);
+    });
+    const records = store.getComposerDraft(target)!.projectContexts;
+    expect(records.find((record) => record.contextId === importedId)).toMatchObject({
+      environmentId: pasted.environmentId,
+      projectId: pasted.projectId,
+    });
+    expect(records).toHaveLength(otherEnvironment ? 2 : 1);
+    expect(records[0]).toEqual(first);
+    await act(() => {
+      const repeated = importer.importContextRecords([pasted], pasted.environmentId, target);
+      expect(repeated.get(pasted.contextId)).toBe(importedId);
+    });
+    expect(store.getComposerDraft(target)!.projectContexts).toEqual(records);
   },
 );

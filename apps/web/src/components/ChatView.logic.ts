@@ -40,6 +40,7 @@ import {
   type ScopedProjectRef,
   type ScopedThreadRef,
   type ThreadContextRecord,
+  type ProjectContextRecord,
   type EnvironmentContextRecord,
   type ResponseContextRecord,
   type ThreadId,
@@ -1380,6 +1381,7 @@ export interface ComposerSendContents {
   readonly previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
   readonly reviewComments: ReadonlyArray<ReviewCommentContext>;
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
+  readonly projectContexts: ReadonlyArray<ProjectContextRecord>;
   readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
   /** The response the message replies to. `prompt` already leads with its reference. */
   readonly replyTo: ResponseContextRecord | null;
@@ -1410,6 +1412,7 @@ export function snapshotComposerSend(contents: ComposerSendContents) {
     previewAnnotations: [...contents.previewAnnotations],
     reviewComments: [...contents.reviewComments],
     threadContexts: [...contents.threadContexts],
+    projectContexts: [...contents.projectContexts],
     environmentContexts: [...contents.environmentContexts],
     replyTo: contents.replyTo,
     messageText,

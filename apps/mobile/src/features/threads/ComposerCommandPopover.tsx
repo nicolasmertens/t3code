@@ -6,6 +6,7 @@ import type {
   EnvironmentId,
   EnvironmentMachineKind,
   PullRequestContextMetadata,
+  ScopedProjectRef,
   ScopedThreadRef,
   ServerProviderSkill,
   ServerProviderSlashCommand,
@@ -20,7 +21,9 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { ENVIRONMENT_MACHINE_SYMBOLS } from "../../components/EnvironmentMachineSymbol";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
+import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { ProviderIcon } from "../../components/ProviderIcon";
+import { useProject } from "../../state/entities";
 import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/cn";
 import type { ModelOption } from "../../lib/modelOptions";
@@ -45,6 +48,13 @@ export type ComposerCommandItem =
       readonly id: string;
       readonly type: "thread";
       readonly thread: ScopedThreadRef;
+      readonly label: string;
+      readonly description: string;
+    }
+  | {
+      readonly id: string;
+      readonly type: "project";
+      readonly project: ScopedProjectRef;
       readonly label: string;
       readonly description: string;
     }
@@ -130,6 +140,7 @@ function itemIcon(item: ComposerCommandItem): AppSymbolName | null {
     case "skill":
       return SKILL_SOURCE_SYMBOL_BY_KIND[resolveProviderSkillSourceKind(item.skill)];
     case "path":
+    case "project":
     case "model":
       return null;
     case "thread":
@@ -182,6 +193,23 @@ function emptyText(
   }
 }
 
+const ProjectCommandMenuIcon = memo(function ProjectCommandMenuIcon(props: {
+  readonly project: ScopedProjectRef;
+  readonly label: string;
+}) {
+  const project = useProject(props.project);
+  return (
+    <ProjectFavicon
+      environmentId={props.project.environmentId}
+      projectTitle={project?.title ?? props.label}
+      workspaceRoot={project?.workspaceRoot}
+      faviconPath={project?.faviconPath}
+      projectIcon={project?.projectIcon}
+      size={16}
+    />
+  );
+});
+
 const CommandRow = memo(function CommandRow(props: {
   readonly item: ComposerCommandItem;
   readonly onPress: () => void;
@@ -199,6 +227,8 @@ const CommandRow = memo(function CommandRow(props: {
     >
       {props.item.type === "path" ? (
         <PierreEntryIcon path={props.item.path} kind={props.item.kind} size={16} />
+      ) : props.item.type === "project" ? (
+        <ProjectCommandMenuIcon project={props.item.project} label={props.item.label} />
       ) : props.item.type === "model" ? (
         <ProviderIcon
           iconUrl={props.item.option.providerIconUrl}
@@ -220,7 +250,7 @@ const CommandRow = memo(function CommandRow(props: {
       <Text
         className={cn(
           "shrink-0 text-base font-t3-medium text-foreground",
-          props.item.type === "thread" && "max-w-[45%]",
+          (props.item.type === "thread" || props.item.type === "project") && "max-w-[45%]",
         )}
         numberOfLines={1}
       >

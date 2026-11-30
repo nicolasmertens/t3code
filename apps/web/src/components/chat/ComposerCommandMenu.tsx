@@ -11,12 +11,14 @@ import {
   type ProviderDriverKind,
   type ProviderInstanceId,
   type PullRequestContextMetadata,
+  type ScopedProjectRef,
   type ScopedThreadRef,
   type ServerProviderSkill,
   type ServerProviderSlashCommand,
 } from "@t3tools/contracts";
 import {
   BlocksIcon,
+  FolderCodeIcon,
   FolderIcon,
   MessagesSquareIcon,
   PackageIcon,
@@ -32,7 +34,9 @@ import { cn } from "~/lib/utils";
 import { Badge } from "../ui/badge";
 import { Command, CommandGroup, CommandItem, CommandList } from "../ui/command";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { useProject } from "~/state/entities";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { ProjectFavicon } from "../ProjectFavicon";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
@@ -82,6 +86,14 @@ export type ComposerCommandItem =
       id: string;
       type: "thread";
       thread: ScopedThreadRef;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
+      type: "project";
+      project: ScopedProjectRef;
+      workspaceRoot: string;
       label: string;
       description: string;
     }
@@ -244,6 +256,9 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
       {props.item.type === "thread" ? (
         <MessagesSquareIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
       ) : null}
+      {props.item.type === "project" ? (
+        <ProjectCommandMenuIcon project={props.item.project} />
+      ) : null}
       {props.item.type === "environment" ? (
         <EnvironmentMachineIcon
           kind={props.item.machine}
@@ -354,6 +369,15 @@ const SKILL_SOURCE_LABEL_BY_KIND: Record<
     skillLabel: msg("Provider Skill"),
   },
 };
+
+function ProjectCommandMenuIcon(props: { project: ScopedProjectRef }) {
+  const project = useProject(props.project);
+  return project ? (
+    <ProjectFavicon project={project} className="size-4 shrink-0" />
+  ) : (
+    <FolderCodeIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
+  );
+}
 
 function SkillSourceBadge(props: { kind: ProviderSkillSourceKind; showSkillSuffix: boolean }) {
   const m = useMessages();

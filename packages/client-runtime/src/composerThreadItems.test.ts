@@ -1,9 +1,11 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   matchComposerEnvironmentItems,
+  matchComposerProjectItems,
   matchComposerThreadItems,
+  type ComposerProjectCandidate,
   type ComposerThreadCandidate,
 } from "./composerThreadItems.ts";
 
@@ -178,5 +180,119 @@ describe("matchComposerEnvironmentItems", () => {
         query: "vps",
       }).map((item) => item.machine),
     ).toEqual(["cloud"]);
+  });
+});
+
+describe("matchComposerProjectItems", () => {
+  const project = (
+    id: string,
+    title: string,
+    overrides: Partial<ComposerProjectCandidate> = {},
+  ): ComposerProjectCandidate => ({
+    id: ProjectId.make(id),
+    environmentId,
+    title,
+    workspaceRoot: `/home/nico/dev/${id}`,
+    archivedAt: null,
+    pinnedAt: null,
+    ...overrides,
+  });
+
+  it("matches projects by title and workspaceRoot while excluding archived, scratch, and unlinked projects", () => {
+    const vps = EnvironmentId.make("env-vps");
+    const scratchRoot = "/home/nico/.t3/scratch";
+    const projects: ComposerProjectCandidate[] = [
+      project("browne", "Browne"),
+      project("godwit", "GodWit Mail", { workspaceRoot: "/home/nico/dev/code/godwit-private" }),
+      project("archived", "Browne Legacy", { archivedAt: "2026-10-01T00:00:00.000Z" }),
+      project("scratch-flag", "Browne Scratch", { isScratch: true }),
+      project("scratch-root", "No project", { workspaceRoot: scratchRoot }),
+      project("remote-browne", "Browne Remote", { environmentId: vps }),
+      project("unlinked-browne", "Browne Unlinked", {
+        environmentId: EnvironmentId.make("env-unlinked"),
+      }),
+    ];
+
+    expect(
+      matchComposerProjectItems({
+        projects,
+        environmentId,
+        linkedEnvironments: new Map([[vps, "Hetzner VPS"]]),
+        query: "browne",
+        scratchWorkspaceRoot: scratchRoot,
+      }).map(({ project: ref, label, description }) => ({
+        projectId: ref.projectId,
+        label,
+        description,
+      })),
+    ).toEqual([
+      { projectId: "browne", label: "Browne", description: "Project" },
+      { projectId: "remote-browne", label: "Browne Remote", description: "Project on Hetzner VPS" },
+    ]);
+
+    expect(
+      matchComposerProjectItems({
+        projects,
+        environmentId,
+        linkedEnvironments: new Map(),
+        query: "godwit-private",
+        scratchWorkspaceRoot: scratchRoot,
+      }).map((item) => item.project.projectId),
+    ).toEqual(["godwit"]);
+  });
+
+  it("returns empty on bare query unless includeWhenEmpty is true, sorting pinned first and capping at 5", () => {
+    const projects: ComposerProjectCandidate[] = [
+      project("delta", "Delta"),
+      project("beta", "Beta"),
+      project("epsilon", "Epsilon"),
+      project("alpha", "Alpha"),
+      project("gamma", "Gamma"),
+      project("pinned", "Zebra", { pinnedAt: "2026-10-20T00:00:00.000Z" }),
+    ];
+
+    expect(
+      matchComposerProjectItems({
+        projects,
+        environmentId,
+        linkedEnvironments: new Map(),
+        query: "",
+      }),
+    ).toEqual([]);
+
+    expect(
+      matchComposerProjectItems({
+        projects,
+        environmentId,
+        linkedEnvironments: new Map(),
+        query: "",
+        includeWhenEmpty: true,
+      }).map((item) => item.project.projectId),
+    ).toEqual(["pinned", "alpha", "beta", "delta", "epsilon"]);
+  });
+
+  it("excludes scratch projects resolved via scratchWorkspaceRootFor on local and linked environments", () => {
+    const vps = EnvironmentId.make("env-vps");
+    const projects: ComposerProjectCandidate[] = [
+      project("local-scratch", "No project", { workspaceRoot: "/local/.t3/scratch" }),
+      project("local-real", "Browne"),
+      project("vps-scratch", "No project", {
+        environmentId: vps,
+        workspaceRoot: "/vps/.t3/scratch",
+      }),
+      project("vps-real", "Browne VPS", { environmentId: vps }),
+    ];
+
+    expect(
+      matchComposerProjectItems({
+        projects,
+        environmentId,
+        linkedEnvironments: new Map([[vps, "VPS"]]),
+        query: "",
+        includeWhenEmpty: true,
+        scratchWorkspaceRootFor: (envId) =>
+          envId === vps ? "/vps/.t3/scratch" : "/local/.t3/scratch",
+      }).map((item) => item.project.projectId),
+    ).toEqual(["local-real", "vps-real"]);
   });
 });

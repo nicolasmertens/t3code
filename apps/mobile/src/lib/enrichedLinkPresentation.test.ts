@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { ComposerContextId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { ComposerContextId, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import {
   enrichedLinkVariantPattern,
   buildEnrichedModelReferences,
@@ -165,6 +165,30 @@ describe("Enriched link presentation", () => {
         environmentId: here,
         threadId: "thread_a",
         link: true,
+      },
+    ]);
+  });
+
+  it("includes project chip targets for project context records", () => {
+    const here = "env-here" as EnvironmentId;
+    expect(
+      threadChipTargets(here, "Start in project", [
+        {
+          version: 1,
+          contextId: "proj-godwit" as ComposerContextId,
+          kind: "project",
+          label: "GodWit Mail",
+          environmentId: here,
+          projectId: "proj-godwit" as ProjectId,
+          title: "GodWit Mail",
+          workspaceRoot: "/repos/godwit-mail",
+        },
+      ]),
+    ).toEqual([
+      {
+        href: "t3-context://v1/project/proj-godwit",
+        environmentId: here,
+        projectId: "proj-godwit",
       },
     ]);
   });

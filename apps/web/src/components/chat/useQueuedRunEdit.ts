@@ -19,6 +19,7 @@ import {
   type MessageId,
   type OrchestrationMessageContext,
   type PreviewAnnotationPayload,
+  type ProjectContextRecord,
   type RunId,
   type ScopedThreadRef,
   type ThreadContextRecord,
@@ -100,12 +101,13 @@ interface QueuedRunEditContent {
   readonly reviewComments: ReadonlyArray<ReviewCommentContext>;
   readonly previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
   readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
+  readonly projectContexts: ReadonlyArray<ProjectContextRecord>;
   readonly environmentContexts: ReadonlyArray<EnvironmentContextRecord>;
   readonly replyTo?: ResponseContextRecord | null;
 }
 
 const isDraftOwnedRecord = (record: ComposerContextRecord) =>
-  record.kind === "thread" || record.kind === "environment";
+  record.kind === "thread" || record.kind === "project" || record.kind === "environment";
 
 async function submitQueuedRunEdit(input: {
   readonly environmentId: EnvironmentId;
@@ -164,6 +166,7 @@ async function submitQueuedRunEdit(input: {
         reviewComments: content.reviewComments,
         previewAnnotations: content.previewAnnotations,
         threadContexts: content.threadContexts,
+        projectContexts: content.projectContexts,
         environmentContexts: content.environmentContexts,
         replyTo: content.replyTo ?? null,
         attachments: newAttachments.map((attachment, index) => ({
@@ -297,6 +300,10 @@ export function useQueuedRunEdit(input: {
     store.setThreadContexts(
       target,
       records.filter((record): record is ThreadContextRecord => record.kind === "thread"),
+    );
+    store.setProjectContexts(
+      target,
+      records.filter((record): record is ProjectContextRecord => record.kind === "project"),
     );
     store.setEnvironmentContexts(
       target,
