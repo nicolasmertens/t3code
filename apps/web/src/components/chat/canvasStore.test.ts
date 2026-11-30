@@ -84,4 +84,25 @@ describe("chat canvas model", () => {
     expect(store.getState().measurements.narrowestWidth).toBe(900);
     expect(store.getState()).not.toBe(measured);
   });
+
+  it("centers the chat left of an inline details card even before the card height is measured", () => {
+    const inlineOpen = resolveChatCanvasModel({
+      measurements: { ...measurements(1400), maxChatWidth: 736 },
+      detailsCardMeasurement: null,
+      threadRef,
+      preview: null,
+      detailsCardInlineOpen: true,
+    });
+    expect(inlineOpen.preferredDetailsCard?.x).toBe(1108);
+    expect(inlineOpen.layout.chat).toEqual({ left: 186, width: 736, insetStart: 0, insetEnd: 292 });
+
+    const inlineClosed = resolveChatCanvasModel({
+      measurements: { ...measurements(1400), maxChatWidth: 736 },
+      detailsCardMeasurement: null,
+      threadRef,
+      preview: null,
+      detailsCardInlineOpen: false,
+    });
+    expect(inlineClosed.layout.chat).toEqual({ left: 332, width: 736, insetStart: 0, insetEnd: 0 });
+  });
 });

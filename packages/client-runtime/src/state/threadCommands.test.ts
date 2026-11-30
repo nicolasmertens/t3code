@@ -9,6 +9,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  ThreadTag,
   type OrchestrationV2Command,
   type OrchestrationV2ShellSnapshot,
 } from "@t3tools/contracts";
@@ -753,6 +754,57 @@ describe("remote thread lifecycle commands", () => {
       expect(snoozed?.pendingRuntimeRequest).toEqual(USER_INPUT);
       yield* Deferred.succeed(request.reply, { sequence: 2 });
       expect((yield* Fiber.join(result))._tag).toBe("Success");
+    }),
+  );
+
+  it.effect("optimistically adds and removes thread tags via thread.tag.set", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const addFiber = yield* Effect.forkChild(
+        Effect.exit(
+          h.commands.setTag.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: { threadId: THREAD_ID, tag: ThreadTag.make("MRTNS"), tagged: true },
+          }),
+        ),
+        { startImmediately: true },
+      );
+      const addReq = yield* Queue.take(h.requests);
+      expect(addReq.command).toMatchObject({
+        type: "thread.tag.set",
+        threadId: THREAD_ID,
+        tag: "MRTNS",
+        tagged: true,
+      });
+      expect(h.registry.get(h.visibleAtom)?.threads[0]?.tags).toEqual(["MRTNS"]);
+      yield* Deferred.succeed(addReq.reply, { sequence: 2 });
+      expect((yield* Fiber.join(addFiber))._tag).toBe("Success");
+
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        snapshotSequence: 2,
+        threads: [{ ...SNAPSHOT.threads[0]!, tags: ["MRTNS"] }],
+      });
+      const removeFiber = yield* Effect.forkChild(
+        Effect.exit(
+          h.commands.setTag.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: { threadId: THREAD_ID, tag: ThreadTag.make("MRTNS"), tagged: false },
+          }),
+        ),
+        { startImmediately: true },
+      );
+      const removeReq = yield* Queue.take(h.requests);
+      expect(removeReq.command).toMatchObject({
+        type: "thread.tag.set",
+        threadId: THREAD_ID,
+        tag: "MRTNS",
+        tagged: false,
+      });
+      expect(h.registry.get(h.visibleAtom)?.threads[0]?.tags).toBeUndefined();
+      expect("tags" in (h.registry.get(h.visibleAtom)?.threads[0] ?? {})).toBe(false);
+      yield* Deferred.succeed(removeReq.reply, { sequence: 3 });
+      expect((yield* Fiber.join(removeFiber))._tag).toBe("Success");
     }),
   );
 });

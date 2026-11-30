@@ -9,6 +9,7 @@ import { AsyncResult } from "effect/reactivity";
 import {
   ADD_PROJECT_SCOPE_ITEM_VALUE,
   filterSidebarProjectScopeItems,
+  filterSidebarV2VisibleThreads,
   isPointInSidebarEmptySpace,
   SIDEBAR_EMPTY_SPACE_BELOW_SHELF_MIN_PX,
   SIDEBAR_EMPTY_SPACE_MIN_GAP_PX,
@@ -2011,5 +2012,36 @@ describe("isPointInSidebarEmptySpace", () => {
     const rows = [row(100, 132), row(133, 169)];
     expect(isPointInSidebarEmptySpace(220, rows)).toBe(true);
     expect(isPointInSidebarEmptySpace(95, rows)).toBe(false);
+  });
+});
+
+describe("filterSidebarV2VisibleThreads with scopedThreadTags", () => {
+  const env = EnvironmentId.make("local");
+  const makeThread = (id: string, projectId: string, tags?: string[]) => ({
+    id: ThreadId.make(id),
+    projectId: ProjectId.make(projectId),
+    environmentId: env,
+    archivedAt: null,
+    lineage: { rootThreadId: ThreadId.make(id), parentThreadId: null, relationshipToParent: null },
+    ...(tags ? { tags } : {}),
+  });
+
+  it("includes matching tagged scratch threads and excludes untagged or other-project threads", () => {
+    const scratchKeys = new Set([`${env}:scratch`]);
+    const scopedProjectKeys = new Set([`${env}:mrtns-1`]);
+    const scopedThreadTags = new Set(["mrtns"]);
+    const threads = [
+      makeThread("in-project", "mrtns-1"),
+      makeThread("scratch-mrtns", "scratch", ["MRTNS"]),
+      makeThread("scratch-mubo", "scratch", ["Mubo"]),
+      makeThread("scratch-untagged", "scratch"),
+      makeThread("other-project-tagged", "mubo-1", ["MRTNS"]),
+    ];
+
+    const visible = filterSidebarV2VisibleThreads(threads, scopedProjectKeys, new Set(), {
+      scopedThreadTags,
+      scratchProjectKeys: scratchKeys,
+    });
+    expect(visible.map((t) => t.id)).toEqual(["in-project", "scratch-mrtns"]);
   });
 });

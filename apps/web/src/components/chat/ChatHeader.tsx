@@ -47,7 +47,11 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useTalkToFleetState } from "../../speech/talkToFleetClient";
 import { isTalkToFleetWebActive } from "../../speech/talkToFleetState";
+import type { DraftId } from "~/composerDraftStore";
 import { GuestShareIndicator } from "./GuestShareControls";
+import { ScratchThreadTagsControl } from "./ScratchThreadTagsControl";
+
+const EMPTY_TAGS: ReadonlyArray<string> = Object.freeze([]);
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -55,6 +59,8 @@ interface ChatHeaderProps {
   activeThreadTitle: string;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
+  draftId?: DraftId | null | undefined;
+  activeThreadTags?: readonly string[] | undefined;
   activeProject: EnvironmentProject | null;
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
@@ -81,6 +87,8 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadTitle,
   activeThreadLinkOrigin,
   isServerThread,
+  draftId = null,
+  activeThreadTags,
   activeProject,
   parentThreadLink,
   onOpenThread,
@@ -275,7 +283,7 @@ export const ChatHeader = memo(function ChatHeader({
       >
         {activeProject ? (
           <>
-            <WorkspaceBreadcrumbItem className="shrink">
+            <WorkspaceBreadcrumbItem className="shrink gap-1.5">
               <Tooltip>
                 <TooltipTrigger
                   render={
@@ -301,6 +309,18 @@ export const ChatHeader = memo(function ChatHeader({
                   </T>
                 </TooltipPopup>
               </Tooltip>
+              {activeProject.isScratch ? (
+                <ScratchThreadTagsControl
+                  variant="header"
+                  environmentId={activeThreadEnvironmentId}
+                  threadId={activeThreadId}
+                  draftId={draftId}
+                  isServerThread={isServerThread}
+                  tags={activeThreadTags ?? EMPTY_TAGS}
+                  canEdit={isServerThread ? canOperateThread : draftId !== null}
+                  showEmptyTrigger={isServerThread}
+                />
+              ) : null}
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator>
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>

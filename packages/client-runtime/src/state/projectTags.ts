@@ -481,6 +481,53 @@ export function resolveActiveProjectTag(
   return matched?.tag ?? null;
 }
 
+/**
+ * Resolves the active sidebar project tag(s) for the current project scope.
+ * Returns the exact bundle tag if one matches, or all tags whose entire project
+ * set is included in `projectScopeKeys` (e.g. Shift-clicked combined tags).
+ */
+export function resolveActiveProjectTags(
+  projectScopeKeys: readonly string[],
+  tagSummaries: readonly ProjectTagSummary[],
+): string[] {
+  if (projectScopeKeys.length === 0) return [];
+  const exact = resolveActiveProjectTag(projectScopeKeys, tagSummaries);
+  if (exact !== null) return [exact];
+  const scopeSet = new Set(projectScopeKeys);
+  const matched = tagSummaries.filter(
+    (summary) =>
+      summary.projectKeys.length > 0 &&
+      summary.projectKeys.every((projectKey) => scopeSet.has(projectKey)),
+  );
+  const topLevel = matched.filter(
+    (summary) =>
+      !matched.some(
+        (other) =>
+          other !== summary &&
+          other.projectKeys.length > summary.projectKeys.length &&
+          summary.projectKeys.every((key) => other.projectKeys.includes(key)),
+      ),
+  );
+  return normalizeProjectTags(topLevel.map((summary) => summary.tag));
+}
+
+/**
+ * Checks whether any tag on a thread matches an entry in `activeTagsLower`
+ * (case-insensitively after normalization).
+ */
+export function threadMatchesAnyProjectTag(
+  threadTags: readonly string[] | undefined,
+  activeTagsLower: ReadonlySet<string> | null | undefined,
+): boolean {
+  if (!threadTags || threadTags.length === 0 || !activeTagsLower || activeTagsLower.size === 0) {
+    return false;
+  }
+  return threadTags.some((raw) => {
+    const normalized = normalizeProjectTag(raw);
+    return normalized !== null && activeTagsLower.has(normalized.toLowerCase());
+  });
+}
+
 export function projectMatchesScopeSearchQuery(
   label: string,
   tags: readonly string[],

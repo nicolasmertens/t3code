@@ -141,7 +141,11 @@ import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
-import { projectSnapshotToTagCandidate, useProjectTags } from "../hooks/useProjectTags";
+import {
+  projectSnapshotToTagCandidate,
+  resolveScratchThreadTagOption,
+  useProjectTags,
+} from "../hooks/useProjectTags";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerSettleAndAdvance } from "../settleAndAdvance";
@@ -189,8 +193,10 @@ import { ProjectRowActions } from "./ProjectComboboxRow";
 import { ProjectTagInlineEditor } from "./sidebar/ProjectTagInlineEditor";
 import {
   collectProjectTagSummaries,
+  normalizeProjectTags,
   projectMatchesScopeSearchQuery,
   resolveActiveProjectTag,
+  resolveActiveProjectTags,
   resolveEffectiveProjectTags,
   suggestProjectTagBundles,
 } from "@t3tools/client-runtime/state/project-tags";
@@ -203,6 +209,7 @@ import {
   applySidebarThreadDrop,
   filterSidebarV2VisibleThreads,
   groupSidebarThreadsByProject,
+  isThreadInSidebarProjectScope,
   sidebarFolderExpansionKeys,
   buildBulkTitleRegenerationContextMenuItem,
   buildBulkUnpinContextMenuItem,
@@ -418,6 +425,8 @@ type SidebarOptimisticDrop = {
 interface SidebarThreadPartitionInput {
   readonly threads: readonly EnvironmentThreadShell[];
   readonly scopedProjectKeys: ReadonlySet<string> | null;
+  readonly scopedThreadTags: ReadonlySet<string> | null;
+  readonly scratchProjectKeys: ReadonlySet<string>;
   /** Tasks linked environments run for a listed thread; they show under it. */
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
@@ -485,6 +494,7 @@ function routeThreadOnly(
 function useSidebarThreads(input: {
   readonly projectScopeKey: string | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
+  readonly scopedThreadTags: ReadonlySet<string> | null;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
@@ -506,6 +516,7 @@ function useSidebarThreads(input: {
   const {
     projectScopeKey,
     scopedProjectKeys,
+    scopedThreadTags,
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
@@ -567,6 +578,8 @@ function useSidebarThreads(input: {
   const partition = partitionSidebarThreads({
     threads,
     scopedProjectKeys,
+    scopedThreadTags,
+    scratchProjectKeys,
     delegatedUnderParent,
     serverConfigs,
     connectedEnvironmentIds,
@@ -594,9 +607,13 @@ function useSidebarThreads(input: {
           partition.snoozeNow,
           localLastVisitedAtById,
         );
+  const olderSettledProjectKeys =
+    scopedProjectKeys !== null && scopedThreadTags !== null && scopedThreadTags.size > 0
+      ? new Set([...scopedProjectKeys, ...scratchProjectKeys])
+      : scopedProjectKeys;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
-    scopes: olderSettledScopes([...serverConfigs.keys()], scopedProjectKeys),
+    scopes: olderSettledScopes([...serverConfigs.keys()], olderSettledProjectKeys),
     expanded: settledShelfExpanded,
     visibleCount: settledVisibleCount,
   });
@@ -872,6 +889,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   const {
     threads,
     scopedProjectKeys,
+    scopedThreadTags,
+    scratchProjectKeys,
     delegatedUnderParent,
     serverConfigs,
     optimisticDrop,
@@ -879,7 +898,10 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     sortActiveBySend,
   } = input;
   const preciseNow = new Date().toISOString();
-  const visible = filterSidebarV2VisibleThreads(threads, scopedProjectKeys, delegatedUnderParent);
+  const visible = filterSidebarV2VisibleThreads(threads, scopedProjectKeys, delegatedUnderParent, {
+    scopedThreadTags,
+    scratchProjectKeys,
+  });
   const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
   const pinned: EnvironmentThreadShell[] = [];
   const active: EnvironmentThreadShell[] = [];
@@ -1414,6 +1436,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
   const threads = useQuietThreadShells();
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
+  const draftThreadsByThreadKey = useComposerDraftStore((store) => store.draftThreadsByThreadKey);
+  const pendingDraftTagsByThreadKey = new Map<string, readonly string[]>();
+  for (const session of Object.values(draftThreadsByThreadKey)) {
+    if (!session.tags || session.tags.length === 0) continue;
+    const ref = session.promotedTo ?? scopeThreadRef(session.environmentId, session.threadId);
+    pendingDraftTagsByThreadKey.set(scopedThreadKey(ref), session.tags);
+  }
   const listedThreads =
     promotingDraftThreadKeys.length === 0
       ? threads
@@ -1422,8 +1451,40 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? asLaunchingThread(thread)
             : thread,
         );
+  const listedThreadsWithPendingTags =
+    pendingDraftTagsByThreadKey.size === 0
+      ? listedThreads
+      : listedThreads.map((thread) => {
+          const pendingTags = pendingDraftTagsByThreadKey.get(threadShellKey(thread));
+          if (!pendingTags) return thread;
+          const mergedTags = normalizeProjectTags([...(thread.tags ?? []), ...pendingTags]);
+          return mergedTags.length === (thread.tags?.length ?? 0)
+            ? thread
+            : { ...thread, tags: mergedTags };
+        });
+  const tagCandidates = scopeGroups.map(projectSnapshotToTagCandidate);
+  const effectiveTagsByProjectKey = new Map(
+    tagCandidates.map(
+      (candidate) =>
+        [
+          candidate.projectKey,
+          resolveEffectiveProjectTags(candidate, tagsByProjectKey, projectTagAutoRules),
+        ] as const,
+    ),
+  );
+  const tagSummaries = collectProjectTagSummaries(
+    tagCandidates,
+    tagsByProjectKey,
+    projectTagAutoRules,
+  );
+  const allKnownProjectTags = tagSummaries.map((summary) => summary.tag);
+  const chosenActiveScopeTags = resolveActiveProjectTags(chosenProjectScopeKeys, tagSummaries);
+  const chosenScopedThreadTags =
+    chosenActiveScopeTags.length > 0
+      ? new Set(chosenActiveScopeTags.map((tag) => tag.toLowerCase()))
+      : null;
   const nonSettledProjectRefKeys = new Set<string>();
-  for (const thread of listedThreads) {
+  for (const thread of listedThreadsWithPendingTags) {
     if (thread.archivedAt !== null) continue;
     const configLoaded = serverConfigs.has(thread.environmentId);
     if (configLoaded && thread.settledOverride === "settled") continue;
@@ -1460,10 +1521,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeKeyInPlace,
     isSearching: isSearchingThreads,
     scopedProjectKeys: chosenScopeProjectKeys,
+    scopedThreadTags: chosenScopedThreadTags,
+    scratchProjectKeys,
     delegatedUnderParent,
-    findThread: (key) => threads.find((candidate) => threadShellKey(candidate) === key),
+    findThread: (key) =>
+      listedThreadsWithPendingTags.find((candidate) => threadShellKey(candidate) === key),
   });
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
+  const activeScopeTags = revealWidensScope ? [] : chosenActiveScopeTags;
+  const scopedThreadTags = revealWidensScope ? null : chosenScopedThreadTags;
   const projectScopeKey = projectScopeKeys.length === 0 ? null : projectScopeKeys.join("\n");
   const toggleProjectScopeKey = (key: string) =>
     setProjectScopeKeys(
@@ -1496,22 +1562,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     (item) => item.value,
     projectScopeMenuState.open,
   );
-  const tagCandidates = scopeGroups.map(projectSnapshotToTagCandidate);
-  const effectiveTagsByProjectKey = new Map(
-    tagCandidates.map(
-      (candidate) =>
-        [
-          candidate.projectKey,
-          resolveEffectiveProjectTags(candidate, tagsByProjectKey, projectTagAutoRules),
-        ] as const,
-    ),
-  );
-  const tagSummaries = collectProjectTagSummaries(
-    tagCandidates,
-    tagsByProjectKey,
-    projectTagAutoRules,
-  );
-  const allKnownProjectTags = tagSummaries.map((summary) => summary.tag);
   const activeProjectTag = resolveActiveProjectTag(projectScopeKeys, tagSummaries);
   const suggestedBundles = suggestProjectTagBundles(
     tagCandidates,
@@ -1592,8 +1642,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         continue;
       }
       if (
-        scopedProjectKeys !== null &&
-        !scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)
+        !isThreadInSidebarProjectScope({
+          projectKey: `${session.environmentId}:${session.projectId}`,
+          tags: session.tags,
+          scopedProjectKeys,
+          scopedThreadTags,
+          scratchProjectKeys,
+        })
       ) {
         continue;
       }
@@ -1647,8 +1702,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }),
     });
     const target = entry?.targetProject ?? group;
-    void handleNewThread(scopeProjectRef(target.environmentId, target.id));
+    const tagOption = group.isScratch
+      ? resolveScratchThreadTagOption(target, activeScopeTags)
+      : undefined;
+    void handleNewThread(
+      scopeProjectRef(target.environmentId, target.id),
+      ...(tagOption ? [tagOption] : []),
+    );
   });
+
+  const scopedProjectGroupKeySet = new Set(scopedProjectGroups.map((group) => group.projectKey));
+  const projectModeFolderGroups =
+    groupMode !== "project"
+      ? null
+      : scopedProjectGroups.length === 0
+        ? // An archived project keeps a folder for its active threads, below the rest.
+          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
+        : activeScopeTags.length > 0
+          ? [
+              ...scopedProjectGroups,
+              ...scopeGroups.filter(
+                (group) => group.isScratch && !scopedProjectGroupKeySet.has(group.projectKey),
+              ),
+            ]
+          : scopedProjectGroups;
 
   const {
     workingShelfEnabled,
@@ -1697,10 +1774,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } = useSidebarThreads({
     projectScopeKey,
     scopedProjectKeys,
+    scopedThreadTags,
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
-    threads: listedThreads,
+    threads: listedThreadsWithPendingTags,
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
@@ -1710,15 +1788,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     urgencyOrder: sidebarUrgencyOrder,
     autoCollapseDone: sidebarAutoCollapseDone,
     autoCollapseOpenedKeys,
-    folderGroups:
-      groupMode === "project"
-        ? scopedProjectGroups.length === 0
-          ? // An archived project keeps a folder for its active threads, below the rest.
-            [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
-          : scopedProjectGroups
-        : null,
+    folderGroups: projectModeFolderGroups,
     keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+      scopedProjectGroups.length > 0
+        ? scopedProjectGroupKeySet.has(group.projectKey)
+        : group.pinned && !group.archived,
   });
 
   const remoteQueuePreferencesUpdate = resolveRemoteSidebarQueuePreferencesUpdate(
@@ -1976,6 +2050,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopedProjectKeys,
     routeDraftIdForRows,
     draftTerminalLabels,
+    { scopedThreadTags, scratchProjectKeys },
   );
   // Draft rows sit above the threads, so jumps and traversal reach them first.
   // Search hides them, so they drop out while it is open.
@@ -2194,10 +2269,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         if (existingScratch) {
           if (!stillOnExpectedRoute()) return false;
+          const tagOption = resolveScratchThreadTagOption(existingScratch, activeScopeTags);
+          const launchOptions =
+            options?.replace || tagOption
+              ? { ...(options?.replace ? { replace: true } : {}), ...tagOption }
+              : undefined;
           const result = await settlePromise(() =>
             handleNewThread(
               scopeProjectRef(existingScratch.environmentId, existingScratch.id),
-              options?.replace ? { replace: true } : undefined,
+              launchOptions,
             ),
           );
           return result._tag === "Success" && result.value !== null;
@@ -2205,11 +2285,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         if (readEnvironmentScope(scratchEnvId, AuthOrchestrationOperateScope)) {
           const project = await scratchActions.openScratchProject(scratchEnvId);
           if (project && stillOnExpectedRoute()) {
+            const tagOption = resolveScratchThreadTagOption(project, activeScopeTags);
+            const launchOptions =
+              options?.replace || tagOption
+                ? { ...(options?.replace ? { replace: true } : {}), ...tagOption }
+                : undefined;
             const result = await settlePromise(() =>
-              handleNewThread(
-                scopeProjectRef(project.environmentId, project.id),
-                options?.replace ? { replace: true } : undefined,
-              ),
+              handleNewThread(scopeProjectRef(project.environmentId, project.id), launchOptions),
             );
             return result._tag === "Success" && result.value !== null;
           }

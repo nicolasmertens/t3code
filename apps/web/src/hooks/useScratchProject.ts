@@ -22,6 +22,7 @@ import {
 } from "~/state/environments";
 import { projectEnvironment } from "~/state/projects";
 import { type NewThreadHandler, useNewThreadHandler } from "./useHandleNewThread";
+import { readActiveSidebarProjectTags, resolveScratchThreadTagOption } from "./useProjectTags";
 
 function reportScratchFailure(title: string, error: unknown) {
   toastManager.add(
@@ -82,11 +83,16 @@ export function createScratchProjectActions(input: {
     return null;
   };
 
-  const startScratchThread = async (environmentId: EnvironmentId) => {
+  const startScratchThread = async (
+    environmentId: EnvironmentId,
+    options?: { readonly tags?: readonly string[] },
+  ) => {
     const project = await openScratchProject(environmentId);
     if (project) {
+      const tags = options?.tags ?? readActiveSidebarProjectTags();
+      const tagOption = resolveScratchThreadTagOption(project, tags);
       await input
-        .handleNewThread(scopeProjectRef(project.environmentId, project.id))
+        .handleNewThread(scopeProjectRef(project.environmentId, project.id), tagOption)
         .catch((error: unknown) =>
           reportScratchFailure(m(msg("Could not start without a project")), error),
         );

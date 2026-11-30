@@ -2968,4 +2968,44 @@ describe("composerDraftStore checkout pull request", () => {
       resetComposerDraftStore();
     }
   });
+
+  it("stores, persists, and clears draft tags on project change", async () => {
+    vi.useFakeTimers();
+    try {
+      await useComposerDraftStore.persist.clearStorage();
+      store().setProjectDraftThreadId(projectRef, draftId, {
+        threadId,
+        tags: ["#mrtns", "MRTNS", "Urgent"],
+      });
+      expect(store().getDraftSession(draftId)?.tags).toEqual(["mrtns", "Urgent"]);
+
+      store().setDraftThreadContext(draftId, { tags: ["MRTNS", "Prio"] });
+      expect(store().getDraftSession(draftId)?.tags).toEqual(["MRTNS", "Prio"]);
+
+      const storage = useComposerDraftStore.persist.getOptions().storage;
+      const partialized = partializeComposerDraftStoreState(store());
+      expect(partialized.draftThreadsByThreadKey[draftId]?.tags).toEqual(["MRTNS", "Prio"]);
+
+      storage?.setItem(COMPOSER_DRAFT_STORAGE_KEY, {
+        version: 9,
+        state: partialized,
+      } as never);
+      await vi.advanceTimersByTimeAsync(300);
+      await useComposerDraftStore.persist.rehydrate();
+      expect(store().getDraftSession(draftId)?.tags).toEqual(["MRTNS", "Prio"]);
+
+      // Retargeting to a different project clears scratch tags unless explicit tags are provided.
+      store().setDraftThreadContext(draftId, { projectRef: otherProjectRef });
+      expect(store().getDraftSession(draftId)?.tags).toBeUndefined();
+
+      store().setDraftThreadContext(draftId, { tags: ["MRTNS"] });
+      expect(store().getDraftSession(draftId)?.tags).toEqual(["MRTNS"]);
+      store().setDraftThreadContext(draftId, { tags: [] });
+      expect(store().getDraftSession(draftId)?.tags).toBeUndefined();
+    } finally {
+      await useComposerDraftStore.persist.clearStorage();
+      vi.useRealTimers();
+      resetComposerDraftStore();
+    }
+  });
 });

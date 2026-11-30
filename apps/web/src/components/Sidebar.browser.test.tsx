@@ -1,6 +1,10 @@
 import appCss from "../index.css?inline";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  deriveLogicalProjectKeyFromSettings,
+  selectProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
 import * as shelfHooks from "../state/olderSettledShelf";
 import { createWorkspaceFocusController, workspaceAreaProps } from "../lib/workspaceFocus";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -38,6 +42,7 @@ import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { readLocalApi } from "../localApi";
 import type { Project } from "../types";
 import { useThreadSelectionStore } from "../threadSelectionStore";
+import { useUiStateStore } from "../uiStateStore";
 import { AsyncResult } from "effect/reactivity";
 import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
@@ -959,5 +964,170 @@ describe("sidebar inbox-zero No project placeholder", () => {
       ),
     );
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe("sidebar project tag filtering with No project threads", () => {
+  it("seeds active sidebar project tag onto No project draft when clicking empty sidebar space", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const prevSettings = getClientSettings();
+    const prevUiState = useUiStateStore.getState();
+    stack.defer(() => __setClientSettingsForTests(prevSettings));
+    stack.defer(() => useUiStateStore.setState(prevUiState, true));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: true });
+
+    const { local, activeProject, scratchProject } = setupScratchEnvironment(stack);
+    const activeProjectKey = deriveLogicalProjectKeyFromSettings(
+      activeProject,
+      selectProjectGroupingSettings(DEFAULT_CLIENT_SETTINGS),
+    );
+    useUiStateStore.setState({
+      ...prevUiState,
+      projectTagsByKey: { [activeProjectKey]: ["MRTNS"] },
+      sidebarProjectScopeKeys: [activeProjectKey],
+      sidebarGroupMode: null,
+    });
+
+    const workingThread = workingThreadShell(activeProject.id, 0);
+    const routeThreadRef = scopeThreadRef(local, workingThread.id);
+    const startThread = vi.fn().mockResolvedValue({
+      draftId: DraftId.make("scratch-draft-tagged"),
+      threadId: ThreadId.make("scratch-thread-tagged"),
+    });
+
+    vi.mocked(useQuietThreadShells).mockReturnValue([workingThread]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: routeThreadRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: workingThread,
+      defaultProjectRef: scopeProjectRef(activeProject.environmentId, activeProject.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: startThread,
+      routeDraftId: null,
+      routeThreadRef,
+    });
+
+    await using screen = await render(
+      <SidebarProvider style={{ height: 480, minHeight: 480 }}>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/local/working-0" },
+    );
+
+    const workingHeader = screen.container.querySelector<HTMLElement>(
+      '[data-testid="sidebar-working-header"]',
+    )!;
+    const sidebarContent = screen.container.querySelector<HTMLElement>(
+      '[data-slot="sidebar-content"]',
+    )!;
+    await expect.element(workingHeader).toBeInTheDocument();
+
+    const headerRect = workingHeader.getBoundingClientRect();
+    const contentRect = sidebarContent.getBoundingClientRect();
+    expect(headerRect.top - contentRect.top).toBeGreaterThan(40);
+    const emptyY = contentRect.top + 20;
+    const emptyX = contentRect.left + contentRect.width / 2;
+
+    await act(() => {
+      sidebarContent.dispatchEvent(
+        new MouseEvent("click", {
+          bubbles: true,
+          cancelable: true,
+          clientX: emptyX,
+          clientY: emptyY,
+        }),
+      );
+    });
+
+    await vi.waitFor(() =>
+      expect(startThread).toHaveBeenCalledExactlyOnceWith(
+        scopeProjectRef(scratchProject.environmentId, scratchProject.id),
+        { tags: ["MRTNS"] },
+      ),
+    );
+  });
+
+  it("shows only matching tagged No project threads in the No project folder under active tag filter", async () => {
+    using stack = new DisposableStack();
+    const prevSettings = getClientSettings();
+    const prevUiState = useUiStateStore.getState();
+    stack.defer(() => __setClientSettingsForTests(prevSettings));
+    stack.defer(() => useUiStateStore.setState(prevUiState, true));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+
+    const { local, activeProject, scratchProject } = setupScratchEnvironment(stack);
+    const taggedScratchProject: Project = { ...scratchProject, isScratch: true };
+    vi.mocked(useProjects).mockReturnValue([activeProject, taggedScratchProject]);
+    const groupingSettings = selectProjectGroupingSettings(DEFAULT_CLIENT_SETTINGS);
+    const activeProjectKey = deriveLogicalProjectKeyFromSettings(activeProject, groupingSettings);
+    const scratchProjectKey = deriveLogicalProjectKeyFromSettings(
+      taggedScratchProject,
+      groupingSettings,
+      { groupScratchProjects: true },
+    );
+    useUiStateStore.setState({
+      ...prevUiState,
+      projectTagsByKey: { [activeProjectKey]: ["MRTNS"] },
+      sidebarProjectScopeKeys: [activeProjectKey],
+      sidebarGroupMode: "project",
+      projectExpandedById: {
+        [`project:${activeProjectKey}`]: true,
+        [`project:${scratchProjectKey}`]: true,
+      },
+    });
+
+    const scratchMatched = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("scratch-mrtns"),
+      projectId: scratchProject.id,
+      title: "Scratch MRTNS",
+      tags: ["MRTNS"],
+    });
+    const scratchOtherTag = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("scratch-mubo"),
+      projectId: scratchProject.id,
+      title: "Scratch Mubo",
+      tags: ["Mubo"],
+    });
+    const scratchUntagged = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("scratch-plain"),
+      projectId: scratchProject.id,
+      title: "Scratch Plain",
+    });
+    const routeThreadRef = scopeThreadRef(local, scratchMatched.id);
+
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      scratchMatched,
+      scratchOtherTag,
+      scratchUntagged,
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: routeThreadRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: scratchMatched,
+      defaultProjectRef: scopeProjectRef(activeProject.environmentId, activeProject.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/local/scratch-mrtns" },
+    );
+
+    await expect.element(screen.getByText("No project").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Scratch MRTNS").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Scratch Mubo")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("Scratch Plain")).not.toBeInTheDocument();
   });
 });

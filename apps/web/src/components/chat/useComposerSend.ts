@@ -1,3 +1,5 @@
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
@@ -36,6 +38,7 @@ import {
   type ScopedThreadRef,
   type ThreadContextRecord,
   type ThreadId,
+  ThreadTag,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@t3tools/contracts";
@@ -162,6 +165,7 @@ import type { useUsageLimitsPanel } from "./useUsageLimitsPanel";
 import type { useWorktreeSetup } from "./useWorktreeSetup";
 
 const ENVIRONMENT_UNAVAILABLE_SEND_TOAST_TRAIL_SIZE = 3;
+const decodeDraftThreadTag = Schema.decodeUnknownOption(ThreadTag);
 
 function readEnvironmentPresentation(environmentId: EnvironmentId) {
   return appAtomRegistry.get(environmentPresentations.presentationsAtom).get(environmentId);
@@ -403,6 +407,9 @@ export function useComposerSend(input: ComposerSendInput) {
     reportFailure: false,
   });
   const uploadThreadFeedback = useOrchestrationCommand(threadEnvironment.uploadFeedback, {
+    reportFailure: false,
+  });
+  const setThreadTag = useOrchestrationCommand(threadEnvironment.setTag, {
     reportFailure: false,
   });
   const setComposerDraftPrompt = useComposerDraftStore((store) => store.setPrompt);
@@ -1619,11 +1626,13 @@ export function useComposerSend(input: ComposerSendInput) {
           : null;
       // Read the live session, not the render snapshot: the draft is finalized away once the
       // thread exists.
-      const checkoutPullRequestUrl = isLocalDraftThread
-        ? checkoutPullRequestUrlToLink(
-            draftId === null ? null : useComposerDraftStore.getState().getDraftSession(draftId),
-          )
-        : null;
+      const liveDraftSession =
+        isLocalDraftThread && draftId !== null
+          ? useComposerDraftStore.getState().getDraftSession(draftId)
+          : null;
+      const checkoutPullRequestUrl = checkoutPullRequestUrlToLink(liveDraftSession);
+      const draftTags =
+        activeProjectIsScratch && liveDraftSession?.tags ? liveDraftSession.tags : [];
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
       const startPromise = startThreadTurn({
         environmentId,
@@ -1653,14 +1662,14 @@ export function useComposerSend(input: ComposerSendInput) {
       if (backgroundThreadRef) {
         try {
           backgroundDraftOpened = Boolean(
-            await handleNewThread(
-              scopeProjectRef(activeProject.environmentId, activeProject.id),
-              resolveBackgroundDraftWorkspaceOptions({
+            await handleNewThread(scopeProjectRef(activeProject.environmentId, activeProject.id), {
+              ...resolveBackgroundDraftWorkspaceOptions({
                 envMode: sendEnvMode,
                 branch: activeThreadBranch,
                 startFromOrigin,
               }),
-            ),
+              ...(draftTags.length > 0 ? { tags: draftTags } : {}),
+            }),
           );
         } catch (error) {
           clearBackgroundDraftSubmissionByRef(backgroundThreadRef);
@@ -1682,6 +1691,24 @@ export function useComposerSend(input: ComposerSendInput) {
           linkCheckoutPullRequest(
             scopeThreadRef(environmentId, threadIdForSend),
             checkoutPullRequestUrl,
+          );
+        }
+        const decodedDraftTags = draftTags.flatMap((tag) => {
+          const decoded = decodeDraftThreadTag(tag);
+          return Option.isSome(decoded) ? [decoded.value] : [];
+        });
+        if (decodedDraftTags.length > 0) {
+          await Promise.allSettled(
+            decodedDraftTags.map((tag) =>
+              setThreadTag({
+                environmentId,
+                input: {
+                  threadId: threadIdForSend,
+                  tag,
+                  tagged: true,
+                },
+              }),
+            ),
           );
         }
         setKeepFullHistory(routeThreadKey, false);

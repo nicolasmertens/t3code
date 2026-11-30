@@ -1,8 +1,12 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
-const persisted = vi.hoisted(() => ({ title: "" }));
+const persisted = vi.hoisted(() => ({
+  title: "",
+  tagCalls: [] as Array<{ threadId: string; tag: string; tagged: boolean }>,
+}));
 const openMenu = vi.hoisted(() => vi.fn());
 vi.mock(import("../../state/session"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -12,8 +16,20 @@ vi.mock(import("../../state/session"), async (importOriginal) => ({
 vi.mock(import("../../state/use-orchestration-command"), async (importOriginal) => ({
   ...(await importOriginal()),
   useOrchestrationCommand: (() =>
-    async ({ input }: { input: { title: string } }) => {
-      persisted.title = input.title;
+    async ({
+      input,
+    }: {
+      input: { title?: string; threadId?: string; tag?: string; tagged?: boolean };
+    }) => {
+      if (typeof input.title === "string") {
+        persisted.title = input.title;
+      } else if (typeof input.threadId === "string" && typeof input.tag === "string") {
+        persisted.tagCalls.push({
+          threadId: input.threadId,
+          tag: input.tag,
+          tagged: Boolean(input.tagged),
+        });
+      }
       return { _tag: "Success" };
     }) as never,
 }));
@@ -102,4 +118,66 @@ it("keeps the Escape that cancels a rename from also reaching window shortcuts",
   await expect.element(input).not.toBeInTheDocument();
   expect(persisted.title).toBe("New thread");
   expect(windowEscapes).toEqual([true]);
+});
+
+it("renders and edits scratch thread tags next to No project in the header", async () => {
+  persisted.tagCalls = [];
+  const environmentId = EnvironmentId.make("environment");
+  const scratchProject = {
+    id: ProjectId.make("scratch"),
+    environmentId,
+    title: "No project",
+    workspaceRoot: "/scratch",
+    repositoryIdentity: null,
+    defaultModelSelection: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    scripts: [],
+    isScratch: true as const,
+  } as unknown as EnvironmentProject;
+  await using screen = await render(
+    <ChatHeader
+      activeThreadEnvironmentId={environmentId}
+      activeThreadId={ThreadId.make("thread")}
+      activeThreadTitle="One-off chat"
+      activeThreadTags={["MRTNS"]}
+      isServerThread
+      activeProject={scratchProject}
+      parentThreadLink={null}
+      onOpenThread={() => {}}
+      rightPanelOpen={false}
+      onNewThreadInProject={() => {}}
+    />,
+  );
+
+  const headerTags = screen.container.querySelector<HTMLElement>(
+    '[data-scratch-thread-tags="header"]',
+  );
+  expect(headerTags?.textContent).toContain("MRTNS");
+
+  const trigger = screen.container.querySelector<HTMLElement>(
+    '[data-scratch-tag-trigger="header"]',
+  );
+  if (!trigger) throw new Error("Scratch header tag trigger did not render.");
+  await userEvent.click(trigger);
+  const input = page.getByRole("textbox", { name: "Add tag" });
+  await expect.element(input).toBeVisible();
+  await input.fill("Urgent");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => {
+    expect(persisted.tagCalls).toContainEqual({
+      threadId: "thread",
+      tag: "Urgent",
+      tagged: true,
+    });
+  });
+
+  await userEvent.click(screen.getByRole("button", { name: "Remove tag MRTNS" }));
+  await vi.waitFor(() => {
+    expect(persisted.tagCalls).toContainEqual({
+      threadId: "thread",
+      tag: "MRTNS",
+      tagged: false,
+    });
+  });
 });
