@@ -15,7 +15,6 @@ import { Menu } from "../../components/ui/Menu";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { relativeTime } from "../../lib/time";
 import { useEnvironmentScope } from "../../state/session";
-import { threadCanArchive } from "../home/threadArchive";
 import { moveThreadToProject, useMoveThreadProjectTargets } from "./moveThreadToProject";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 
@@ -29,7 +28,6 @@ const OrganizeNoProjectRow = memo(function OrganizeNoProjectRow(props: {
   const canOperate = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const moveTargets = useMoveThreadProjectTargets(thread);
   const canTurnIntoProject = canTurnThreadIntoProject(thread);
-  const threadBusy = !threadCanArchive(thread.runtime);
 
   const actions = useMemo<MenuAction[]>(() => {
     const items: MenuAction[] = [];
@@ -38,7 +36,6 @@ const OrganizeNoProjectRow = memo(function OrganizeNoProjectRow(props: {
         id: "turn-into-project",
         title: gt("Turn into project"),
         image: "folder.badge.plus",
-        attributes: { disabled: threadBusy },
       });
     }
     if (moveTargets.length > 0) {
@@ -47,12 +44,11 @@ const OrganizeNoProjectRow = memo(function OrganizeNoProjectRow(props: {
           id: `move-to-project:${project.id}`,
           title: project.name,
           image: "folder",
-          attributes: { disabled: threadBusy },
         })),
       );
     }
     return items;
-  }, [canTurnIntoProject, gt, moveTargets, threadBusy]);
+  }, [canTurnIntoProject, gt, moveTargets]);
 
   const handleAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {

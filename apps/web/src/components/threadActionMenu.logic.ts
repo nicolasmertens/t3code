@@ -251,7 +251,6 @@ export function buildThreadActionMenuItems(
             id: "turn-into-project" as const,
             label: resolve(msg("Turn into project")),
             icon: "folder-plus",
-            disabled: state.isRunning,
           },
         ]
       : []),
@@ -261,11 +260,9 @@ export function buildThreadActionMenuItems(
             id: "move-to-project" as const,
             label: resolve(msg("Move to project")),
             icon: "folder-input",
-            disabled: state.isRunning,
             children: state.moveToProjectTargets.map((project) => ({
               id: `move-to-project:${project.id}` as const,
               label: project.name,
-              disabled: state.isRunning,
             })),
           },
         ]

@@ -1940,6 +1940,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       );
     }
   };
+  const moveThreadSuccessToast = useStableCallback(
+    (targetProjectName: string | null, fallbackTitle: string, scheduled: boolean | undefined) => {
+      if (scheduled) {
+        toastManager.add({
+          type: "success",
+          title: gt("Move scheduled"),
+          description: targetProjectName
+            ? gt("Moves to {project} when this turn finishes", { project: targetProjectName })
+            : gt("Moves when this turn finishes"),
+        });
+        return;
+      }
+      toastManager.add({
+        type: "success",
+        title: gt("Thread moved to project"),
+        description: targetProjectName ?? fallbackTitle,
+      });
+    },
+  );
   const performMoveThreadToProject = useStableCallback(
     (threadRef: ScopedThreadRef, targetProjectId: ProjectId, targetProjectName: string | null) => {
       const thread = readThreadShell(threadRef);
@@ -1947,11 +1966,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       void (async () => {
         const result = await moveThreadToProject(threadRef, targetProjectId);
         if (result._tag === "Success") {
-          toastManager.add({
-            type: "success",
-            title: gt("Thread moved to project"),
-            description: targetProjectName ?? thread?.title ?? "",
-          });
+          moveThreadSuccessToast(targetProjectName, thread?.title ?? "", result.value?.scheduled);
         } else if (!isAtomCommandInterrupted(result)) {
           const error = squashAtomCommandFailure(result);
           toastManager.add(
@@ -3812,11 +3827,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             )?.name ?? null;
           const result = await moveThreadToProject(threadRef, targetProjectId);
           if (result._tag === "Success") {
-            toastManager.add({
-              type: "success",
-              title: gt("Thread moved to project"),
-              description: targetProjectName ?? thread.title,
-            });
+            moveThreadSuccessToast(targetProjectName, thread.title, result.value?.scheduled);
           } else if (!isAtomCommandInterrupted(result)) {
             const error = squashAtomCommandFailure(result);
             toastManager.add(
@@ -3885,11 +3896,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "turn-into-project": {
             const result = await turnThreadIntoProject(threadRef);
             if (result._tag === "Success") {
-              toastManager.add({
-                type: "success",
-                title: gt("Project created"),
-                description: thread.title,
-              });
+              if (result.value?.scheduled) {
+                toastManager.add({
+                  type: "success",
+                  title: gt("Project creation scheduled"),
+                  description: gt("Turns into a project when this turn finishes"),
+                });
+              } else {
+                toastManager.add({
+                  type: "success",
+                  title: gt("Project created"),
+                  description: thread.title,
+                });
+              }
             } else if (!isAtomCommandInterrupted(result)) {
               const error = squashAtomCommandFailure(result);
               toastManager.add(
@@ -4920,7 +4939,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               : "slim";
                         const canQuickAssign =
                           isGroupedMode &&
-                          section === "active" &&
+                          (section === "active" || section === "working") &&
                           hasMovableProjects &&
                           isScratchThread(thread, scratchProjectKeys) &&
                           serverConfigs.get(thread.environmentId)?.environment.capabilities
@@ -5083,6 +5102,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               canSnooze={folder.canSnooze}
                               snoozeEnvironmentId={folder.snoozeEnvironmentId}
                               onSnooze={handleSnoozeWorkingShelfProject}
+                              onNewThread={startThreadInProjectFolder}
                               onToggle={toggleShelfProjectFolder}
                               onContextMenu={handleProjectFolderContextMenu}
                             />,

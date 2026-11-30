@@ -13101,5 +13101,10 @@
   "27d76249d09eb69f": "Review-Leitfaden bereit",
   "faa3bb26abb39c93": "Review-Leitfaden fehlgeschlagen",
   "b7df38b7d8792d78": "Leitfaden öffnen",
-  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden"
+  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden",
+  "445aad8abbaf075e": "Verschieben geplant",
+  "3c428869cc70baae": "Wird nach Abschluss dieses Zugs nach {project} verschoben",
+  "af73b651ec7e4fbd": "Wird nach Abschluss dieses Zugs verschoben",
+  "c53b6f67898d3546": "Projekterstellung geplant",
+  "a210ab3c23760c84": "Wird nach Abschluss dieses Zugs in ein Projekt umgewandelt"
 }

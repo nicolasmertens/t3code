@@ -588,6 +588,7 @@ export type ProjectCreateFromThreadInput = typeof ProjectCreateFromThreadInput.T
 
 export const ProjectCreateFromThreadResult = Schema.Struct({
   projectId: ProjectId,
+  scheduled: Schema.optionalKey(Schema.Boolean),
 });
 export type ProjectCreateFromThreadResult = typeof ProjectCreateFromThreadResult.Type;
 
@@ -599,6 +600,7 @@ export type ProjectMoveThreadInput = typeof ProjectMoveThreadInput.Type;
 
 export const ProjectMoveThreadResult = Schema.Struct({
   projectId: ProjectId,
+  scheduled: Schema.optionalKey(Schema.Boolean),
 });
 export type ProjectMoveThreadResult = typeof ProjectMoveThreadResult.Type;
 

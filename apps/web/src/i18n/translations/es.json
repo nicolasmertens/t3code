@@ -13096,5 +13096,10 @@
   "27d76249d09eb69f": "Guía de revisión lista",
   "faa3bb26abb39c93": "Falló la guía de revisión",
   "b7df38b7d8792d78": "Abrir guía",
-  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión"
+  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión",
+  "445aad8abbaf075e": "Movimiento programado",
+  "3c428869cc70baae": "Se moverá a {project} cuando termine este turno",
+  "af73b651ec7e4fbd": "Se moverá cuando termine este turno",
+  "c53b6f67898d3546": "Creación de proyecto programada",
+  "a210ab3c23760c84": "Se convertirá en un proyecto cuando termine este turno"
 }
