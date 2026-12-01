@@ -205,25 +205,33 @@ import {
 } from "./chat/markdownIslands";
 import type { Element as HastElement } from "hast";
 import { matchInlineSkills } from "@t3tools/shared/inlineSkills";
+import { markdownImageGridColumns } from "@t3tools/shared/markdownImageSizing";
 import { collectComposerModelMentions } from "@t3tools/client-runtime/composer-model-mentions";
 import { splitMarkdownBlocks } from "./chat/markdownStreamBlocks";
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./chat/MarkdownTable";
 import { MarkdownDetails } from "./chat/MarkdownDetails";
 import {
-  authoredImageSizeStyle,
   ChatMarkdownAssetImage,
   ChatMarkdownImage,
   ChatMarkdownImageFallback,
   ChatMarkdownVideo,
+  MarkdownImageGridContext,
   MarkdownLinkContext,
   markdownImageCopy,
+  parseImageDimension,
+  resolveChatMarkdownImageLayout,
 } from "./chat/ChatMarkdownMedia";
 import { MarkdownExternalLinkContent } from "./chat/MarkdownExternalLink";
 import { MarkdownFileLink } from "./chat/MarkdownFileLink";
 import { canUseMarkdownFileShellActions } from "./chat/MarkdownFileLink.logic";
 import { handleMarkdownFragmentClick } from "./chat/markdownFragments";
-import { hastHasText, hastPlainTextDeep, plainHastText } from "./chat/markdownHast.logic";
+import {
+  hastHasText,
+  hastPlainTextDeep,
+  markdownImageGridCount,
+  plainHastText,
+} from "./chat/markdownHast.logic";
 import {
   extractCodeBlock,
   extractFenceLanguage,
@@ -1178,8 +1186,36 @@ const CHAT_MARKDOWN_COMPONENTS = {
     }
     return <div {...props}>{children}</div>;
   },
-  p: function MarkdownParagraph({ node: _node, children, ...props }) {
-    const { skills, threadRef, environmentId } = use(ChatMarkdownRendererContext);
+  p: function MarkdownParagraph({ node, children, ...props }) {
+    const { skills, threadRef, environmentId, cwd, imageBaseDir, resolvedTheme } = use(
+      ChatMarkdownRendererContext,
+    );
+    const imageGridCount = node
+      ? markdownImageGridCount(node, (image) =>
+          isGridRenderableImage(image, cwd, imageBaseDir, resolvedTheme),
+        )
+      : 0;
+    if (imageGridCount >= 2) {
+      const items = React.Children.toArray(children).filter(
+        (child) =>
+          !(typeof child === "string" && child.trim() === "") &&
+          !(React.isValidElement(child) && child.type === "br"),
+      );
+      const gridChildren: ReactNode[] = [];
+      for (let index = 0; index < items.length; index++) {
+        if (index > 0) gridChildren.push("\n");
+        gridChildren.push(items[index]);
+      }
+      return (
+        <p
+          {...props}
+          data-markdown-image-grid={markdownImageGridColumns(imageGridCount)}
+          className={cn(props.className, "chat-markdown-image-grid")}
+        >
+          <MarkdownImageGridContext value={true}>{gridChildren}</MarkdownImageGridContext>
+        </p>
+      );
+    }
     return (
       <p {...props}>
         {renderSkillInlineMarkdownChildren(children, skills, threadRef, environmentId)}
@@ -1636,6 +1672,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       resolvedTheme,
     } = use(ChatMarkdownRendererContext);
     const imageExpand = use(MarkdownLinkContext) ? undefined : expandMedia;
+    const inGrid = use(MarkdownImageGridContext);
     const contextReference = typeof src === "string" ? parseComposerContextHref(src) : null;
     if (contextReference) {
       const label = alt || contextReference.contextId;
@@ -1648,12 +1685,12 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const { authoredSrc: srcString = "", classifiedSrc = "" } =
       chatMarkdownImageSource(node?.properties ?? { src }, resolvedTheme) ?? {};
     const markdownTitle = node?.properties?.dataMarkdownTitle;
-    const standalone = node?.properties?.dataStandalone === true;
+    const standalone = node?.properties?.dataStandalone === true || inGrid;
     const authoredTitle = typeof markdownTitle === "string" ? markdownTitle : title;
     const altText = alt ?? "";
     const copyMarkdown = markdownImageCopy(altText, srcString, authoredTitle);
     const { className, style: _style, width, height, ...imageProps } = props;
-    const authoredSizeStyle = authoredImageSizeStyle(width, height);
+    const authoredLayout = resolveChatMarkdownImageLayout(width, height, { standalone, inGrid });
     const imageSource = classifyMarkdownImageSource(classifiedSrc, imageBaseDir ?? cwd);
     const mediaKind = mediaKindFromPath(classifiedSrc);
     if (mediaKind === "audio") {
@@ -1717,8 +1754,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
           kind={kind}
           copyMarkdown={copyMarkdown}
           standalone={standalone}
+          cropTall={authoredLayout.cropTall || undefined}
           className={className}
-          style={authoredSizeStyle}
+          style={authoredLayout.style}
           imageProps={imageProps}
           srcFragment={markdownImageSourceFragment(classifiedSrc)}
           originalUrl={resolveProtocolRelativeMediaUrl(directUri)}
@@ -1746,7 +1784,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
             alt={altText}
             copyMarkdown={copyMarkdown}
             originalUrl={originalUrl}
-            style={authoredSizeStyle}
+            style={authoredLayout.style}
             actionsSource={actionsSource}
           />
         );
@@ -1758,8 +1796,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
           alt={altText}
           copyMarkdown={copyMarkdown}
           standalone={standalone}
+          cropTall={authoredLayout.cropTall || undefined}
           className={className}
-          style={authoredSizeStyle}
+          style={authoredLayout.style}
           imageProps={imageProps}
           actionsSource={actionsSource}
           originalUrl={originalUrl}
@@ -1777,8 +1816,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
           alt={altText}
           copyMarkdown={copyMarkdown}
           standalone={standalone}
+          cropTall={authoredLayout.cropTall || undefined}
           className={className}
-          style={authoredSizeStyle}
+          style={authoredLayout.style}
           imageProps={imageProps}
           actionsSource={{ kind, name: altText || kind, src: hostSrc }}
           onImageExpand={imageExpand}
@@ -1800,7 +1840,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
           copyMarkdown={copyMarkdown}
           srcFragment={markdownImageSourceFragment(classifiedSrc)}
           standalone={standalone}
-          style={authoredSizeStyle}
+          cropTall={authoredLayout.cropTall || undefined}
+          style={authoredLayout.style}
           workspaceRoot={cwd}
           workspaceMutationId={workspaceMutationId}
           onImageExpand={imageExpand}
@@ -1944,6 +1985,53 @@ function hastTextHasChip(node: HastElement, skills: ReadonlyArray<ServerProvider
   );
 }
 
+const GRID_IMAGE_MIN_AUTHORED_DIMENSION_PX = 121;
+
+function isGridRenderableImage(
+  image: HastElement,
+  cwd: string | undefined,
+  imageBaseDir: string | undefined,
+  resolvedTheme: "light" | "dark",
+): boolean {
+  const properties = image.properties;
+  if (typeof properties.src === "string" && parseComposerContextHref(properties.src)) {
+    return false;
+  }
+  const authoredWidth = parseImageDimension(
+    typeof properties.width === "string" || typeof properties.width === "number"
+      ? properties.width
+      : undefined,
+  );
+  if (
+    Number.isFinite(authoredWidth) &&
+    authoredWidth > 0 &&
+    authoredWidth < GRID_IMAGE_MIN_AUTHORED_DIMENSION_PX
+  ) {
+    return false;
+  }
+  const authoredHeight = parseImageDimension(
+    typeof properties.height === "string" || typeof properties.height === "number"
+      ? properties.height
+      : undefined,
+  );
+  if (
+    Number.isFinite(authoredHeight) &&
+    authoredHeight > 0 &&
+    authoredHeight < GRID_IMAGE_MIN_AUTHORED_DIMENSION_PX
+  ) {
+    return false;
+  }
+  const resolvedSource = chatMarkdownImageSource(properties, resolvedTheme);
+  if (!resolvedSource) return false;
+  const mediaKind = mediaKindFromPath(resolvedSource.classifiedSrc);
+  if (mediaKind === "audio" || mediaKind === "video") return false;
+  const imageSource = classifyMarkdownImageSource(
+    resolvedSource.classifiedSrc,
+    imageBaseDir ?? cwd,
+  );
+  return !shouldRenderMarkdownImageAsFileLink(imageSource, mediaKind);
+}
+
 const HEADING_LEVELS: Record<string, number> = { h1: 1, h2: 2, h3: 3, h4: 4, h5: 5, h6: 6 };
 
 const markdownIslandOptionsByState = new WeakMap<
@@ -1961,6 +2049,7 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
     imageBaseDir,
     inlineCodeFileLinkMetaByText,
     onTaskListChange,
+    resolvedTheme,
     skills,
   } = state;
   const options: MarkdownIslandOptions = {
@@ -1989,6 +2078,12 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
           );
         }
         case "p":
+          return (
+            hastTextHasChip(node, skills) ||
+            markdownImageGridCount(node, (image) =>
+              isGridRenderableImage(image, cwd, imageBaseDir, resolvedTheme),
+            ) >= 2
+          );
         case "li":
           return hastTextHasChip(node, skills);
         default:

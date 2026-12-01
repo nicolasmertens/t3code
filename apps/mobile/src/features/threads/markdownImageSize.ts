@@ -1,9 +1,14 @@
-export const MARKDOWN_IMAGE_MAX_WIDTH = 480;
-const MARKDOWN_IMAGE_MAX_HEIGHT = 480;
+import {
+  MARKDOWN_IMAGE_FALLBACK_MAX_WIDTH_REM,
+  resolveMarkdownImageBounds,
+} from "@t3tools/shared/markdownImageSizing";
+
+export const MARKDOWN_IMAGE_MAX_WIDTH = MARKDOWN_IMAGE_FALLBACK_MAX_WIDTH_REM * 16;
 
 export interface MarkdownImageDisplaySize {
   readonly width: number;
   readonly height: number;
+  readonly cropTall?: boolean;
 }
 
 /** SVG percentages need a viewport; use the intrinsic viewBox in that case. */
@@ -50,12 +55,19 @@ export function resolveMarkdownImageDisplaySize(input: {
     return null;
   }
 
-  const scale = Math.min(
-    1,
-    input.availableWidth / input.sourceWidth,
-    MARKDOWN_IMAGE_MAX_WIDTH / input.sourceWidth,
-    MARKDOWN_IMAGE_MAX_HEIGHT / input.sourceHeight,
-  );
+  const bounds = resolveMarkdownImageBounds(input.sourceWidth, input.sourceHeight);
+  const maxWidth = Math.min(input.availableWidth, bounds.maxWidthRem * 16);
+  const maxHeight = Math.min(bounds.maxHeightRem * 16, Math.max(280, input.availableWidth * 1.45));
+
+  if (bounds.cropTall) {
+    return {
+      width: Math.min(input.sourceWidth, maxWidth),
+      height: Math.min(input.sourceHeight, maxHeight),
+      cropTall: true,
+    };
+  }
+
+  const scale = Math.min(1, maxWidth / input.sourceWidth, maxHeight / input.sourceHeight);
 
   return {
     width: input.sourceWidth * scale,
