@@ -23,6 +23,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { assert, beforeAll, describe, it } from "@effect/vitest";
 import {
+  ChatAttachmentId,
   CheckpointId,
   EnvironmentId,
   MessageId,
@@ -84,6 +85,7 @@ import {
 } from "@t3tools/provider-grok/testing";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import { makeTurnInput } from "./AcpAdapterV2.testkit.ts";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
@@ -1646,6 +1648,145 @@ describe("AcpAdapterV2", () => {
       }
       assert.deepEqual(failed.failure, notFound);
       assert.deepEqual(promptTexts.slice(3), ["continue"], "a turn resumes only once");
+    }).pipe(Effect.provide(layerTest)),
+  );
+  it.live("rejects empty and truncated PNG attachments before prompting the agent", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const host = yield* ProviderHost.ProviderHost;
+      const instanceId = ProviderInstanceId.make("acp-test-image-validation");
+      const threadId = ThreadId.make("thread-acp-image-validation");
+      const promptPayloads: Array<Omit<EffectAcpSchema.PromptRequest, "sessionId">> = [];
+      const adapter = yield* makeAcpAdapterV2({
+        instanceId,
+        selfInvocation: yield* resolveSelfInvocation(),
+        flavor: {
+          driver: ACP_TEST_DRIVER,
+          capabilities: AcpProviderCapabilitiesV2,
+          supportsImagePrompts: true,
+          makeRuntime: makeMockRuntime({
+            childProcessSpawner: yield* ChildProcessSpawner.ChildProcessSpawner,
+            mockAgentPath: yield* bundledMockAgentPath,
+            wrapRuntime: (runtime) => ({
+              ...runtime,
+              prompt: (payload) =>
+                Effect.sync(() => {
+                  promptPayloads.push(payload);
+                  return { stopReason: "end_turn" as const };
+                }),
+            }),
+          }),
+        },
+      });
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: process.cwd(),
+      });
+      const modelSelection = { instanceId, model: "default" } as const;
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-acp-image-validation"),
+        modelSelection,
+        runtimePolicy,
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy,
+      });
+
+      const pngChunk = (type: string, length: number) => {
+        const chunk = new Uint8Array(12 + length);
+        new DataView(chunk.buffer).setUint32(0, length);
+        chunk.set(new TextEncoder().encode(type), 4);
+        return chunk;
+      };
+      const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
+      const truncatedPng = Uint8Array.from([...pngSignature, ...pngChunk("IHDR", 13)]);
+      const validPng = Uint8Array.from([
+        ...pngSignature,
+        ...pngChunk("IHDR", 13),
+        ...pngChunk("IEND", 0),
+      ]);
+
+      const emptyId = ChatAttachmentId.make("acp-img-empty");
+      const truncatedId = ChatAttachmentId.make("acp-img-truncated");
+      const validId = ChatAttachmentId.make("acp-img-valid");
+      yield* fileSystem.writeFile(path.join(host.paths.attachmentsDir, emptyId), new Uint8Array(0));
+      yield* fileSystem.writeFile(path.join(host.paths.attachmentsDir, truncatedId), truncatedPng);
+      yield* fileSystem.writeFile(path.join(host.paths.attachmentsDir, validId), validPng);
+
+      const startWithImage = (
+        ordinal: number,
+        id: ChatAttachmentId,
+        name: string,
+        sizeBytes: number,
+      ) =>
+        Effect.gen(function* () {
+          const base = makeTurnInput({
+            threadId,
+            providerThread,
+            instanceId,
+            runtimePolicy,
+            now: yield* DateTime.now,
+            ordinal,
+          });
+          return yield* Effect.result(
+            runtime.startTurn({
+              ...base,
+              message: {
+                ...base.message,
+                attachments: [
+                  {
+                    type: "image",
+                    id,
+                    name,
+                    mimeType: "image/png",
+                    sizeBytes,
+                  },
+                ],
+              },
+            }),
+          );
+        });
+
+      const emptyResult = yield* startWithImage(1, emptyId, "empty.png", 0);
+      assert.equal(emptyResult._tag, "Failure");
+      if (emptyResult._tag === "Failure") {
+        assert.equal(emptyResult.failure._tag, "ProviderAdapterTurnStartError");
+      }
+      assert.lengthOf(promptPayloads, 0);
+
+      const truncatedResult = yield* startWithImage(
+        2,
+        truncatedId,
+        "truncated.png",
+        truncatedPng.byteLength,
+      );
+      assert.equal(truncatedResult._tag, "Failure");
+      if (truncatedResult._tag === "Failure") {
+        assert.equal(truncatedResult.failure._tag, "ProviderAdapterTurnStartError");
+      }
+      assert.lengthOf(promptPayloads, 0);
+
+      const validResult = yield* startWithImage(3, validId, "valid.png", validPng.byteLength);
+      assert.equal(validResult._tag, "Success");
+      const events = Array.from(
+        yield* runtime.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runCollect,
+        ),
+      );
+      const terminal = events.at(-1);
+      assert.equal(terminal?.type === "turn.terminal" ? terminal.status : null, "completed");
+      assert.lengthOf(promptPayloads, 1);
+      assert.deepInclude(promptPayloads[0]!.prompt, {
+        type: "image",
+        mimeType: "image/png",
+        data: Buffer.from(validPng).toString("base64"),
+      });
     }).pipe(Effect.provide(layerTest)),
   );
   it.live("retains returned usage when Stop finalizes before the prompt callback", () =>

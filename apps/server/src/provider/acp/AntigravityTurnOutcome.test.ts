@@ -8,7 +8,10 @@ import * as Path from "effect/Path";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import type { OrchestrationV2ProviderFailure } from "@t3tools/contracts";
 
-import { watchAntigravityPromptOutcome } from "./AntigravityTurnOutcome.ts";
+import {
+  isAntigravityBrokenHistoryFailure,
+  watchAntigravityPromptOutcome,
+} from "./AntigravityTurnOutcome.ts";
 
 const USER_INPUT = 14;
 const PLANNER_RESPONSE = 15;
@@ -60,6 +63,21 @@ const STATUS_NOT_FOUND_ERROR = Buffer.concat([
     'NOT_FOUND (code 404): Requested entity was not found.\u001a\u0080\u0001HTTP 404 Not Found\n\n{"error":{"code":404,"message":"Requested entity was not found.","status":"NOT_FOUND"}}',
   ),
 ]);
+const STATUS_INVALID_MEDIA_ERROR = Buffer.concat([
+  Buffer.from([0x12, 0x37]),
+  Buffer.from(
+    'INVALID_ARGUMENT (code 400): Unable to process input: the file or media data is empty, corrupted, or malformed.\u001a\u0080\u0001HTTP 400 Bad Request\n\n{"error":{"code":400,"details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"cloudcode-pa.googleapis.com","metadata":{"error_number":"2011"},"reason":"INVALID_MEDIA"}],"message":"Unable to process input: the file or media data is empty, corrupted, or malformed.","status":"INVALID_ARGUMENT"}}',
+  ),
+]);
+const RPC_INVALID_MEDIA_ERROR = errorPayload(
+  "Error 400, Message: Unable to process input: the file or media data is empty, corrupted, or malformed., Status: INVALID_ARGUMENT, Details: [map[@type:type.googleapis.com/google.rpc.ErrorInfo domain:cloudcode-pa.googleapis.com metadata:map[error_number:2011] reason:INVALID_MEDIA]]",
+);
+const GEMINI_INVALID_IMAGE_ERROR = errorPayload(
+  "Error 400, Message: Unable to process input image., Status: INVALID_ARGUMENT, Details: []",
+);
+const CLAUDE_INVALID_IMAGE_ERROR = errorPayload(
+  'Error 400, Message: {"type":"error","error":{"type":"invalid_request_error","message":"messages.1.content.0.image.source: Could not process image"}}, Status: INVALID_ARGUMENT, Details: []',
+);
 // The model's reply quoting the agent's quota notice is an ordinary planner response.
 const QUOTED_NOTICE = Buffer.from(
   "Usage Limit Reached\n\nYou have reached your current quota for this period. Your limit will reset in 1 hour.",
@@ -231,6 +249,33 @@ describe("watchAntigravityPromptOutcome", () => {
         assert.equal(outcome?.failure.code, "INVALID_THINKING_SIGNATURE");
         assert.equal(outcome?.threadDisposition, "broken");
       }
+      // Empty, corrupted, or malformed media in native history fails every later prompt.
+      for (const error of [
+        STATUS_INVALID_MEDIA_ERROR,
+        RPC_INVALID_MEDIA_ERROR,
+        GEMINI_INVALID_IMAGE_ERROR,
+        CLAUDE_INVALID_IMAGE_ERROR,
+      ]) {
+        const direct = yield* turn([
+          [USER_INPUT, input],
+          [ERROR_MESSAGE, error],
+        ]);
+        assert.equal(direct?.failure.class, "provider_error");
+        assert.equal(direct?.failure.code, "INVALID_MEDIA");
+        assert.equal(direct?.failure.retryable, true);
+        assert.equal(direct?.threadDisposition, "broken");
+
+        const midTurn = yield* turn([
+          [USER_INPUT, input],
+          [PLANNER_RESPONSE, reply],
+          [TOOL, reply],
+          [ERROR_MESSAGE, error],
+        ]);
+        assert.equal(midTurn?.failure.class, "provider_error");
+        assert.equal(midTurn?.failure.code, "INVALID_MEDIA");
+        assert.equal(midTurn?.failure.retryable, true);
+        assert.equal(midTurn?.threadDisposition, "broken");
+      }
       // A completed tool keeps its usage, and the turn still fails.
       assert.equal(
         (yield* turn(
@@ -316,4 +361,50 @@ describe("watchAntigravityPromptOutcome", () => {
       );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
+
+  it("recognizes broken native history failures across current and legacy errors", () => {
+    assert.isTrue(
+      isAntigravityBrokenHistoryFailure({
+        code: "INVALID_MEDIA",
+        message: "Antigravity's saved conversation contains unreadable media.",
+      }),
+    );
+    assert.isTrue(
+      isAntigravityBrokenHistoryFailure({
+        code: "INVALID_THINKING_SIGNATURE",
+        message: "Antigravity's saved conversation can no longer be sent to the model.",
+      }),
+    );
+    assert.isTrue(
+      isAntigravityBrokenHistoryFailure({
+        code: "INVALID_ARGUMENT",
+        message:
+          "Unable to process input: the file or media data is empty, corrupted, or malformed.",
+      }),
+    );
+    assert.isTrue(
+      isAntigravityBrokenHistoryFailure({
+        code: "INVALID_ARGUMENT",
+        message: "Could not process image",
+      }),
+    );
+    assert.isFalse(
+      isAntigravityBrokenHistoryFailure({
+        code: "INVALID_ARGUMENT",
+        message: "Request contains an invalid argument.",
+      }),
+    );
+    assert.isFalse(
+      isAntigravityBrokenHistoryFailure({
+        code: "RESOURCE_EXHAUSTED",
+        message: "Quota exhausted for test model.",
+      }),
+    );
+    assert.isFalse(
+      isAntigravityBrokenHistoryFailure({
+        code: "502",
+        message: "Bad Gateway: Failed to connect to backend API",
+      }),
+    );
+  });
 });
