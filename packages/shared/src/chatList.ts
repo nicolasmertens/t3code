@@ -40,3 +40,30 @@ export function resolveChatListAnchoredEndSpace<Item, AnchorId>(
 
   return undefined;
 }
+
+export function resolveChatListLatestTurnStartIndex<Item>(
+  items: ReadonlyArray<Item>,
+  isUserTurnMessage: (item: Item) => boolean,
+): number | null {
+  let lastUserIndex = -1;
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index];
+    if (item !== undefined && isUserTurnMessage(item)) {
+      lastUserIndex = index;
+      break;
+    }
+  }
+  if (lastUserIndex < 0 || lastUserIndex >= items.length - 1) {
+    return null;
+  }
+  let startIndex = lastUserIndex;
+  while (startIndex > 0) {
+    const previous = items[startIndex - 1];
+    if (previous !== undefined && isUserTurnMessage(previous)) {
+      startIndex -= 1;
+    } else {
+      break;
+    }
+  }
+  return startIndex;
+}

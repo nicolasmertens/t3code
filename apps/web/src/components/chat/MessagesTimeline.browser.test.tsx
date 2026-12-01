@@ -311,7 +311,11 @@ describe("MessagesTimeline work rows", () => {
         {...props}
         timelineEntries={[
           ...Array.from({ length: 12 }, (_, index) =>
-            message(`Earlier context ${index}`, {}, `context-${index}`),
+            message(
+              `Earlier context ${index}`,
+              { role: index % 2 === 0 ? "user" : "assistant" },
+              `context-${index}`,
+            ),
           ),
           message("Progress details\n\n".repeat(50), { role: "assistant", runId }, "progress"),
           message("Done", { role: "assistant", runId }, "final"),
@@ -2469,4 +2473,248 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
   await expect
     .element(screen.getByRole("button", { name: "Open the current tab", exact: true }))
     .toBeVisible();
+});
+
+describe("MessagesTimeline latest-turn opening", () => {
+  const longAnswer = Array.from(
+    { length: 45 },
+    (_, index) => `Answer paragraph ${index}: ${"detailed output ".repeat(10)}`,
+  ).join("\n\n");
+
+  const renderCompact = (
+    element: ReactElement,
+    container = Object.assign(document.createElement("div"), {
+      style: "height: 600px; width: 900px; display: flex; flex-direction: column;",
+    }),
+  ) => render(element, { container });
+
+  it("opens a completed thread with a long latest answer at the latest user question", async () => {
+    setup();
+    const navigations: TimelineNavigation[] = [];
+    const onIsAtEndChange = vi.fn();
+    const props = baseProps();
+    await using screen = await renderCompact(
+      <MessagesTimeline
+        {...props}
+        onIsAtEndChange={onIsAtEndChange}
+        onViewportAttach={(viewport) =>
+          viewport.subscribe((navigation) => navigations.push(navigation))
+        }
+        timelineEntries={[
+          message("First question", {}, "open-u1"),
+          message("First answer", { role: "assistant" }, "open-a1"),
+          message("Latest question", {}, "open-u2"),
+          message(longAnswer, { role: "assistant" }, "open-a2"),
+        ]}
+      />,
+    );
+    const viewport = props.listRef.current!.getScrollableNode()!;
+    await vi.waitFor(() => {
+      const row = screen.container.querySelector('[data-timeline-row-id="entry-open-u2"]');
+      expect(row).not.toBeNull();
+      expect(
+        Math.abs(row!.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 24),
+      ).toBeLessThanOrEqual(2);
+      expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeGreaterThan(
+        100,
+      );
+      expect(navigations).toContainEqual({ source: "command", releasesFollow: true });
+      expect(onIsAtEndChange).toHaveBeenCalledWith(false);
+    });
+  });
+
+  it("switches to a completed thread with grouped user messages and remembered atEnd: true at the first user bubble", async () => {
+    setup();
+    const base = baseProps();
+    const other = "environment-local:thread-grouped-latest";
+    rememberTimelinePosition(
+      other,
+      { rowId: "entry-b-a2", offsetWithinRow: 0, scrollOffset: 0, atEnd: true },
+      true,
+    );
+    await using screen = await renderCompact(
+      <MessagesTimeline
+        {...base}
+        timelineEntries={[
+          message("Thread A question", {}, "a-u1"),
+          message("Thread A answer", { role: "assistant" }, "a-a1"),
+        ]}
+      />,
+    );
+    await screen.rerender(
+      <MessagesTimeline
+        {...base}
+        routeThreadKey={other}
+        timelineEntries={[
+          message("Older question", {}, "b-u1"),
+          message("Older answer", { role: "assistant" }, "b-a1"),
+          message("Grouped prompt part 1", {}, "b-u2a"),
+          message("Grouped prompt part 2", {}, "b-u2b"),
+          message(longAnswer, { role: "assistant" }, "b-a2"),
+        ]}
+      />,
+    );
+    const viewport = base.listRef.current!.getScrollableNode()!;
+    await vi.waitFor(() => {
+      const row = screen.container.querySelector('[data-timeline-row-id="entry-b-u2a"]');
+      expect(row).not.toBeNull();
+      expect(
+        Math.abs(row!.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 24),
+      ).toBeLessThanOrEqual(2);
+      expect(viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop).toBeGreaterThan(
+        100,
+      );
+    });
+  });
+
+  it("repositions a stale cached thread once sync finishes unless the user scrolled manually", async () => {
+    setup();
+    const propsSynced = baseProps();
+    const onIsAtEndChange = vi.fn();
+    const cachedEntries = [
+      message("Earlier question", {}, "sync-u0"),
+      message(longAnswer, { role: "assistant" }, "sync-a0"),
+      message("Latest question", {}, "sync-u1"),
+    ];
+    await using screenSynced = await renderCompact(
+      <MessagesTimeline
+        {...propsSynced}
+        syncing
+        onIsAtEndChange={onIsAtEndChange}
+        timelineEntries={cachedEntries}
+      />,
+    );
+    const syncedViewport = propsSynced.listRef.current!.getScrollableNode()!;
+    await vi.waitFor(() => {
+      expect(syncedViewport.scrollTop).toBeGreaterThan(0);
+    });
+    await screenSynced.rerender(
+      <MessagesTimeline
+        {...propsSynced}
+        syncing={false}
+        onIsAtEndChange={onIsAtEndChange}
+        timelineEntries={[...cachedEntries, message(longAnswer, { role: "assistant" }, "sync-a1")]}
+      />,
+    );
+    await vi.waitFor(() => {
+      const row = screenSynced.container.querySelector('[data-timeline-row-id="entry-sync-u1"]');
+      expect(row).not.toBeNull();
+      expect(
+        Math.abs(
+          row!.getBoundingClientRect().top - syncedViewport.getBoundingClientRect().top - 24,
+        ),
+      ).toBeLessThanOrEqual(2);
+      expect(onIsAtEndChange).toHaveBeenCalledWith(false);
+    });
+
+    const propsManual = baseProps();
+    const manualEntries = [
+      message("Earlier question", {}, "man-u0"),
+      message(longAnswer, { role: "assistant" }, "man-a0"),
+      message("Latest question", {}, "man-u1"),
+    ];
+    await using screenManual = await renderCompact(
+      <MessagesTimeline {...propsManual} syncing timelineEntries={manualEntries} />,
+    );
+    const manualViewport = propsManual.listRef.current!.getScrollableNode()!;
+    await vi.waitFor(() => expect(manualViewport.scrollTop).toBeGreaterThan(100));
+    manualViewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, bubbles: true }));
+    manualViewport.scrollTop = 0;
+    manualViewport.dispatchEvent(new Event("scroll"));
+
+    await screenManual.rerender(
+      <MessagesTimeline
+        {...propsManual}
+        syncing={false}
+        timelineEntries={[...manualEntries, message(longAnswer, { role: "assistant" }, "man-a1")]}
+      />,
+    );
+    await vi.waitFor(() => {
+      expect(manualViewport.scrollHeight).toBeGreaterThan(3_000);
+    });
+    expect(manualViewport.scrollTop).toBeLessThan(50);
+  });
+
+  it("restores a saved non-end reading position instead of jumping to the latest turn", async () => {
+    setup();
+    const base = baseProps();
+    const other = "environment-local:thread-saved-non-end";
+    rememberTimelinePosition(
+      other,
+      { rowId: "entry-saved-u0", offsetWithinRow: 0, scrollOffset: 0, atEnd: false },
+      false,
+    );
+    await using screen = await renderCompact(
+      <MessagesTimeline {...base} timelineEntries={[message("Thread A", {}, "a0")]} />,
+    );
+    await screen.rerender(
+      <MessagesTimeline
+        {...base}
+        routeThreadKey={other}
+        liveFollowEnabled={false}
+        timelineEntries={[
+          message("Earlier question", {}, "saved-u0"),
+          message(longAnswer, { role: "assistant" }, "saved-a0"),
+          message("Latest question", {}, "saved-u1"),
+          message(longAnswer, { role: "assistant" }, "saved-a1"),
+        ]}
+      />,
+    );
+    const viewport = base.listRef.current!.getScrollableNode()!;
+    await vi.waitFor(() => {
+      const row = screen.container.querySelector('[data-timeline-row-id="entry-saved-u0"]');
+      expect(row).not.toBeNull();
+      expect(
+        Math.abs(row!.getBoundingClientRect().top - viewport.getBoundingClientRect().top),
+      ).toBeLessThanOrEqual(2);
+    });
+  });
+
+  it("keeps working and approval-waiting threads at the bottom and stays at the bottom when live work finishes", async () => {
+    setup();
+    const workProps = baseProps();
+    const entries = [
+      message("Question", {}, "work-u0"),
+      message(longAnswer, { role: "assistant" }, "work-a0"),
+    ];
+    await using workScreen = await renderCompact(
+      <MessagesTimeline {...workProps} isWorking timelineEntries={entries} />,
+    );
+    const workViewport = workProps.listRef.current!.getScrollableNode()!;
+    await vi.waitFor(() => {
+      expect(workViewport.scrollTop).toBeGreaterThan(500);
+      expect(
+        workViewport.scrollHeight - workViewport.clientHeight - workViewport.scrollTop,
+      ).toBeLessThan(2);
+    });
+
+    await workScreen.rerender(
+      <MessagesTimeline {...workProps} isWorking={false} timelineEntries={entries} />,
+    );
+    await vi.waitFor(() => {
+      expect(
+        workViewport.scrollHeight - workViewport.clientHeight - workViewport.scrollTop,
+      ).toBeLessThan(2);
+    });
+
+    const approvalProps = baseProps();
+    await using _approvalScreen = await renderCompact(
+      <MessagesTimeline
+        {...approvalProps}
+        isWorking={false}
+        awaitingUser="approval"
+        timelineEntries={[
+          message("Question", {}, "app-u0"),
+          message(longAnswer, { role: "assistant" }, "app-a0"),
+        ]}
+      />,
+    );
+    const approvalViewport = approvalProps.listRef.current!.getScrollableNode()!;
+    await vi.waitFor(() => {
+      expect(approvalViewport.scrollTop).toBeGreaterThan(500);
+      expect(
+        approvalViewport.scrollHeight - approvalViewport.clientHeight - approvalViewport.scrollTop,
+      ).toBeLessThan(2);
+    });
+  });
 });

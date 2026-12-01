@@ -248,7 +248,11 @@ import {
   messageFoldRunId,
 } from "../../lib/threadActivity";
 import type { ThreadContentPresentation } from "./threadContentPresentation";
-import { type ThreadWorkGroupScrollPosition } from "./thread-feed-scroll-position";
+import {
+  resolveThreadFeedOpeningTurnIndex,
+  resolveThreadFeedOpeningViewOffset,
+  type ThreadWorkGroupScrollPosition,
+} from "./thread-feed-scroll-position";
 import {
   collapsedWorkLogHeight,
   ThreadDisclosureChevron,
@@ -377,6 +381,8 @@ export interface ThreadFeedProps {
   readonly threadId: ThreadId;
   /** Null while the thread's creation is queued: reading detail then caches a not-found as deleted. */
   readonly detailRef: ScopedThreadRef | null;
+  readonly syncing?: boolean;
+  readonly hasPendingInteraction?: boolean;
   readonly threadTitle: string;
   readonly workspaceRoot?: string | null;
   readonly feed: ReadonlyArray<ThreadFeedEntry>;
@@ -408,6 +414,15 @@ export interface ThreadFeedProps {
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   readonly onCiteAssistantText?: (citation: AssistantCitation) => void;
+}
+
+function isLatestTurnUserFeedRow(entry: GroupedThreadFeedRow): boolean {
+  return (
+    entry.type === "message" &&
+    entry.message.role === "user" &&
+    entry.pendingMessage === undefined &&
+    !isCompactionCommandFeedEntry(entry)
+  );
 }
 
 const USER_MESSAGE_COPY_MENU_ACTIONS = [
@@ -3745,47 +3760,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const feedThreadKey = scopedThreadKey(props.environmentId, props.threadId);
   const [loadedListKey, setLoadedListKey] = useState<string | null>(null);
   const [landedListKey, setLandedListKey] = useState<string | null>(null);
-  // LegendList reports ready, and shows its rows, while rows measured during its initial scroll can
-  // still leave it hundreds of points short of the end; isAtEnd stays true through that.
-  const settling = props.feed.length > 0 && landedListKey !== feedThreadKey;
   const landingFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const reportMetrics = (ready: boolean) => {
-    const state = listRef.current?.getState();
-    if (!state) return;
-    if (
-      settling &&
-      ready &&
-      (state.distanceFromEnd <= 2 || !state.isFollowingEnd || props.jumpToMessageId)
-    ) {
-      setLandedListKey(feedThreadKey);
-    }
-    // Offset 0 before the first positioning, and the gaps while rows measure in, are not the
-    // user leaving the end; only a scroll away stops end following.
-    onIsAtEndChange?.(settling || state.isAtEnd || state.isFollowingEnd);
-  };
-  const handleMetricsChange = () => reportMetrics(loadedListKey === feedThreadKey);
-  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    reportHeaderMaterialVisibility(
-      event.nativeEvent.contentOffset.y + (usesNativeAutomaticInsets ? barInset : 0) > 6,
-    );
-    handleMetricsChange();
-  };
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the list's end state to report it to the parent
-  useLayoutEffect(() => {
-    const state = listRef.current?.getState();
-    if (!state) return;
-    handleMetricsChange();
-    const stops = [
-      state.listen("isAtEnd", handleMetricsChange),
-      state.listen("isFollowingEnd", handleMetricsChange),
-      state.listen("totalSize", handleMetricsChange),
-      state.listen("footerSize", handleMetricsChange),
-      state.listen("headerSize", handleMetricsChange),
-    ];
-    return () => {
-      for (const stop of stops) stop();
-    };
-  }, [listRef, handleMetricsChange]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the landing fallback timer when the feed unmounts
   useEffect(
     () => () => {
@@ -3848,6 +3823,176 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     workflowOpeningMessageId: workflowOpening?.messageId,
     setupAnchorIndex: props.worktreeSetup || props.preparingWorktree ? setupAnchorIndex : undefined,
   });
+  const currentOpeningTurnIndex = resolveThreadFeedOpeningTurnIndex(
+    groupedFeed,
+    isLatestTurnUserFeedRow,
+    {
+      isWorking:
+        unsettledTurnId !== null ||
+        props.activeWorkStartedAt !== null ||
+        props.runlessWorkActive === true ||
+        props.preparingWorktree === true ||
+        props.hasPendingInteraction === true,
+      hasPendingAnchor: props.anchorMessageId !== null,
+      hasJumpTarget: !!jumpToMessageId,
+      hasQueuedMessages: props.queuedMessages.length > 0,
+    },
+  );
+  const [openingScroll, setOpeningScroll] = useState<{
+    readonly threadKey: string;
+    readonly locked: boolean;
+    readonly fresh: boolean;
+    readonly userInteracted: boolean;
+    readonly targetIndex: number | null;
+    readonly pendingFreshScrollIndex: number | null;
+  }>(() => ({
+    threadKey: feedThreadKey,
+    locked: false,
+    fresh: false,
+    userInteracted: false,
+    targetIndex: null,
+    pendingFreshScrollIndex: null,
+  }));
+  let resolvedOpeningScroll = openingScroll;
+  if (resolvedOpeningScroll.threadKey !== feedThreadKey) {
+    resolvedOpeningScroll = {
+      threadKey: feedThreadKey,
+      locked: false,
+      fresh: false,
+      userInteracted: false,
+      targetIndex: null,
+      pendingFreshScrollIndex: null,
+    };
+    setOpeningScroll(resolvedOpeningScroll);
+  }
+  if (!resolvedOpeningScroll.locked && groupedFeed.length > 0) {
+    resolvedOpeningScroll = {
+      ...resolvedOpeningScroll,
+      locked: true,
+      fresh: props.syncing !== true,
+      targetIndex: currentOpeningTurnIndex,
+    };
+    setOpeningScroll(resolvedOpeningScroll);
+  } else if (
+    resolvedOpeningScroll.locked &&
+    !resolvedOpeningScroll.fresh &&
+    props.syncing !== true
+  ) {
+    const needsFreshScroll =
+      !resolvedOpeningScroll.userInteracted && currentOpeningTurnIndex !== null;
+    resolvedOpeningScroll = {
+      ...resolvedOpeningScroll,
+      fresh: true,
+      pendingFreshScrollIndex: needsFreshScroll ? currentOpeningTurnIndex : null,
+    };
+    setOpeningScroll(resolvedOpeningScroll);
+  }
+  const openingTargetIndex = resolvedOpeningScroll.targetIndex;
+  const pendingFreshScrollIndex = resolvedOpeningScroll.pendingFreshScrollIndex;
+  const openingTurnViewOffset = resolveThreadFeedOpeningViewOffset({
+    usesNativeAutomaticInsets,
+    topContentInset,
+    anchorOffset: CHAT_LIST_ANCHOR_OFFSET,
+  });
+  // LegendList reports ready, and shows its rows, while rows measured during its initial scroll can
+  // still leave it hundreds of points short of the end; isAtEnd stays true through that.
+  const settling = props.feed.length > 0 && landedListKey !== feedThreadKey;
+  const openingTargetRowKey =
+    settling && openingTargetIndex !== null
+      ? (groupedFeed[openingTargetIndex]?.id ?? null)
+      : pendingFreshScrollIndex !== null
+        ? (groupedFeed[pendingFreshScrollIndex]?.id ?? null)
+        : null;
+  const alwaysRenderKeys = [
+    ...(retainedMediaRowId ? [retainedMediaRowId] : []),
+    ...(openingTargetRowKey && openingTargetRowKey !== retainedMediaRowId
+      ? [openingTargetRowKey]
+      : []),
+  ];
+  const reportMetrics = (ready: boolean) => {
+    const state = listRef.current?.getState();
+    if (!state) return;
+    if (
+      settling &&
+      ready &&
+      (state.distanceFromEnd <= 2 ||
+        !state.isFollowingEnd ||
+        props.jumpToMessageId ||
+        openingTargetIndex !== null)
+    ) {
+      setLandedListKey(feedThreadKey);
+    }
+    // Offset 0 before the first positioning, and the gaps while rows measure in, are not the
+    // user leaving the end; only a scroll away stops end following.
+    onIsAtEndChange?.(settling || state.isAtEnd || state.isFollowingEnd);
+  };
+  const handleMetricsChange = () => reportMetrics(loadedListKey === feedThreadKey);
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    reportHeaderMaterialVisibility(
+      event.nativeEvent.contentOffset.y + (usesNativeAutomaticInsets ? barInset : 0) > 6,
+    );
+    handleMetricsChange();
+  };
+  const handleScrollBeginDrag = () => {
+    if (
+      !resolvedOpeningScroll.userInteracted ||
+      resolvedOpeningScroll.pendingFreshScrollIndex !== null
+    ) {
+      setOpeningScroll((current) =>
+        current.threadKey === feedThreadKey
+          ? { ...current, userInteracted: true, pendingFreshScrollIndex: null }
+          : current,
+      );
+    }
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the list's end state to report it to the parent
+  useLayoutEffect(() => {
+    const state = listRef.current?.getState();
+    if (!state) return;
+    handleMetricsChange();
+    const stops = [
+      state.listen("isAtEnd", handleMetricsChange),
+      state.listen("isFollowingEnd", handleMetricsChange),
+      state.listen("totalSize", handleMetricsChange),
+      state.listen("footerSize", handleMetricsChange),
+      state.listen("headerSize", handleMetricsChange),
+    ];
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, [listRef, handleMetricsChange]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls a cached completed thread to its synced latest question once sync completes
+  useEffect(() => {
+    if (pendingFreshScrollIndex === null || loadedListKey !== feedThreadKey || jumpReady) {
+      return;
+    }
+    const list = listRef.current;
+    if (!list) return;
+    list.cancelScroll();
+    const clearPending = () => {
+      setOpeningScroll((current) =>
+        current.threadKey === feedThreadKey &&
+        current.pendingFreshScrollIndex === pendingFreshScrollIndex
+          ? { ...current, pendingFreshScrollIndex: null }
+          : current,
+      );
+    };
+    void Promise.resolve(
+      list.scrollToIndex({
+        index: pendingFreshScrollIndex,
+        viewPosition: 0,
+        viewOffset: openingTurnViewOffset,
+        animated: false,
+      }),
+    ).then(clearPending, clearPending);
+  }, [
+    feedThreadKey,
+    jumpReady,
+    listRef,
+    loadedListKey,
+    openingTurnViewOffset,
+    pendingFreshScrollIndex,
+  ]);
   const { contentInsetEndAdjustment } = props;
   const attachList = (list: LegendListRef | null) => {
     listRef.current = list;
@@ -4294,7 +4439,11 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             keyboardOffset={props.keyboardOffset}
             {...(usesNativeAutomaticInsets ? { contentInset: { top: anchorTopInset } } : {})}
             freeze={props.freeze}
-            maintainScrollAtEnd={jumpReady ? false : THREAD_FEED_MAINTAIN_SCROLL_AT_END}
+            maintainScrollAtEnd={
+              jumpReady || pendingFreshScrollIndex !== null
+                ? false
+                : THREAD_FEED_MAINTAIN_SCROLL_AT_END
+            }
             maintainScrollAtEndThreshold={THREAD_FEED_MAINTAIN_SCROLL_AT_END_THRESHOLD}
             maintainVisibleContentPosition
             data={groupedFeed}
@@ -4320,7 +4469,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             }}
             getFixedItemSize={getFixedItemSize}
             drawDistance={500}
-            {...(retainedMediaRowId ? { alwaysRender: { keys: [retainedMediaRowId] } } : {})}
+            {...(alwaysRenderKeys.length > 0 ? { alwaysRender: { keys: alwaysRenderKeys } } : {})}
             keyboardShouldPersistTaps="always"
             keyboardDismissMode="none"
             // Android scrolls a tapped selectable message into view when it takes focus, which reads
@@ -4334,7 +4483,16 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             scrollToOverflowEnabled
             estimatedItemSize={180}
             alignItemsAtEnd
-            initialScrollAtEnd
+            initialScrollAtEnd={openingTargetIndex === null}
+            {...(openingTargetIndex !== null
+              ? {
+                  initialScrollIndex: {
+                    index: openingTargetIndex,
+                    viewPosition: 0,
+                    viewOffset: openingTurnViewOffset,
+                  },
+                }
+              : {})}
             onReady={() => {
               setLoadedListKey(feedThreadKey);
               reportMetrics(true);
@@ -4344,6 +4502,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             onLayout={handleMetricsChange}
             onItemSizeChanged={handleItemSizeChanged}
             onScroll={handleScroll}
+            onScrollBeginDrag={handleScrollBeginDrag}
             scrollEventThrottle={16}
             ListHeaderComponent={
               <>

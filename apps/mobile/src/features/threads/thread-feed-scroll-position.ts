@@ -1,3 +1,5 @@
+import { resolveChatListLatestTurnStartIndex } from "@t3tools/shared/chatList";
+
 export interface ThreadWorkGroupScrollPosition {
   readonly rowId: string;
   readonly offsetWithinRow: number;
@@ -30,4 +32,33 @@ export function resolveThreadFeedSubmissionAnchor<AnchorId>(input: {
   }
 
   return input.queuedMessageCount > 0 ? null : input.submittedMessageId;
+}
+
+export function resolveThreadFeedOpeningTurnIndex<Row>(
+  rows: ReadonlyArray<Row>,
+  isUserTurnMessage: (row: Row) => boolean,
+  options: {
+    readonly isWorking: boolean;
+    readonly hasPendingAnchor: boolean;
+    readonly hasJumpTarget: boolean;
+    readonly hasQueuedMessages: boolean;
+  },
+): number | null {
+  if (
+    options.isWorking ||
+    options.hasPendingAnchor ||
+    options.hasJumpTarget ||
+    options.hasQueuedMessages
+  ) {
+    return null;
+  }
+  return resolveChatListLatestTurnStartIndex(rows, isUserTurnMessage);
+}
+
+export function resolveThreadFeedOpeningViewOffset(input: {
+  readonly usesNativeAutomaticInsets: boolean;
+  readonly topContentInset: number;
+  readonly anchorOffset: number;
+}): number {
+  return (input.usesNativeAutomaticInsets ? 0 : input.topContentInset) + input.anchorOffset;
 }
