@@ -130,6 +130,8 @@ export function resolveChatCanvasModel({
             Math.min(detailsCardMeasured.fullContentHeight, preferredDetailsCard.height),
         }
       : null;
+  const detailsCardLaneLeft =
+    detailsCardInlineOpen && preferredDetailsCard ? preferredDetailsCard.x : null;
   const layout = resolveChatCanvasLayout({
     container,
     preview,
@@ -138,6 +140,7 @@ export function resolveChatCanvasModel({
     minChatWidth: measurements.minChatWidth,
     composerHeight: measurements.composerHeight,
     detailsCard,
+    detailsCardLaneLeft,
     findBar,
   });
   const detailsCardPlacement = resolveThreadDetailsCardLayout({

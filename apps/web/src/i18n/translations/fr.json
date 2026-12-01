@@ -3444,14 +3444,6 @@
   "ab42a6d2ab6073d9": "Actions du fil {title}",
   "c14a027793ef5b96": "Open active voice sidechat",
   "21b1343fca66d4a8": "Voice sidechat",
-  "cd8fd5a47060164b": [
-    "Nouveau fil dans ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
   "1c983a010570cdbb": [
     "Démarré par un agent sur ",
     {
@@ -3721,6 +3713,17 @@
   "abd89e9eefedf11b": "Terminé",
   "18d166056c1ab6ff": "Arrêter le partage",
   "7a2d510eac9e4587": "Lien invité expiré",
+  "57d92f64b4793399": "Filter projects...",
+  "cb3f186d60142f43": "Filter target projects",
+  "cd8fd5a47060164b": [
+    "Nouveau fil dans ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "4e69030363eae6f4": "No available projects to move this thread into.",
   "21888e302219891d": "Aperçu agrandi de {title}",
   "419719298a7acaea": "Zoom arrière",
   "ed8d5db95359cff4": "Réinitialiser le zoom",
@@ -4130,6 +4133,10 @@
   "90062342f04966ff": "Mettez à jour le serveur T3 Code de cet environnement pour parcourir les pull requests.",
   "5e7157db126f1641": "Tickets indisponibles",
   "42ade0e14ff6af94": "Mettez à jour le serveur T3 Code de cet environnement pour parcourir les tickets.",
+  "ab5093cfaea3c0ae": "Étiquettes",
+  "27b63074340af6ae": "Ajouter une étiquette",
+  "781cd14003d11c5a": "Retirer l'étiquette {tag}",
+  "215a5e128880da0f": "tag",
   "6435447ce7656f13": "Afficher {label}",
   "993dcd04611f9571": "Enregistrer de façon sécurisée",
   "ccbe48efc8e30c52": "Supprimer la discussion annexe « {title} » ?",
@@ -9333,7 +9340,6 @@
   "c99736317da5b1fa": "Réinitialiser l’icône du projet à la valeur par défaut",
   "6afaa3e3739dc570": "Choisir une icône de projet",
   "51651ce45d481a20": "Choisir un fichier d’icône de projet",
-  "ab5093cfaea3c0ae": "Étiquettes",
   "6f7b673ca2974cf5": "Regroupez des projets liés ou marquez des priorités dans le filtre de projets.",
   "a10ff8b39e16d7f8": "Épingler",
   "c65b6d4b82c9eb43": "Les projets épinglés apparaissent en premier dans les sélecteurs de projet.",
@@ -12134,10 +12140,8 @@
   "d39dd343104c5458": "Changer le raccourci",
   "9c73aa0c2e2b4e7d": "Choisir un raccourci",
   "76f0a98dc9334498": "Étiquettes pour {project}",
-  "781cd14003d11c5a": "Retirer l'étiquette {tag}",
   "0ae2e19f7a28cdb2": "Aucune étiquette pour le moment.",
   "0fa29e08e9da3383": "Ajouter une étiquette...",
-  "27b63074340af6ae": "Ajouter une étiquette",
   "300a948f90c4d75c": "Revenir en arrière",
   "2a50e229df85d553": "Avancer",
   "3c3348071b6b2656": "Accueil Browne",
@@ -12173,11 +12177,8 @@
   "151ed84e72d552cd": "Urgency order",
   "668b9e8072e74d8c": "Auto-collapse Done",
   "4e02582b17273b97": "Two-line rows",
-  "57d92f64b4793399": "Filter projects...",
-  "cb3f186d60142f43": "Filter target projects",
   "6d475ced82d72caf": "Move {title} to project",
   "8c9cb890056dbc1b": "Move thread to project",
-  "4e69030363eae6f4": "No available projects to move this thread into.",
   "db3d21113a596502": "Organize No project threads",
   "2a02d6ac9cbe0b44": "Assign ungrouped threads to a project to keep your queue tidy.",
   "c61c9d5effa4c0e3": "All caught up. No ungrouped threads left.",

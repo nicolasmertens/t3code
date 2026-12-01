@@ -3442,14 +3442,6 @@
   "ab42a6d2ab6073d9": "{title} のスレッド操作",
   "c14a027793ef5b96": "Open active voice sidechat",
   "21b1343fca66d4a8": "Voice sidechat",
-  "cd8fd5a47060164b": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " で新しいスレッド"
-  ],
   "1c983a010570cdbb": [
     "リンクされた環境を通じて ",
     {
@@ -3717,6 +3709,17 @@
   "abd89e9eefedf11b": "完了",
   "18d166056c1ab6ff": "共有を停止",
   "7a2d510eac9e4587": "ゲストリンクの期限が切れました",
+  "57d92f64b4793399": "Filter projects...",
+  "cb3f186d60142f43": "Filter target projects",
+  "cd8fd5a47060164b": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " で新しいスレッド"
+  ],
+  "4e69030363eae6f4": "No available projects to move this thread into.",
   "21888e302219891d": "拡大した {title} のプレビュー",
   "419719298a7acaea": "縮小",
   "ed8d5db95359cff4": "ズームをリセット",
@@ -4120,6 +4123,10 @@
   "90062342f04966ff": "プルリクエストを参照するには、この環境の T3 Code サーバーを更新してください。",
   "5e7157db126f1641": "Issue を利用できません",
   "42ade0e14ff6af94": "Issue を参照するには、この環境の T3 Code サーバーを更新してください。",
+  "ab5093cfaea3c0ae": "タグ",
+  "27b63074340af6ae": "タグを追加",
+  "781cd14003d11c5a": "タグ {tag} を削除",
+  "215a5e128880da0f": "タグ",
   "6435447ce7656f13": "{label}を表示",
   "993dcd04611f9571": "安全に保存",
   "ccbe48efc8e30c52": "サイドチャット「{title}」を削除しますか？",
@@ -9290,7 +9297,6 @@
   "c99736317da5b1fa": "プロジェクトのアイコンをデフォルトにリセット",
   "6afaa3e3739dc570": "プロジェクトのアイコンを選択",
   "51651ce45d481a20": "プロジェクトのアイコンファイルを選択",
-  "ab5093cfaea3c0ae": "タグ",
   "6f7b673ca2974cf5": "関連プロジェクトをまとめたり、サイドバーのプロジェクトフィルターで優先度を指定したりします。",
   "a10ff8b39e16d7f8": "ピン留め",
   "c65b6d4b82c9eb43": "ピン留めしたプロジェクトは、プロジェクトの選択メニューで先頭に表示されます。",
@@ -12085,10 +12091,8 @@
   "d39dd343104c5458": "ショートカットを変更",
   "9c73aa0c2e2b4e7d": "ショートカットを選択",
   "76f0a98dc9334498": "{project} のタグ",
-  "781cd14003d11c5a": "タグ {tag} を削除",
   "0ae2e19f7a28cdb2": "タグはまだありません。",
   "0fa29e08e9da3383": "タグを追加...",
-  "27b63074340af6ae": "タグを追加",
   "300a948f90c4d75c": "戻る",
   "2a50e229df85d553": "進む",
   "3c3348071b6b2656": "Browne ホーム",
@@ -12124,11 +12128,8 @@
   "151ed84e72d552cd": "Urgency order",
   "668b9e8072e74d8c": "Auto-collapse Done",
   "4e02582b17273b97": "Two-line rows",
-  "57d92f64b4793399": "Filter projects...",
-  "cb3f186d60142f43": "Filter target projects",
   "6d475ced82d72caf": "Move {title} to project",
   "8c9cb890056dbc1b": "Move thread to project",
-  "4e69030363eae6f4": "No available projects to move this thread into.",
   "db3d21113a596502": "Organize No project threads",
   "2a02d6ac9cbe0b44": "Assign ungrouped threads to a project to keep your queue tidy.",
   "c61c9d5effa4c0e3": "All caught up. No ungrouped threads left.",

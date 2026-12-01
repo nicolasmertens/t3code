@@ -143,6 +143,8 @@ export function createNewThreadHandler(router: AnyRouter) {
       replace?: boolean;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
+      /** Optional tags to seed onto a No project draft. */
+      tags?: readonly string[];
     },
   ): Promise<{ draftId: DraftId; threadId: ThreadId } | null> => {
     const projects = readProjects();
@@ -358,11 +360,14 @@ export function createNewThreadHandler(router: AnyRouter) {
             startFromOrigin: startFromOriginFor(defaultEnvMode.envMode),
           };
         }
-        if (workspaceContext) {
+        if (workspaceContext || options?.tags !== undefined) {
           setDraftThreadContext(emptyStoredDraftThread.draftId, {
             ...workspaceContext,
-            ...(!isDraftAlreadyOpen ? { runtimeMode: defaultRuntimeMode } : {}),
-            ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
+            ...(workspaceContext && !isDraftAlreadyOpen ? { runtimeMode: defaultRuntimeMode } : {}),
+            ...(workspaceContext && carryInteractionMode
+              ? { interactionMode: carryInteractionMode }
+              : {}),
+            ...(options?.tags !== undefined ? { tags: options.tags } : {}),
           });
         }
         const storedDraft = getComposerDraft(emptyStoredDraftThread.draftId);
@@ -388,6 +393,7 @@ export function createNewThreadHandler(router: AnyRouter) {
             ...workspaceContext,
             ...(!isDraftAlreadyOpen ? { runtimeMode: defaultRuntimeMode } : {}),
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
+            ...(options?.tags !== undefined ? { tags: options.tags } : {}),
           },
         );
         const opened = {
@@ -423,9 +429,13 @@ export function createNewThreadHandler(router: AnyRouter) {
         hasBranchOption ||
         hasWorktreePathOption ||
         hasEnvModeOption ||
-        hasStartFromOriginOption
+        hasStartFromOriginOption ||
+        options?.tags !== undefined
       ) {
-        setDraftThreadContext(currentRouteTarget.draftId, pickExplicitWorkspaceOptions(options));
+        setDraftThreadContext(currentRouteTarget.draftId, {
+          ...pickExplicitWorkspaceOptions(options),
+          ...(options?.tags !== undefined ? { tags: options.tags } : {}),
+        });
       }
       setLogicalProjectDraftThreadId(logicalProjectKey, projectRef, currentRouteTarget.draftId, {
         threadId: latestActiveDraftThread.threadId,
@@ -433,6 +443,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         runtimeMode: latestActiveDraftThread.runtimeMode,
         interactionMode: latestActiveDraftThread.interactionMode,
         ...pickExplicitWorkspaceOptions(options),
+        ...(options?.tags !== undefined ? { tags: options.tags } : {}),
       });
       seedPrompt(currentRouteTarget.draftId);
       return Promise.resolve({
@@ -456,6 +467,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         startFromOrigin: options?.startFromOrigin ?? startFromOriginFor(initialEnvMode),
         runtimeMode: defaultRuntimeMode,
         ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
+        ...(options?.tags !== undefined ? { tags: options.tags } : {}),
       });
       applyStickyState(draftId);
       const modelSelectionOverride = resolveModelSelectionOverride(draftId);

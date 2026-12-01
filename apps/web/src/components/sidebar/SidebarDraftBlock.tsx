@@ -17,7 +17,7 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "~/lib/utils";
 import { useTerminalLabelsByThreadKey } from "~/state/terminalSessions";
-import { resolveSidebarRowAccessibility } from "../Sidebar.logic";
+import { isThreadInSidebarProjectScope, resolveSidebarRowAccessibility } from "../Sidebar.logic";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -215,7 +215,13 @@ export function useSidebarDrafts(
   scopedProjectKeys: ReadonlySet<string> | null,
   routeDraftId: string | null,
   terminalLabels: ReadonlyMap<string, string>,
+  options?: {
+    readonly scopedThreadTags?: ReadonlySet<string> | null | undefined;
+    readonly scratchProjectKeys?: ReadonlySet<string> | undefined;
+  },
 ): { draftIds: readonly DraftId[]; routeDraftComposer: ComposerThreadDraftState | null } {
+  const scopedThreadTags = options?.scopedThreadTags;
+  const scratchProjectKeys = options?.scratchProjectKeys;
   const [frozenRoute, setFrozenRoute] = useState<{
     routeDraftId: string | null;
     composer: ComposerThreadDraftState | null;
@@ -231,8 +237,13 @@ export function useSidebarDrafts(
       for (const [draftKey, session] of Object.entries(store.draftThreadsByThreadKey)) {
         if (session.promotedTo != null) continue;
         if (
-          scopedProjectKeys !== null &&
-          !scopedProjectKeys.has(`${session.environmentId}:${session.projectId}`)
+          !isThreadInSidebarProjectScope({
+            projectKey: `${session.environmentId}:${session.projectId}`,
+            tags: session.tags,
+            scopedProjectKeys,
+            scopedThreadTags,
+            scratchProjectKeys,
+          })
         ) {
           continue;
         }

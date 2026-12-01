@@ -3444,14 +3444,6 @@
   "ab42a6d2ab6073d9": "Действия с тредом «{title}»",
   "c14a027793ef5b96": "Open active voice sidechat",
   "21b1343fca66d4a8": "Voice sidechat",
-  "cd8fd5a47060164b": [
-    "Новый тред в ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
   "1c983a010570cdbb": [
     "Запущен агентом на ",
     {
@@ -3721,6 +3713,17 @@
   "abd89e9eefedf11b": "Готово",
   "18d166056c1ab6ff": "Прекратить общий доступ",
   "7a2d510eac9e4587": "Срок гостевой ссылки истёк",
+  "57d92f64b4793399": "Filter projects...",
+  "cb3f186d60142f43": "Filter target projects",
+  "cd8fd5a47060164b": [
+    "Новый тред в ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "4e69030363eae6f4": "No available projects to move this thread into.",
   "21888e302219891d": "Развёрнутый предпросмотр: {title}",
   "419719298a7acaea": "Уменьшить",
   "ed8d5db95359cff4": "Сбросить масштаб",
@@ -4130,6 +4133,10 @@
   "90062342f04966ff": "Обновите сервер T3 Code этого окружения, чтобы просматривать пул-реквесты.",
   "5e7157db126f1641": "Issue недоступны",
   "42ade0e14ff6af94": "Обновите сервер T3 Code в этом окружении, чтобы просматривать issue.",
+  "ab5093cfaea3c0ae": "Теги",
+  "27b63074340af6ae": "Добавить тег",
+  "781cd14003d11c5a": "Удалить тег {tag}",
+  "215a5e128880da0f": "тег",
   "6435447ce7656f13": "Показать {label}",
   "993dcd04611f9571": "Сохранить безопасно",
   "ccbe48efc8e30c52": "Удалить боковой чат «{title}»?",
@@ -9334,7 +9341,6 @@
   "c99736317da5b1fa": "Сбросить значок проекта к значению по умолчанию",
   "6afaa3e3739dc570": "Выберите значок проекта",
   "51651ce45d481a20": "Выберите файл значка проекта",
-  "ab5093cfaea3c0ae": "Теги",
   "6f7b673ca2974cf5": "Группируйте связанные проекты или отмечайте приоритеты в фильтре проектов.",
   "a10ff8b39e16d7f8": "Закрепить",
   "c65b6d4b82c9eb43": "Закреплённые проекты показываются первыми при выборе проекта.",
@@ -12135,10 +12141,8 @@
   "d39dd343104c5458": "Изменить сочетание",
   "9c73aa0c2e2b4e7d": "Выбрать сочетание",
   "76f0a98dc9334498": "Теги для {project}",
-  "781cd14003d11c5a": "Удалить тег {tag}",
   "0ae2e19f7a28cdb2": "Тегов пока нет.",
   "0fa29e08e9da3383": "Добавить тег...",
-  "27b63074340af6ae": "Добавить тег",
   "300a948f90c4d75c": "Назад",
   "2a50e229df85d553": "Вперёд",
   "3c3348071b6b2656": "Главная Browne",
@@ -12174,11 +12178,8 @@
   "151ed84e72d552cd": "Urgency order",
   "668b9e8072e74d8c": "Auto-collapse Done",
   "4e02582b17273b97": "Two-line rows",
-  "57d92f64b4793399": "Filter projects...",
-  "cb3f186d60142f43": "Filter target projects",
   "6d475ced82d72caf": "Move {title} to project",
   "8c9cb890056dbc1b": "Move thread to project",
-  "4e69030363eae6f4": "No available projects to move this thread into.",
   "db3d21113a596502": "Organize No project threads",
   "2a02d6ac9cbe0b44": "Assign ungrouped threads to a project to keep your queue tidy.",
   "c61c9d5effa4c0e3": "All caught up. No ungrouped threads left.",

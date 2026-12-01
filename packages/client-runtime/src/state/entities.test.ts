@@ -595,4 +595,16 @@ describe("V2 client presentation", () => {
       { requestId: legacyRequestId, multiSelect: false },
     ]);
   });
+
+  it("preserves tags when presenting an orchestration thread shell and omits the key when absent", () => {
+    const tagged = presentThreadShell(environmentId, {
+      ...v2ThreadShell,
+      tags: ["MRTNS", "Work"],
+    });
+    expect(tagged.tags).toEqual(["MRTNS", "Work"]);
+
+    const untagged = presentThreadShell(environmentId, v2ThreadShell);
+    expect(untagged.tags).toBeUndefined();
+    expect("tags" in untagged).toBe(false);
+  });
 });

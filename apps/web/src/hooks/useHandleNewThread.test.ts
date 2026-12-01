@@ -379,6 +379,41 @@ describe("useNewThreadHandler", () => {
     );
   });
 
+  it("seeds tags onto a brand-new draft, an existing empty draft, and an already-open empty draft", async () => {
+    testState.reset(null);
+    const created = await useNewThreadHandler()(
+      { environmentId: "environment-ssh", projectId: "project-remote" } as never,
+      { tags: ["MRTNS"] },
+    );
+    expect(testState.draftStore.setLogicalProjectDraftThreadId).toHaveBeenCalledWith(
+      "remote-project",
+      expect.anything(),
+      created?.draftId,
+      expect.objectContaining({ tags: ["MRTNS"] }),
+    );
+
+    testState.reset({
+      draftId: "draft-existing",
+      environmentId: "environment-ssh",
+      promotedTo: null,
+      threadId: "thread-existing",
+    });
+    testState.openEmptyDraft("draft-existing");
+    await useNewThreadHandler()(
+      { environmentId: "environment-ssh", projectId: "project-remote" } as never,
+      { tags: ["MRTNS", "Urgent"] },
+    );
+    expect(testState.draftStore.setDraftThreadContext).toHaveBeenCalledWith("draft-existing", {
+      tags: ["MRTNS", "Urgent"],
+    });
+    expect(testState.draftStore.setLogicalProjectDraftThreadId).toHaveBeenCalledWith(
+      "remote-project",
+      expect.anything(),
+      "draft-existing",
+      expect.objectContaining({ tags: ["MRTNS", "Urgent"] }),
+    );
+  });
+
   it("opens the draft without waiting on a project file from an offline machine", async () => {
     testState.reset(null, { envMode: null, startFromOrigin: false });
     testState.disconnect("environment-ssh");
