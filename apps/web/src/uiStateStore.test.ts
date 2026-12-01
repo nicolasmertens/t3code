@@ -12,6 +12,8 @@ import {
   reorderProjects,
   resolveProjectExpanded,
   setProjectExpanded,
+  setSidebarThreadTagFilter,
+  toggleSidebarThreadTagFilter,
   type UiState,
   useUiStateStore,
 } from "./uiStateStore";
@@ -31,6 +33,7 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     projectTagAutoRules: [],
     projectTagSettingsSyncedAt: null,
     sidebarProjectScopeActiveOnly: false,
+    sidebarThreadTagFilter: null,
     threadLastVisitedAtById: {},
     defaultAdvertisedEndpointKey: null,
     pullRequestMergeMethod: "merge",
@@ -102,6 +105,26 @@ describe("uiStateStore pure functions", () => {
 
     expect(next.projectOrder).toEqual([keyB, keyC, keyALocal, keyARemote]);
   });
+
+  it("sets and toggles sidebarThreadTagFilter case-insensitively with tag normalization", () => {
+    const initial = makeUiState();
+    const filtered = setSidebarThreadTagFilter(initial, " #MRTNS ");
+    expect(filtered.sidebarThreadTagFilter).toBe("MRTNS");
+    expect(setSidebarThreadTagFilter(filtered, "MRTNS")).toBe(filtered);
+
+    const toggledOff = toggleSidebarThreadTagFilter(filtered, "mrtns");
+    expect(toggledOff.sidebarThreadTagFilter).toBeNull();
+
+    const toggledOn = toggleSidebarThreadTagFilter(toggledOff, "VAT-2026");
+    expect(toggledOn.sidebarThreadTagFilter).toBe("VAT-2026");
+
+    const switched = toggleSidebarThreadTagFilter(toggledOn, "ACCOUNTING");
+    expect(switched.sidebarThreadTagFilter).toBe("ACCOUNTING");
+
+    expect(setSidebarThreadTagFilter(switched, null).sidebarThreadTagFilter).toBeNull();
+    expect(setSidebarThreadTagFilter(initial, "   ").sidebarThreadTagFilter).toBeNull();
+    expect(toggleSidebarThreadTagFilter(initial, "   ")).toBe(initial);
+  });
 });
 
 describe("parsePersistedState", () => {
@@ -139,6 +162,7 @@ describe("parsePersistedState", () => {
       projectTagAutoRules: [],
       projectTagSettingsSyncedAt: null,
       sidebarProjectScopeActiveOnly: false,
+      sidebarThreadTagFilter: null,
       pullRequestMergeMethod: "merge",
     });
   });

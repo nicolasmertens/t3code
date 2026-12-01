@@ -17,7 +17,11 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "~/lib/utils";
 import { useTerminalLabelsByThreadKey } from "~/state/terminalSessions";
-import { isThreadInSidebarProjectScope, resolveSidebarRowAccessibility } from "../Sidebar.logic";
+import {
+  isThreadInSidebarProjectScope,
+  resolveSidebarRowAccessibility,
+  threadMatchesTagFilter,
+} from "../Sidebar.logic";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -218,10 +222,14 @@ export function useSidebarDrafts(
   options?: {
     readonly scopedThreadTags?: ReadonlySet<string> | null | undefined;
     readonly scratchProjectKeys?: ReadonlySet<string> | undefined;
+    readonly threadTagFilter?: string | null | undefined;
+    readonly effectiveTagsByProjectRefKey?: ReadonlyMap<string, readonly string[]> | undefined;
   },
 ): { draftIds: readonly DraftId[]; routeDraftComposer: ComposerThreadDraftState | null } {
   const scopedThreadTags = options?.scopedThreadTags;
   const scratchProjectKeys = options?.scratchProjectKeys;
+  const threadTagFilter = options?.threadTagFilter;
+  const effectiveTagsByProjectRefKey = options?.effectiveTagsByProjectRefKey;
   const [frozenRoute, setFrozenRoute] = useState<{
     routeDraftId: string | null;
     composer: ComposerThreadDraftState | null;
@@ -236,13 +244,23 @@ export function useSidebarDrafts(
       const listed: [string, DraftSessionState][] = [];
       for (const [draftKey, session] of Object.entries(store.draftThreadsByThreadKey)) {
         if (session.promotedTo != null) continue;
+        const projectKey = `${session.environmentId}:${session.projectId}`;
         if (
           !isThreadInSidebarProjectScope({
-            projectKey: `${session.environmentId}:${session.projectId}`,
+            projectKey,
             tags: session.tags,
             scopedProjectKeys,
             scopedThreadTags,
             scratchProjectKeys,
+          })
+        ) {
+          continue;
+        }
+        if (
+          !threadMatchesTagFilter({
+            threadTags: session.tags,
+            projectTags: effectiveTagsByProjectRefKey?.get(projectKey),
+            tagFilter: threadTagFilter,
           })
         ) {
           continue;
