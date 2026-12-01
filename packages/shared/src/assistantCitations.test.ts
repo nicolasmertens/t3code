@@ -281,4 +281,39 @@ describe("assistant citation references", () => {
       ].join("\n"),
     );
   });
+
+  it("preserves full text, threadId, and messageId for cross-thread citations in expandAssistantCitationsForProvider", () => {
+    const crossThreadFirst: AssistantCitation = {
+      version: 1,
+      environmentId: EnvironmentId.make("env/primary"),
+      threadId: ThreadId.make("source-thread:alpha"),
+      messageId: MessageId.make("assistant-msg-101"),
+      text: "1. First verify `threadId` preservation across <assistant_citations> JSON & CJK 日本語.",
+      comment: "Expand this into a standalone plan.",
+      start: 12,
+      end: 98,
+      prefix: "Steps:\n",
+      suffix: "\n2. Next step.",
+    };
+    const crossThreadSecond: AssistantCitation = {
+      version: 1,
+      environmentId: EnvironmentId.make("env/secondary"),
+      threadId: ThreadId.make("source-thread:beta"),
+      messageId: MessageId.make("assistant-msg-202"),
+      text: "```ts\nconst x = a && b ? 1 : 2;\n```",
+      start: 0,
+      end: 35,
+      prefix: "",
+      suffix: "",
+    };
+    const prompt = `Compare ${serializeAssistantCitation(crossThreadFirst)} with ${serializeAssistantCitation(crossThreadSecond)}.`;
+    const expanded = expandAssistantCitationsForProvider(prompt);
+
+    expect(expanded).not.toContain("t3-citation://");
+    expect(expanded).toMatch(/^Compare \[assistant-quote-1\] with \[assistant-quote-2\]\./);
+    expect(readProviderContext(expanded)).toStrictEqual([
+      { id: "assistant-quote-1", citation: crossThreadFirst },
+      { id: "assistant-quote-2", citation: crossThreadSecond },
+    ]);
+  });
 });
