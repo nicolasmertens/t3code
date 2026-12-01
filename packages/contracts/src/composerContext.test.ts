@@ -112,6 +112,15 @@ const knownRecords: Record<(typeof COMPOSER_CONTEXT_KINDS)[number], Record<strin
     threadId: "thread-1",
     title: "Fix login flow",
   },
+  project: {
+    ...base,
+    kind: "project",
+    label: "GodWit Mail",
+    environmentId: "environment-1",
+    projectId: "project-1",
+    title: "GodWit Mail",
+    workspaceRoot: "/home/nico/dev/code/godwit-private",
+  },
   environment: {
     ...base,
     kind: "environment",
@@ -160,6 +169,13 @@ describe("ComposerContextRecord", () => {
 
   it("does not let a malformed known kind slide through as unknown", () => {
     expect(Option.isNone(decodeRecord({ ...base, kind: "image", label: "x" }))).toBe(true);
+    expect(Option.isNone(decodeRecord({ ...base, kind: "project", label: "x" }))).toBe(true);
+  });
+
+  it("round-trips every known context kind", () => {
+    for (const kind of COMPOSER_CONTEXT_KINDS) {
+      expect(Option.getOrThrow(decodeRecord(knownRecords[kind]))).toEqual(knownRecords[kind]);
+    }
   });
 
   it("bounds the serialized payload of future context kinds", () => {

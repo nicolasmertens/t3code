@@ -1287,3 +1287,102 @@ it.effect("a project update or create that is refused tells the agent why", () =
     expect(dropped.at(-1)?.result).toMatchObject({ code: "invalid_request" });
   }),
 );
+
+it.effect(
+  "a thread caller in Project A launches a new thread in Project B with local environmentId and message",
+  () =>
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const projectAId = ProjectId.make("project:caller-a");
+      const projectBId = ProjectId.make("project:target-b");
+      const callerThreadId = ThreadId.make("thread:caller-a");
+      const localEnvironmentId = EnvironmentId.make("environment");
+      const modelSelection = {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-opus",
+      };
+      const harness = clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+      });
+      const dependencies = Layer.mergeAll(
+        harness.dependencies,
+        Layer.succeed(McpInvocationContext.McpInvocationContext, {
+          environmentId: localEnvironmentId,
+          requestNamespace: "thread:caller-a",
+          thread: {
+            threadId: callerThreadId,
+            providerSessionId: "session-a",
+            providerInstanceId: modelSelection.instanceId,
+          },
+          client: undefined,
+          issuedAt: 0,
+          capabilities: new Set(["orchestration" as const]),
+        }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadShell: (threadId) =>
+            Effect.succeed(
+              threadId === callerThreadId
+                ? ({
+                    id: callerThreadId,
+                    projectId: projectAId,
+                    modelSelection,
+                    runtimeMode: "full-access",
+                    interactionMode: "default",
+                    archivedAt: null,
+                    deletedAt: null,
+                    activeRunId: "run:active",
+                    providerInstanceId: modelSelection.instanceId,
+                    pendingBackgroundTasks: [],
+                  } as unknown as OrchestrationV2ThreadShell)
+                : null,
+            ),
+        }),
+        Layer.mock(Project.ProjectService)({
+          getById: (id) =>
+            Effect.succeed(
+              id === projectBId
+                ? Option.some({
+                    id: projectBId,
+                    workspaceRoot: "/projects/target-b",
+                    defaultModelSelection: null,
+                  } as unknown as ProjectRecord)
+                : Option.none(),
+            ),
+          workspaceScanDirectory: Effect.succeed,
+        }),
+      );
+      const toolkit = yield* ProjectToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provide(dependencies),
+          ),
+        ),
+      );
+
+      const message = "Investigate mail sync latency in GodWit";
+      const result = yield* toolkit
+        .handle("t3_thread_launch", {
+          environmentId: localEnvironmentId,
+          projectId: projectBId,
+          title: "Investigate mail sync latency",
+          message,
+        })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+      expect(result.at(-1)?.result).toMatchObject({
+        projectId: projectBId,
+        modelSelection,
+        link: `[Investigate mail sync latency](t3-thread://v2/environment/${launched[0]?.threadId})`,
+      });
+      expect(launched).toHaveLength(1);
+      expect(launched[0]).toMatchObject({
+        projectId: projectBId,
+        title: "Investigate mail sync latency",
+        initialMessage: {
+          senderThreadId: callerThreadId,
+          text: message,
+        },
+      });
+    }),
+);

@@ -130,6 +130,9 @@ export function useComposerContextImport(input: {
     (store) => store.addPreviewAnnotation,
   );
   const addComposerDraftThreadContexts = useComposerDraftStore((store) => store.addThreadContexts);
+  const addComposerDraftProjectContexts = useComposerDraftStore(
+    (store) => store.addProjectContexts,
+  );
   const addComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.addEnvironmentContexts,
   );
@@ -349,7 +352,9 @@ export function useComposerContextImport(input: {
                     ? existing.record.id
                     : undefined,
                 })
-              : existing?.kind === "thread" || existing?.kind === "environment"
+              : existing?.kind === "thread" ||
+                  existing?.kind === "project" ||
+                  existing?.kind === "environment"
                 ? existing.record
                 : existing
                   ? (uploadedContextRecordFromDraft(existing) ?? undefined)
@@ -357,7 +362,8 @@ export function useComposerContextImport(input: {
       if (
         existingRecord &&
         isSameComposerContextPayload(existingRecord, record) &&
-        record.kind !== "thread"
+        record.kind !== "thread" &&
+        record.kind !== "project"
       ) {
         if (record.kind === "preview-annotation" && record.screenshotContextId) {
           skippedDependentAttachmentIds.add(record.screenshotContextId);
@@ -422,6 +428,33 @@ export function useComposerContextImport(input: {
               ? { ...record, contextId: toKindScopedComposerContextId("thread", randomUUID()) }
               : record);
           addComposerDraftThreadContexts(threadDraftTarget, [imported], {
+            appendReference: false,
+          });
+          rewritten.set(record.contextId, imported.contextId);
+          break;
+        }
+        case "project": {
+          // A question answer carries thread links, not projects; remote unlinked machines cannot be read.
+          if (
+            questionAttachmentTarget !== null ||
+            (record.environmentId !== environmentId &&
+              !linkedEnvironments.has(record.environmentId))
+          ) {
+            break;
+          }
+          // Projects reuse their destination record by identity, reminting only on an ID collision.
+          const projects = getComposerDraft(composerDraftTarget)?.projectContexts ?? [];
+          const attached = projects.find(
+            (project) =>
+              project.environmentId === record.environmentId &&
+              project.projectId === record.projectId,
+          );
+          const imported =
+            attached ??
+            (projects.some((project) => project.contextId === record.contextId)
+              ? { ...record, contextId: toKindScopedComposerContextId("project", randomUUID()) }
+              : record);
+          addComposerDraftProjectContexts(composerDraftTarget, [imported], {
             appendReference: false,
           });
           rewritten.set(record.contextId, imported.contextId);

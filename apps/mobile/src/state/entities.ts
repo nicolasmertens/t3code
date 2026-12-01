@@ -10,13 +10,14 @@ import type {
 import {
   allowsPreviewTunnel,
   EnvironmentId,
+  ProjectId,
   ThreadId,
   type ComposerContextRecord,
   type ScopedProjectRef,
   type ScopedThreadRef,
   type ServerConfig,
 } from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   guessThreadLinkRef,
   hasThreadLinks,
@@ -61,6 +62,8 @@ const EMPTY_THREAD_LINK_TITLES_ATOM = Atom.make<ReadonlyMap<string, ThreadLinkTi
 
 const decodeThreadKey = Schema.decodeUnknownSync(Schema.Tuple([EnvironmentId, ThreadId]));
 const threadKey = (ref: ScopedThreadRef) => JSON.stringify([ref.environmentId, ref.threadId]);
+const decodeProjectKey = Schema.decodeUnknownSync(Schema.Tuple([EnvironmentId, ProjectId]));
+const projectKey = (ref: ScopedProjectRef) => JSON.stringify([ref.environmentId, ref.projectId]);
 
 // Omitted and archived targets need only a metadata lookup, not their conversation history.
 const threadTitleAtom = Atom.family((key: string) => {
@@ -96,38 +99,26 @@ const threadLinkTitlesAtom = Atom.family((key: string) => {
 
 const decodeThreadChipTargets = Schema.decodeUnknownSync(
   Schema.Array(
-    Schema.Struct({
-      href: Schema.String,
-      environmentId: EnvironmentId,
-      threadId: ThreadId,
-      link: Schema.Boolean,
-    }),
+    Schema.Union([
+      Schema.Struct({
+        href: Schema.String,
+        environmentId: EnvironmentId,
+        threadId: ThreadId,
+        link: Schema.Boolean,
+      }),
+      Schema.Struct({
+        href: Schema.String,
+        environmentId: EnvironmentId,
+        projectId: ProjectId,
+      }),
+    ]),
   ),
 );
 
-const threadProjectChipIconAtom = Atom.family((key: string) => {
-  const ref = scopeThreadRef(...decodeThreadKey(JSON.parse(key)));
+const projectChipIconAtom = Atom.family((key: string) => {
+  const ref = scopeProjectRef(...decodeProjectKey(JSON.parse(key)));
   return Atom.make((get): string | null => {
-    const shell = get(environmentThreadShells.threadShellAtom(ref));
-    const metadata =
-      shell ??
-      AsyncResult.getOrElse(
-        get(
-          orchestrationEnvironment.threadLinkMetadata({
-            environmentId: ref.environmentId,
-            input: { threadIds: [ref.threadId] },
-          }),
-        ),
-        () => null,
-      )?.[ref.threadId];
-    const project = metadata?.projectId
-      ? get(
-          environmentProjects.projectAtom({
-            environmentId: ref.environmentId,
-            projectId: metadata.projectId,
-          }),
-        )
-      : null;
+    const project = get(environmentProjects.projectAtom(ref));
     const icon = resolveProjectChipIcon(
       project,
       get(serverEnvironment.configValueAtom(ref.environmentId))?.scratchWorkspaceRoot,
@@ -145,6 +136,27 @@ const threadProjectChipIconAtom = Atom.family((key: string) => {
     if (!icon) return null;
     if (icon.kind === "favicon") return icon.uri;
     return AsyncResult.getOrElse(get(projectGlyphImageAtom(projectGlyphKey(icon))), () => null);
+  }).pipe(Atom.withLabel(`mobile-project-chip-icon:${key}`));
+});
+
+const threadProjectChipIconAtom = Atom.family((key: string) => {
+  const ref = scopeThreadRef(...decodeThreadKey(JSON.parse(key)));
+  return Atom.make((get): string | null => {
+    const shell = get(environmentThreadShells.threadShellAtom(ref));
+    const metadata =
+      shell ??
+      AsyncResult.getOrElse(
+        get(
+          orchestrationEnvironment.threadLinkMetadata({
+            environmentId: ref.environmentId,
+            input: { threadIds: [ref.threadId] },
+          }),
+        ),
+        () => null,
+      )?.[ref.threadId];
+    return metadata?.projectId
+      ? get(projectChipIconAtom(projectKey(scopeProjectRef(ref.environmentId, metadata.projectId))))
+      : null;
   }).pipe(Atom.withLabel(`mobile-thread-project-chip-icon:${key}`));
 });
 
@@ -158,6 +170,13 @@ const threadChipIconsAtom = Atom.family((key: string) => {
   return Atom.make((get) => {
     const icons = new Map<string, string>();
     for (const target of targets) {
+      if ("projectId" in target) {
+        const icon = get(
+          projectChipIconAtom(projectKey(scopeProjectRef(target.environmentId, target.projectId))),
+        );
+        if (icon) icons.set(target.href, icon);
+        continue;
+      }
       const link = target.link ? parseThreadLinkHref(target.href) : null;
       const ref =
         (link ? resolveThreadLink(get, link, target.environmentId) : null) ??

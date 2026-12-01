@@ -22,6 +22,7 @@ import type {
   OrchestrationMessageContext,
   PreviewAnnotationContextRecord,
   PreviewAnnotationPayload,
+  ProjectContextRecord,
   ResponseContextRecord,
   ReviewCommentContextRecord,
   TerminalContextRecord,
@@ -363,6 +364,11 @@ export function responseContextRecord(
   };
 }
 
+/** One record per project: mentioning the same project twice reuses the chip. */
+export function projectContextReference(record: ProjectContextRecord): ComposerContextReference {
+  return { kind: "project", contextId: record.contextId, label: record.label };
+}
+
 /** One record per machine: mentioning the same machine twice reuses the chip. */
 export function environmentContextReference(
   record: EnvironmentContextRecord,
@@ -550,6 +556,7 @@ export function buildMessageContext(input: {
   reviewComments: ReadonlyArray<ReviewCommentContext>;
   previewAnnotations: ReadonlyArray<PreviewAnnotationPayload>;
   threadContexts?: ReadonlyArray<ThreadContextRecord>;
+  projectContexts?: ReadonlyArray<ProjectContextRecord>;
   environmentContexts?: ReadonlyArray<EnvironmentContextRecord>;
   replyTo?: ResponseContextRecord | null;
   attachments?: ReadonlyArray<BoundComposerAttachment>;
@@ -563,6 +570,7 @@ export function buildMessageContext(input: {
     ...input.terminalContexts.map(terminalContextRecord),
     ...input.reviewComments.map(reviewCommentContextRecord),
     ...(input.threadContexts ?? []),
+    ...(input.projectContexts ?? []),
     ...(input.environmentContexts ?? []),
     ...(input.replyTo ? [input.replyTo] : []),
     ...input.previewAnnotations.map((annotation) =>

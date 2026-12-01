@@ -31,6 +31,7 @@ import type {
   ModelSelection,
   ProjectId,
   PreviewAnnotationPayload,
+  ProjectContextRecord,
   ThreadContextRecord,
   EnvironmentContextRecord,
   ResolvedKeybindingsConfig,
@@ -158,6 +159,7 @@ import {
 } from "../../lib/terminalContext";
 import {
   formatComposerContextReference,
+  projectContextRecord,
   threadContextRecord,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
@@ -194,6 +196,7 @@ import {
   terminalContextReference,
   terminalContextRecord,
   threadContextReference,
+  projectContextReference,
   environmentContextRecord,
   environmentContextReference,
 } from "~/lib/composerContextRecords";
@@ -354,6 +357,7 @@ export interface ChatComposerHandle {
     previewAnnotations: PreviewAnnotationPayload[];
     reviewComments: ReviewCommentContext[];
     threadContexts: ThreadContextRecord[];
+    projectContexts: ProjectContextRecord[];
     environmentContexts: EnvironmentContextRecord[];
     selectedPromptEffort: string | null;
     selectedModelSelection: ModelSelection;
@@ -749,6 +753,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerPreviewAnnotations = composerDraft.previewAnnotations;
   const composerReviewComments = composerDraft.reviewComments;
   const composerThreadContexts = attachmentDraft.threadContexts;
+  const composerProjectContexts = composerDraft.projectContexts;
   const composerEnvironmentContexts = composerDraft.environmentContexts;
   const {
     pendingSnapShotAnimations,
@@ -839,6 +844,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     reviewComments: composerReviewComments,
     previewAnnotations: composerPreviewAnnotations,
     threadContexts: composerThreadContexts,
+    projectContexts: composerProjectContexts,
     environmentContexts: composerEnvironmentContexts,
     images: composerImages,
     files: composerFiles,
@@ -1203,6 +1209,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerPreviewAnnotations.length +
       composerReviewComments.length +
       composerThreadContexts.length +
+      composerProjectContexts.length +
       composerEnvironmentContexts.length,
   });
   const composerTriggerKind = composerTrigger?.kind ?? null;
@@ -1397,6 +1404,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   );
   const addComposerDraftThreadContexts = useComposerDraftStore((store) => store.addThreadContexts);
   const setComposerDraftThreadContexts = useComposerDraftStore((store) => store.setThreadContexts);
+  const addComposerDraftProjectContexts = useComposerDraftStore(
+    (store) => store.addProjectContexts,
+  );
+  const setComposerDraftProjectContexts = useComposerDraftStore(
+    (store) => store.setProjectContexts,
+  );
   const addComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.addEnvironmentContexts,
   );
@@ -1419,6 +1432,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         .filter((c) => wanted.has(terminalContextReference(c).contextId))
         .map(terminalContextRecord),
       ...composerThreadContexts.filter((record) => wanted.has(record.contextId)),
+      ...composerProjectContexts.filter((record) => wanted.has(record.contextId)),
       ...composerEnvironmentContexts.filter((record) => wanted.has(record.contextId)),
       ...composerReviewComments
         .filter((c) => wanted.has(reviewCommentContextId(c.id)))
@@ -1764,44 +1778,36 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       setComposerDraftTerminalContexts(composerDraftTarget, nextTerminals);
     }
 
-    const liveThreadIds = new Set<string>(composerThreadContexts.map((record) => record.contextId));
-    const restoredThreads = [...referenced].flatMap((contextId) => {
-      if (liveThreadIds.has(contextId)) return [];
-      const record = retained.threads.get(contextId);
-      return record ? [record] : [];
-    });
-    const nextThreads = [
-      ...composerThreadContexts.filter((record) => referenced.has(record.contextId)),
-      ...restoredThreads,
-    ];
-    for (const record of composerThreadContexts) {
-      if (!referenced.has(record.contextId)) retained.threads.set(record.contextId, record);
-    }
-    if (nextThreads.length !== composerThreadContexts.length || restoredThreads.length > 0) {
-      setComposerDraftThreadContexts(composerDraftTarget, nextThreads);
-    }
-
-    const liveEnvironmentIds = new Set<string>(
-      composerEnvironmentContexts.map((record) => record.contextId),
+    const reconcileDraftRecords = <TRecord extends { readonly contextId: string }>(
+      current: ReadonlyArray<TRecord>,
+      retainedRecords: Map<string, TRecord>,
+      setRecords: (target: ChatComposerProps["composerDraftTarget"], records: TRecord[]) => void,
+    ) => {
+      const liveIds = new Set<string>(current.map((record) => record.contextId));
+      const restored = [...referenced].flatMap((contextId) => {
+        if (liveIds.has(contextId)) return [];
+        const record = retainedRecords.get(contextId);
+        return record ? [record] : [];
+      });
+      const next = [...current.filter((record) => referenced.has(record.contextId)), ...restored];
+      for (const record of current) {
+        if (!referenced.has(record.contextId)) retainedRecords.set(record.contextId, record);
+      }
+      if (next.length !== current.length || restored.length > 0) {
+        setRecords(composerDraftTarget, next);
+      }
+    };
+    reconcileDraftRecords(composerThreadContexts, retained.threads, setComposerDraftThreadContexts);
+    reconcileDraftRecords(
+      composerProjectContexts,
+      retained.projects,
+      setComposerDraftProjectContexts,
     );
-    const restoredEnvironments = [...referenced].flatMap((contextId) => {
-      if (liveEnvironmentIds.has(contextId)) return [];
-      const record = retained.environments.get(contextId);
-      return record ? [record] : [];
-    });
-    const nextEnvironments = [
-      ...composerEnvironmentContexts.filter((record) => referenced.has(record.contextId)),
-      ...restoredEnvironments,
-    ];
-    for (const record of composerEnvironmentContexts) {
-      if (!referenced.has(record.contextId)) retained.environments.set(record.contextId, record);
-    }
-    if (
-      nextEnvironments.length !== composerEnvironmentContexts.length ||
-      restoredEnvironments.length > 0
-    ) {
-      setComposerDraftEnvironmentContexts(composerDraftTarget, nextEnvironments);
-    }
+    reconcileDraftRecords(
+      composerEnvironmentContexts,
+      retained.environments,
+      setComposerDraftEnvironmentContexts,
+    );
 
     for (const comment of composerReviewComments) {
       const contextId = reviewCommentContextId(comment.id);
@@ -2231,6 +2237,29 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       return;
     }
+    if (item.type === "project") {
+      if (trigger.kind !== "path") return;
+      const record = projectContextRecord(item.project, {
+        title: item.label,
+        workspaceRoot: item.workspaceRoot,
+      });
+      const replacement = `${formatInlineContextReference(projectContextReference(record))} `;
+      const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
+        snapshot.value,
+        trigger.rangeEnd,
+        replacement,
+      );
+      const applied = applyPromptReplacement(trigger.rangeStart, replacementRangeEnd, replacement, {
+        expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
+      });
+      if (applied) {
+        addComposerDraftProjectContexts(composerDraftTarget, [record], {
+          appendReference: false,
+        });
+        setComposerHighlightedItemId(null);
+      }
+      return;
+    }
     if (item.type === "model") {
       if (trigger.kind !== "path") return;
       const replacement = `${formatComposerModelMention(item.instanceId, item.model)} `;
@@ -2380,6 +2409,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       previewAnnotations: latestDraft.previewAnnotations,
                       reviewComments: latestDraft.reviewComments,
                       threadContexts: latestDraft.threadContexts,
+                      projectContexts: latestDraft.projectContexts,
                       environmentContexts: latestDraft.environmentContexts,
                     }
                   : {}),
@@ -2616,6 +2646,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       activeComposerMenuItemRef,
       setComposerDraftPrompt,
       setComposerDraftThreadContexts,
+      setComposerDraftProjectContexts,
       setComposerDraftEnvironmentContexts,
       setComposerCursor,
       setComposerTrigger,
@@ -2775,6 +2806,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerPreviewAnnotations.length === 0 &&
       composerReviewComments.length === 0 &&
       composerThreadContexts.length === 0 &&
+      composerProjectContexts.length === 0 &&
       composerEnvironmentContexts.length === 0 &&
       replyTo === null,
     sideChat: props.sideChatAvailable === true || (props.sideChatDisabledReason ?? null) !== null,
@@ -3523,6 +3555,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         previewAnnotations: composerPreviewAnnotations,
         reviewComments: composerReviewComments,
         threadContexts: composerThreadContexts,
+        projectContexts: composerProjectContexts,
         environmentContexts: composerEnvironmentContexts,
         selectedPromptEffort,
         selectedModelSelection,
@@ -3578,6 +3611,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerPreviewAnnotations,
       composerReviewComments,
       composerThreadContexts,
+      composerProjectContexts,
       composerEnvironmentContexts,
       focusComposer,
       environmentId,

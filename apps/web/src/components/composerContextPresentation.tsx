@@ -7,6 +7,7 @@ import type {
   EnvironmentContextRecord,
   EnvironmentId,
   PreviewAnnotationPayload,
+  ProjectContextRecord,
   ThreadContextRecord,
 } from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
@@ -46,6 +47,7 @@ import type { ReviewCommentContext } from "~/reviewCommentContext";
 import { isQueuedFileAttachment, isQueuedImageAttachment } from "./chat/queuedMessageEdit";
 import { ComposerPendingTerminalContextChip } from "./chat/ComposerPendingTerminalContexts";
 import { EnvironmentContextChip } from "./EnvironmentContextChip";
+import { ProjectContextChip } from "./ProjectContextChip";
 import { ThreadContextChip } from "./ThreadContextChip";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import {
@@ -90,6 +92,7 @@ export type ComposerDraftContextRecord =
       contextId?: ComposerContextId | undefined;
     }
   | { kind: "thread"; record: ThreadContextRecord }
+  | { kind: "project"; record: ProjectContextRecord }
   | { kind: "environment"; record: EnvironmentContextRecord };
 
 export {
@@ -115,6 +118,7 @@ export function composerContextRecordsFromDraft(input: {
   reviewComments?: ReadonlyArray<ReviewCommentContext>;
   previewAnnotations?: ReadonlyArray<PreviewAnnotationPayload>;
   threadContexts?: ReadonlyArray<ThreadContextRecord>;
+  projectContexts?: ReadonlyArray<ProjectContextRecord>;
   environmentContexts?: ReadonlyArray<EnvironmentContextRecord>;
   images?: ReadonlyArray<ComposerImageAttachment>;
   files?: ReadonlyArray<ComposerFileAttachment>;
@@ -186,6 +190,9 @@ export function composerContextRecordsFromDraft(input: {
   }
   for (const record of input.threadContexts ?? []) {
     records.set(record.contextId, { kind: "thread", record });
+  }
+  for (const record of input.projectContexts ?? []) {
+    records.set(record.contextId, { kind: "project", record });
   }
   for (const record of input.environmentContexts ?? []) {
     records.set(record.contextId, { kind: "environment", record });
@@ -504,6 +511,21 @@ function ComposerThreadContextChip(props: { record: ThreadContextRecord }) {
   );
 }
 
+function ComposerProjectContextChip(props: { record: ProjectContextRecord }) {
+  const { environmentId } = use(ComposerContextActionsContext);
+  const linkedEnvironments = useLinkedEnvironments(environmentId);
+  return (
+    <ProjectContextChip
+      record={props.record}
+      unreadable={
+        environmentId !== null &&
+        props.record.environmentId !== environmentId &&
+        !linkedEnvironments.has(props.record.environmentId)
+      }
+    />
+  );
+}
+
 function UnresolvedContextChip(props: { label: string }) {
   const gt = useGT();
   return (
@@ -530,6 +552,7 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
     "review-comment",
     "preview-annotation",
     "thread",
+    "project",
     "environment",
   ],
   handlers: [
@@ -613,6 +636,16 @@ const composerContextPresentationRegistry = createContextPresentationRegistry<
       render: (entry, context) =>
         entry.kind === "thread" ? (
           <ComposerThreadContextChip record={entry.record} />
+        ) : (
+          <UnresolvedContextChip label={context.label} />
+        ),
+    },
+    {
+      kind: "project",
+      canRender: (entry) => entry.kind === "project",
+      render: (entry, context) =>
+        entry.kind === "project" ? (
+          <ComposerProjectContextChip record={entry.record} />
         ) : (
           <UnresolvedContextChip label={context.label} />
         ),

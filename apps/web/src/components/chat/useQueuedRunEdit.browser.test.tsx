@@ -4,6 +4,7 @@ import {
   ChatAttachmentId,
   ComposerContextId,
   MessageId,
+  ProjectId,
   RunId,
   ThreadId,
   type ScopedThreadRef,
@@ -12,6 +13,7 @@ import { useImperativeHandle, type RefObject } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+  projectContextRecord,
   threadContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import { toastManager } from "../ui/toast";
@@ -23,6 +25,7 @@ import { INLINE_TERMINAL_CONTEXT_PLACEHOLDER } from "../../lib/terminalContext";
 import {
   environmentContextRecord,
   environmentContextReference,
+  projectContextReference,
   threadContextReference,
 } from "../../lib/composerContextRecords";
 import { deriveComposerSendState } from "../ChatView.logic";
@@ -213,6 +216,7 @@ const savedContent = (prompt: string) => ({
   reviewComments: [],
   previewAnnotations: [],
   threadContexts: [],
+  projectContexts: [],
   environmentContexts: [],
 });
 
@@ -344,15 +348,23 @@ describe("useQueuedRunEdit", () => {
     );
   });
 
-  it("opens an edit with only the thread and machine records its text still mentions", async () => {
+  it("opens an edit with only the thread, project, and machine records its text still mentions", async () => {
     const { hook } = setup();
     const thread = threadContextRecord(THREAD_B, "Support Any File Uploads");
+    const project = projectContextRecord(
+      { environmentId: ENV, projectId: ProjectId.make("project-1") },
+      { title: "Browne App", workspaceRoot: "/work/browne" },
+    );
     const machine = environmentContextRecord(ENV, "Build box");
     const unreferenced = threadContextRecord(THREAD_A, "Removed earlier");
     const messageId = MessageId.make("message-1");
-    const text = `wait for ${formatInlineContextReference(threadContextReference(thread))} on ${formatInlineContextReference(environmentContextReference(machine))}`;
+    const text = `wait for ${formatInlineContextReference(threadContextReference(thread))} in ${formatInlineContextReference(projectContextReference(project))} on ${formatInlineContextReference(environmentContextReference(machine))}`;
     const messages = [
-      { id: messageId, text, context: { version: 1, records: [thread, machine, unreferenced] } },
+      {
+        id: messageId,
+        text,
+        context: { version: 1, records: [thread, project, machine, unreferenced] },
+      },
     ];
     await using _screen = await render(view(THREAD_A, "queued", hook, messages));
 
@@ -361,6 +373,7 @@ describe("useQueuedRunEdit", () => {
     const draft = useComposerDraftStore.getState().getComposerDraft(requireHook(hook).draftTarget);
     expect(draft?.prompt).toBe(text);
     expect(draft?.threadContexts).toEqual([thread]);
+    expect(draft?.projectContexts).toEqual([project]);
     expect(draft?.environmentContexts).toEqual([machine]);
   });
 

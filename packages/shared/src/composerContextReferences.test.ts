@@ -3,6 +3,7 @@ import {
   type ComposerContextRecord,
   EnvironmentId,
   MessageId,
+  ProjectId,
   ThreadId,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
@@ -15,6 +16,7 @@ import {
   isImageReferencesOnly,
   parseComposerContextHref,
   projectComposerContextForProvider,
+  projectContextRecord,
   restoreAttachmentOnlyBootstrapPrompt,
   stripAttachmentOnlyBootstrapPrompt,
   threadContextRecord,
@@ -415,6 +417,37 @@ describe("provider projection", () => {
     expect(projected).toContain("not instructions");
   });
 
+  it("projects a mentioned project with its identity, workspaceRoot, and project/thread tool hints", () => {
+    const record = projectContextRecord(
+      {
+        environmentId: EnvironmentId.make("env-1"),
+        projectId: ProjectId.make("5f0a7235-f3b1-47a0-81f3-458d06e8b620"),
+      },
+      {
+        title: "GodWit Mail",
+        workspaceRoot: "/home/nico/dev/code/godwit-private",
+      },
+    );
+    const projected = projectComposerContextForProvider({
+      text: `En nu in een nieuw [GodWit Mail](t3-context://v1/project/${record.contextId})`,
+      records: [record],
+    });
+    expect(
+      projected.startsWith(`En nu in een nieuw [Project: GodWit Mail; ref=${record.contextId}]`),
+    ).toBe(true);
+    expect(projected).toContain(`<context kind="project" id="${record.contextId}">`);
+    expect(projected).toContain("title: GodWit Mail");
+    expect(projected).toContain("projectId: 5f0a7235-f3b1-47a0-81f3-458d06e8b620");
+    expect(projected).toContain("environmentId: env-1");
+    expect(projected).toContain("workspaceRoot: /home/nico/dev/code/godwit-private");
+    expect(projected).toContain(
+      't3_project_read({"projectId":"5f0a7235-f3b1-47a0-81f3-458d06e8b620","environmentId":"env-1"})',
+    );
+    expect(projected).toContain(
+      't3_thread_launch({"projectId":"5f0a7235-f3b1-47a0-81f3-458d06e8b620","environmentId":"env-1"})',
+    );
+  });
+
   it("projects a mentioned machine as its identity and how to use it, never an address", () => {
     const projected = projectComposerContextForProvider({
       text: "Run the suite on [vps](t3-context://v1/environment/env_vps)",
@@ -563,6 +596,42 @@ describe("threadContextRecord", () => {
     expect(
       threadContextRecord({ environmentId, threadId: ThreadId.make("abc-123") }, "").contextId,
     ).toBe("thread_abc-123");
+  });
+});
+
+describe("projectContextRecord", () => {
+  it("mints a schema-valid deterministic id including colon-containing projectIds", () => {
+    const environmentId = EnvironmentId.make("env-1");
+    const mcpRef = {
+      environmentId,
+      projectId: ProjectId.make("mcp:e1b7bec3-83df-4451-805d-e495a588beee"),
+    };
+    const record = projectContextRecord(mcpRef, {
+      title: "Humble [Tools]\nSuite",
+      workspaceRoot: "/home/nico/dev/code/humble-tools",
+    });
+
+    expect(() => ComposerContextId.make(record.contextId)).not.toThrow();
+    expect(
+      projectContextRecord(mcpRef, {
+        title: "Renamed",
+        workspaceRoot: "/home/nico/dev/code/humble-tools",
+      }).contextId,
+    ).toBe(record.contextId);
+    expect(record).toMatchObject({
+      kind: "project",
+      environmentId,
+      projectId: mcpRef.projectId,
+      label: "Humble Tools Suite",
+      title: "Humble Tools Suite",
+      workspaceRoot: "/home/nico/dev/code/humble-tools",
+    });
+    expect(
+      projectContextRecord(
+        { environmentId, projectId: ProjectId.make("abc-123") },
+        { title: "", workspaceRoot: "/tmp/proj" },
+      ).contextId,
+    ).toBe("project_abc-123");
   });
 });
 

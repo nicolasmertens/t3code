@@ -1,6 +1,7 @@
 import { threadPullRequestKeyOf } from "@t3tools/client-runtime/thread-pull-requests";
 import * as Dialog from "../../components/ui/Dialog";
 import type {
+  ComposerContextRecord,
   EnvironmentId,
   ProjectId,
   ServerProvider,
@@ -9,17 +10,21 @@ import type {
 } from "@t3tools/contracts";
 import {
   type ComposerEnvironmentCandidate,
+  type ComposerProjectCandidate,
   matchComposerEnvironmentItems,
+  matchComposerProjectItems,
   matchComposerThreadItems,
 } from "@t3tools/client-runtime/composerThreadItems";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 
 const EMPTY_THREAD_SHELLS: ReadonlyArray<EnvironmentThreadShell> = [];
+const EMPTY_PROJECTS: ReadonlyArray<ComposerProjectCandidate> = [];
 const EMPTY_ENVIRONMENTS: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 const NO_LINKED_ENVIRONMENTS: ReadonlyMap<EnvironmentId, string> = new Map();
 import { COMPOSER_CONTEXT_MAX_RECORDS } from "@t3tools/contracts";
 import {
   formatComposerContextReference,
+  projectContextRecord,
   threadContextRecord,
 } from "@t3tools/shared/composerContextReferences";
 import { environmentComposerContext, pullRequestComposerContext } from "../../lib/composerContext";
@@ -253,6 +258,8 @@ export function useComposerCommandMenu({
   draftMessage,
   ownerKey,
   environmentId,
+  projects = EMPTY_PROJECTS,
+  scratchWorkspaceRootFor,
   threadShells = EMPTY_THREAD_SHELLS,
   environments = EMPTY_ENVIRONMENTS,
   linkedEnvironments = NO_LINKED_ENVIRONMENTS,
@@ -277,6 +284,8 @@ export function useComposerCommandMenu({
   readonly draftMessage: string;
   readonly ownerKey: string | null;
   readonly environmentId: EnvironmentId | null;
+  readonly projects?: ReadonlyArray<ComposerProjectCandidate>;
+  readonly scratchWorkspaceRootFor?: (environmentId: EnvironmentId) => string | null;
   readonly threadShells?: ReadonlyArray<EnvironmentThreadShell>;
   readonly environments?: ReadonlyArray<ComposerEnvironmentCandidate>;
   /** The machines `environmentId` links to, by name, whose threads the picker also offers. */
@@ -532,6 +541,19 @@ export function useComposerCommandMenu({
             messages,
           )
         : [];
+      const projectItems = environmentId
+        ? matchComposerProjectItems(
+            {
+              projects,
+              environmentId,
+              linkedEnvironments,
+              ...(scratchWorkspaceRootFor ? { scratchWorkspaceRootFor } : {}),
+              query: trigger.query,
+              includeWhenEmpty: pathSearch.entries.length === 0,
+            },
+            messages,
+          )
+        : [];
       const environmentItems = environmentId
         ? matchComposerEnvironmentItems(
             { environments, linkedEnvironments, environmentId, query: trigger.query },
@@ -542,22 +564,20 @@ export function useComposerCommandMenu({
         modelOptions && modelProviders
           ? buildComposerModelItems(modelOptions, trigger.query, modelProviders)
           : [];
-      return [
-        ...threadItems,
-        ...environmentItems,
-        ...modelItems,
-        ...pathSearch.entries.map((entry) => {
-          const parts = entry.path.normalize("NFC").split("/");
-          return {
-            id: `path:${entry.path}`,
-            type: "path" as const,
-            path: entry.path,
-            kind: entry.kind,
-            label: parts[parts.length - 1] ?? entry.path,
-            description: parts.length > 1 ? parts.slice(0, -1).join("/") : "",
-          };
-        }),
-      ];
+      const pathItems = pathSearch.entries.map((entry) => {
+        const parts = entry.path.normalize("NFC").split("/");
+        return {
+          id: `path:${entry.path}`,
+          type: "path" as const,
+          path: entry.path,
+          kind: entry.kind,
+          label: parts[parts.length - 1] ?? entry.path,
+          description: parts.length > 1 ? parts.slice(0, -1).join("/") : "",
+        };
+      });
+      return trigger.query.trim().length > 0
+        ? [...projectItems, ...threadItems, ...environmentItems, ...modelItems, ...pathItems]
+        : [...threadItems, ...environmentItems, ...modelItems, ...pathItems, ...projectItems];
     }
 
     return [];
@@ -565,9 +585,8 @@ export function useComposerCommandMenu({
 
   const onSelect = (item: ComposerCommandItem) => {
     if (!trigger) return;
-    if (item.type === "environment") {
+    const attachPathContextRecord = (record: ComposerContextRecord) => {
       if (!ownerKey || trigger.kind !== "path") return;
-      const record = environmentComposerContext(item.environmentId, item.label);
       const existing = getComposerDraftSnapshot(ownerKey).context?.records ?? [];
       const alreadyAttached = existing.some((entry) => entry.contextId === record.contextId);
       if (!alreadyAttached && existing.length >= COMPOSER_CONTEXT_MAX_RECORDS) {
@@ -592,41 +611,34 @@ export function useComposerCommandMenu({
         });
       }
       setSelection({ start: result.cursor, end: result.cursor });
+    };
+    if (item.type === "environment") {
+      attachPathContextRecord(environmentComposerContext(item.environmentId, item.label));
       return;
     }
     if (item.type === "thread") {
-      if (!ownerKey || trigger.kind !== "path") return;
       const shell = threadShells.find(
         (candidate) =>
           candidate.environmentId === item.thread.environmentId &&
           candidate.id === item.thread.threadId,
       );
       if (!shell) return;
-      const record = threadContextRecord(item.thread, shell.title);
-      const existing = getComposerDraftSnapshot(ownerKey).context?.records ?? [];
-      const alreadyAttached = existing.some((entry) => entry.contextId === record.contextId);
-      if (!alreadyAttached && existing.length >= COMPOSER_CONTEXT_MAX_RECORDS) {
-        Dialog.alert(
-          gt("Too many context items"),
-          gt("Remove some context from the draft and try again."),
-        );
-        return;
-      }
-      const result = replaceTextRange(
-        draftMessage,
-        trigger.rangeStart,
-        trigger.rangeEnd,
-        `${formatComposerContextReference(record)} `,
+      attachPathContextRecord(threadContextRecord(item.thread, shell.title));
+      return;
+    }
+    if (item.type === "project") {
+      const project = projects.find(
+        (candidate) =>
+          candidate.environmentId === item.project.environmentId &&
+          candidate.id === item.project.projectId,
       );
-      onChangeDraftMessage(result.text);
-      if (!alreadyAttached) {
-        const draft = getComposerDraftSnapshot(ownerKey);
-        setComposerDraftContext(ownerKey, {
-          version: 1,
-          records: [...(draft.context?.records ?? []), record],
-        });
-      }
-      setSelection({ start: result.cursor, end: result.cursor });
+      if (!project) return;
+      attachPathContextRecord(
+        projectContextRecord(item.project, {
+          title: project.title,
+          workspaceRoot: project.workspaceRoot,
+        }),
+      );
       return;
     }
     if (item.type === "pull-request") {

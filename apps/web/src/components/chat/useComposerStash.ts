@@ -149,6 +149,9 @@ export function useComposerStash(input: {
     (store) => store.clearComposerPromptAndImages,
   );
   const setComposerDraftThreadContexts = useComposerDraftStore((store) => store.setThreadContexts);
+  const setComposerDraftProjectContexts = useComposerDraftStore(
+    (store) => store.setProjectContexts,
+  );
   const setComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.setEnvironmentContexts,
   );
@@ -168,17 +171,20 @@ export function useComposerStash(input: {
 
   // Stable, so the check after the verify await sees a question that opened during it.
   const refuseMachinesInAnswer = useStableCallback((menuEntry: PromptStashEntry) => {
-    // An answer to an agent's question carries no machines, so restoring here would drop them.
-    if (
-      pendingUserInputs.length > 0 &&
-      menuEntry.records?.some((record) => record.kind === "environment")
-    ) {
-      toastManager.add({
-        type: "error",
-        title: m(msg("Stashed machines can't go in an answer")),
-        description: m(msg("Restore this prompt after the agent's question is answered.")),
-      });
-      return true;
+    // An answer to an agent's question carries no machines or projects, so restoring here would drop them.
+    if (pendingUserInputs.length > 0) {
+      const hasEnvironment = menuEntry.records?.some((record) => record.kind === "environment");
+      const hasProject = menuEntry.records?.some((record) => record.kind === "project");
+      if (hasEnvironment || hasProject) {
+        toastManager.add({
+          type: "error",
+          title: hasEnvironment
+            ? m(msg("Stashed machines can't go in an answer"))
+            : m(msg("Stashed projects can't go in an answer")),
+          description: m(msg("Restore this prompt after the agent's question is answered.")),
+        });
+        return true;
+      }
     }
     return false;
   });
@@ -528,6 +534,7 @@ export function useComposerStash(input: {
     const stashedRecords: ComposerContextRecord[] = [
       ...(replyTo ? [replyTo] : []),
       ...composerThreadContexts,
+      ...(getComposerDraft(composerDraftTarget)?.projectContexts ?? []),
       ...(getComposerDraft(composerDraftTarget)?.environmentContexts ?? []),
       ...readTerminalContexts().map(terminalContextRecord),
       ...composerReviewComments.map(reviewCommentContextRecord),
@@ -648,6 +655,7 @@ export function useComposerStash(input: {
       clearComposerDraftPromptAndImages(stashTarget);
       clearComposerDraftTerminalContexts(stashTarget);
       setComposerDraftThreadContexts(stashTarget, []);
+      setComposerDraftProjectContexts(stashTarget, []);
       setComposerDraftEnvironmentContexts(stashTarget, []);
       setComposerDraftReplyTo(stashTarget, null);
       for (const comment of composerReviewComments) {

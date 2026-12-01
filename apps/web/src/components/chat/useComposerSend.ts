@@ -639,6 +639,7 @@ export function useComposerSend(input: ComposerSendInput) {
           previewAnnotations: draftAfterHold.previewAnnotations,
           reviewComments: draftAfterHold.reviewComments,
           threadContexts: draftAfterHold.threadContexts,
+          projectContexts: draftAfterHold.projectContexts,
           environmentContexts: draftAfterHold.environmentContexts,
         };
       }
@@ -711,6 +712,7 @@ export function useComposerSend(input: ComposerSendInput) {
           sendCtx.previewAnnotations.length +
           sendCtx.reviewComments.length +
           sendCtx.threadContexts.length +
+          sendCtx.projectContexts.length +
           sendCtx.environmentContexts.length,
       });
       // An answer's text and attachments live in the question's draft, apart from this one.
@@ -723,6 +725,7 @@ export function useComposerSend(input: ComposerSendInput) {
           sendCtx.previewAnnotations.length > 0 ||
           sendCtx.reviewComments.length > 0 ||
           sendCtx.threadContexts.length > 0 ||
+          sendCtx.projectContexts.length > 0 ||
           sendCtx.environmentContexts.length > 0)
       ) {
         toastManager.add(
@@ -888,6 +891,7 @@ export function useComposerSend(input: ComposerSendInput) {
       previewAnnotations: sendContextPreviewAnnotations,
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
+      projectContexts: composerProjectContexts,
       environmentContexts: composerEnvironmentContexts,
       selectedProvider: ctxSelectedProvider,
       selectedModel: ctxSelectedModel,
@@ -945,6 +949,7 @@ export function useComposerSend(input: ComposerSendInput) {
           reviewComments: composerReviewComments,
           previewAnnotations: composerPreviewAnnotations,
           threadContexts: composerThreadContexts,
+          projectContexts: composerProjectContexts,
           environmentContexts: composerEnvironmentContexts,
           replyTo,
         },
@@ -966,6 +971,7 @@ export function useComposerSend(input: ComposerSendInput) {
         composerPreviewAnnotations.length +
         composerReviewComments.length +
         composerThreadContexts.length +
+        composerProjectContexts.length +
         composerEnvironmentContexts.length,
     });
     const feedbackCommand =
@@ -976,6 +982,7 @@ export function useComposerSend(input: ComposerSendInput) {
       composerPreviewAnnotations.length === 0 &&
       composerReviewComments.length === 0 &&
       composerThreadContexts.length === 0 &&
+      composerProjectContexts.length === 0 &&
       composerEnvironmentContexts.length === 0
         ? parseCodexFeedbackCommand(trimmed)
         : null;
@@ -1037,6 +1044,7 @@ export function useComposerSend(input: ComposerSendInput) {
       composerPreviewAnnotations.length === 0 &&
       composerReviewComments.length === 0 &&
       composerThreadContexts.length === 0 &&
+      composerProjectContexts.length === 0 &&
       composerEnvironmentContexts.length === 0 &&
       replyTo === null;
     if (freshSessionAvailable && composerHoldsOnlyText && isClearComposerCommand(trimmed)) {
@@ -1086,6 +1094,7 @@ export function useComposerSend(input: ComposerSendInput) {
       previewAnnotations: composerPreviewAnnotations,
       reviewComments: composerReviewComments,
       threadContexts: composerThreadContexts,
+      projectContexts: composerProjectContexts,
       environmentContexts: composerEnvironmentContexts,
       replyTo,
     });
@@ -1096,6 +1105,7 @@ export function useComposerSend(input: ComposerSendInput) {
       previewAnnotations: composerPreviewAnnotationsSnapshot,
       reviewComments: composerReviewCommentsSnapshot,
       threadContexts: composerThreadContextsSnapshot,
+      projectContexts: composerProjectContextsSnapshot,
       environmentContexts: composerEnvironmentContextsSnapshot,
       messageText: messageTextForSend,
     } = sendSnapshot;
@@ -1138,6 +1148,7 @@ export function useComposerSend(input: ComposerSendInput) {
         reviewComments: composerReviewCommentsSnapshot,
         previewAnnotations: composerPreviewAnnotationsSnapshot,
         threadContexts: composerThreadContextsSnapshot,
+        projectContexts: composerProjectContextsSnapshot,
         environmentContexts: composerEnvironmentContextsSnapshot,
         replyTo,
         attachments: composerAttachmentsSnapshot.map((attachment, index) => ({

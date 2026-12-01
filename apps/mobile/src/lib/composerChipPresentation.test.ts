@@ -22,6 +22,7 @@ const CHIP_ACCENTS = [
         "pull-request",
         "skill",
         "thread",
+        "project",
         "environment",
       ].map((kind) => contextChipPresentation(kind)),
       ...[
@@ -112,5 +113,12 @@ describe("contextChipAccent", () => {
 describe("contextChipPresentation", () => {
   it("draws a mentioned machine as a machine, not the generic file chip", () => {
     expect(contextChipPresentation("environment")).toEqual({ accent: "#3f9a4f", icon: "server" });
+  });
+
+  it("draws a mentioned project as a project chip", () => {
+    expect(contextChipPresentation("project")).toEqual({
+      accent: "#b3821c",
+      icon: "folder-code",
+    });
   });
 });

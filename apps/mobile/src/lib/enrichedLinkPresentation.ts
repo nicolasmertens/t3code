@@ -1,4 +1,4 @@
-import type { ComposerContextRecord, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { ComposerContextRecord, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import {
   composerChipSizeSuffix,
   contextChipIcon,
@@ -49,12 +49,18 @@ export function enrichedThreadLinkPresentation(
   };
 }
 
-export interface ThreadChipTarget {
-  readonly href: string;
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-  readonly link: boolean;
-}
+export type ThreadChipTarget =
+  | {
+      readonly href: string;
+      readonly environmentId: EnvironmentId;
+      readonly threadId: ThreadId;
+      readonly link: boolean;
+    }
+  | {
+      readonly href: string;
+      readonly environmentId: EnvironmentId;
+      readonly projectId: ProjectId;
+    };
 
 export function threadChipTargets(
   environmentId: EnvironmentId,
@@ -76,14 +82,24 @@ export function threadChipTargets(
     }
   }
   for (const record of records ?? []) {
-    if (record.kind !== "thread" || !("threadId" in record)) continue;
-    const href = formatComposerContextHref("thread", record.contextId);
-    targets.set(href, {
-      href,
-      environmentId: record.environmentId,
-      threadId: record.threadId,
-      link: false,
-    });
+    if (record.kind === "thread" && "threadId" in record) {
+      const href = formatComposerContextHref("thread", record.contextId);
+      targets.set(href, {
+        href,
+        environmentId: record.environmentId,
+        threadId: record.threadId,
+        link: false,
+      });
+      continue;
+    }
+    if (record.kind === "project" && "projectId" in record) {
+      const href = formatComposerContextHref("project", record.contextId);
+      targets.set(href, {
+        href,
+        environmentId: record.environmentId,
+        projectId: record.projectId,
+      });
+    }
   }
   return [...targets.values()];
 }

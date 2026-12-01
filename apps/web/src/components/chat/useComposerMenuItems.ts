@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/thread-pull-requests";
 import {
   matchComposerEnvironmentItems,
+  matchComposerProjectItems,
   matchComposerThreadItems,
 } from "@t3tools/client-runtime/composerThreadItems";
 import { useAtomValue } from "@effect/atom-react";
@@ -34,7 +35,8 @@ import {
   getProviderSlashCommandsForSlashMenu,
 } from "@t3tools/client-runtime/providerSkills";
 import { searchProviderSkills } from "../../providerSkillSearch";
-import { useVisibleThreadShells } from "~/state/entities";
+import { useScratchProject } from "~/hooks/useScratchProject";
+import { useProjects, useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
 import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
 import {
@@ -132,6 +134,8 @@ export function useComposerMenuItems({
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
   const isPathTrigger = composerTriggerKind === "path";
   const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
+  const projects = useProjects();
+  const { scratchWorkspaceRootFor } = useScratchProject();
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
   useThreadSearch(
@@ -217,20 +221,34 @@ export function useComposerMenuItems({
   const items = ((): ComposerCommandItem[] => {
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
-      return [
-        ...matchComposerThreadItems(
-          {
-            shells: environmentThreadShells,
-            environmentId,
-            linkedEnvironments,
-            excludeThreadId: activeThreadId,
-            query: composerTrigger.query,
-            now,
-          },
-          messages,
-        ),
-        // An answer to an agent's question carries thread links, not machines.
-        ...(questionAttachmentTarget === null && offersMachines
+      const threadItems = matchComposerThreadItems(
+        {
+          shells: environmentThreadShells,
+          environmentId,
+          linkedEnvironments,
+          excludeThreadId: activeThreadId,
+          query: composerTrigger.query,
+          now,
+        },
+        messages,
+      );
+      const projectItems =
+        questionAttachmentTarget === null
+          ? matchComposerProjectItems(
+              {
+                projects,
+                environmentId,
+                linkedEnvironments,
+                scratchWorkspaceRootFor,
+                query: composerTrigger.query,
+                includeWhenEmpty: workspaceEntries.entries.length === 0,
+              },
+              messages,
+            )
+          : [];
+      // An answer to an agent's question carries thread links, not machines or projects.
+      const environmentItems =
+        questionAttachmentTarget === null && offersMachines
           ? matchComposerEnvironmentItems(
               {
                 environments: mentionableEnvironments,
@@ -240,24 +258,24 @@ export function useComposerMenuItems({
               },
               messages,
             )
-          : []),
-        ...matchComposerModelItems({
-          instanceEntries: modelMentions.instanceEntries,
-          modelOptionsByInstance: modelMentions.modelOptionsByInstance,
-          query: composerTrigger.query,
-        }),
-        ...workspaceEntries.entries.map((entry) => ({
-          id: `path:${entry.kind}:${entry.path}`,
-          type: "path" as const,
-          path: entry.path,
-          pathKind: entry.kind,
-          searchTarget: workspaceEntries.searchedTarget,
-          label: basenameOfPath(entry.path).normalize("NFC"),
-          description: entry.path
-            .slice(0, Math.max(0, entry.path.lastIndexOf("/")))
-            .normalize("NFC"),
-        })),
-      ];
+          : [];
+      const modelItems = matchComposerModelItems({
+        instanceEntries: modelMentions.instanceEntries,
+        modelOptionsByInstance: modelMentions.modelOptionsByInstance,
+        query: composerTrigger.query,
+      });
+      const pathItems = workspaceEntries.entries.map((entry) => ({
+        id: `path:${entry.kind}:${entry.path}`,
+        type: "path" as const,
+        path: entry.path,
+        pathKind: entry.kind,
+        searchTarget: workspaceEntries.searchedTarget,
+        label: basenameOfPath(entry.path).normalize("NFC"),
+        description: entry.path.slice(0, Math.max(0, entry.path.lastIndexOf("/"))).normalize("NFC"),
+      }));
+      return composerTrigger.query.trim().length > 0
+        ? [...projectItems, ...threadItems, ...environmentItems, ...modelItems, ...pathItems]
+        : [...threadItems, ...environmentItems, ...modelItems, ...pathItems, ...projectItems];
     }
     if (composerTrigger.kind === "slash-command") {
       const builtInSlashCommandItems = [

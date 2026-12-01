@@ -104,7 +104,10 @@ import {
   environmentContextRecord,
   terminalContextReference,
 } from "./lib/composerContextRecords";
-import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import {
+  projectContextRecord,
+  threadContextRecord,
+} from "@t3tools/shared/composerContextReferences";
 import {
   copiedComposerAttachmentFile,
   rememberCopiedComposerAttachments,
@@ -848,6 +851,61 @@ describe("composerDraftStore environment contexts", () => {
     const store = useComposerDraftStore.getState();
     store.addEnvironmentContexts(threadRef, [vps]);
     store.setEnvironmentContexts(threadRef, []);
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)).toBeUndefined();
+  });
+});
+
+describe("composerDraftStore project contexts", () => {
+  const threadId = ThreadId.make("thread-with-project");
+  const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
+  const project = projectContextRecord(
+    scopeProjectRef(TEST_ENVIRONMENT_ID, ProjectId.make("p-1")),
+    {
+      title: "Browne [App]",
+      workspaceRoot: "/work/browne",
+    },
+  );
+
+  beforeEach(resetComposerDraftStore);
+
+  it("mentions a project once, survives persistence, and builds message context", () => {
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(threadRef, "Inspect");
+    store.addProjectContexts(threadRef, [project]);
+    store.addProjectContexts(threadRef, [{ ...project, title: "renamed" }]);
+
+    const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
+    expect(draft?.projectContexts).toEqual([project]);
+    expect(project.label).toBe("Browne App");
+    expect(draft?.prompt).toBe(
+      `Inspect [${project.label}](t3-context://v1/project/${project.contextId}) `,
+    );
+
+    const merge = useComposerDraftStore.persist.getOptions().merge!;
+    const hydrated = merge(
+      JSON.parse(
+        JSON.stringify(partializeComposerDraftStoreState(useComposerDraftStore.getState())),
+      ),
+      useComposerDraftStore.getInitialState(),
+    );
+    const restored = hydrated.draftsByThreadKey[scopedThreadKey(threadRef)];
+    expect(restored?.projectContexts).toEqual([project]);
+    expect(restored?.prompt).toBe(draft?.prompt);
+
+    expect(
+      buildMessageContext({
+        terminalContexts: [],
+        reviewComments: [],
+        previewAnnotations: [],
+        projectContexts: restored?.projectContexts ?? [],
+      })?.records,
+    ).toEqual([project]);
+  });
+
+  it("drops the chip with the record and removes an otherwise empty draft", () => {
+    const store = useComposerDraftStore.getState();
+    store.addProjectContexts(threadRef, [project]);
+    store.setProjectContexts(threadRef, []);
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)).toBeUndefined();
   });
 });

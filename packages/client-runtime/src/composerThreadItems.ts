@@ -2,17 +2,24 @@ import {
   isListedThreadLineage,
   type EnvironmentId,
   type EnvironmentMachineKind,
+  type ScopedProjectRef,
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
-import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
+import {
+  foldSearchQuery,
+  rankSearchItems,
+  scoreSearchTerms,
+  scoreThreadSearch,
+} from "@t3tools/shared/paletteSearch";
 
-import type { EnvironmentThreadShell } from "./state/models.ts";
+import type { EnvironmentProject, EnvironmentThreadShell } from "./state/models.ts";
 import { threadSearchSubject, type ThreadSearchShell } from "./state/threadSearch.ts";
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
 const COMPOSER_THREAD_RESULT_LIMIT = 5;
+const COMPOSER_PROJECT_RESULT_LIMIT = 5;
 
 export type ComposerThreadCandidate = ThreadSearchShell &
   Pick<EnvironmentThreadShell, "archivedAt" | "lineage">;
@@ -138,4 +145,84 @@ export function matchComposerEnvironmentItems(
       label: environment.label,
       description: resolve(msg("Machine", { $context: "noun, search result type" })),
     }));
+}
+
+export type ComposerProjectCandidate = Pick<
+  EnvironmentProject,
+  "id" | "environmentId" | "title" | "workspaceRoot" | "archivedAt" | "pinnedAt" | "isScratch"
+>;
+
+export interface ComposerProjectItem {
+  readonly id: string;
+  readonly type: "project";
+  readonly project: ScopedProjectRef;
+  readonly workspaceRoot: string;
+  readonly label: string;
+  readonly description: string;
+}
+
+/**
+ * Projects offered in the `@` picker on the composer's environment and linked machines.
+ * Archived and scratch projects are excluded. Bare `@` stays a file picker when files exist,
+ * or shows projects when `includeWhenEmpty` is true.
+ */
+export function matchComposerProjectItems(
+  input: {
+    projects: ReadonlyArray<ComposerProjectCandidate>;
+    environmentId: EnvironmentId;
+    linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
+    query: string;
+    scratchWorkspaceRoot?: string | null;
+    scratchWorkspaceRootFor?: (environmentId: EnvironmentId) => string | null;
+    includeWhenEmpty?: boolean;
+  },
+  resolve: MFunctionType = mFallback,
+): ComposerProjectItem[] {
+  const query = foldSearchQuery(input.query);
+  if (query.length === 0 && !input.includeWhenEmpty) return [];
+  const candidates = input.projects.filter((project) => {
+    if (
+      (project.environmentId !== input.environmentId &&
+        !input.linkedEnvironments.has(project.environmentId)) ||
+      project.archivedAt ||
+      project.isScratch
+    ) {
+      return false;
+    }
+    const scratchRoot =
+      input.scratchWorkspaceRootFor?.(project.environmentId) ??
+      (project.environmentId === input.environmentId ? input.scratchWorkspaceRoot : null);
+    return !scratchRoot || project.workspaceRoot !== scratchRoot;
+  });
+  const matched =
+    query.length === 0
+      ? [...candidates]
+          .sort(
+            (left, right) =>
+              Number(Boolean(right.pinnedAt)) - Number(Boolean(left.pinnedAt)) ||
+              left.title.localeCompare(right.title),
+          )
+          .slice(0, COMPOSER_PROJECT_RESULT_LIMIT)
+      : rankSearchItems(candidates, (project, options) =>
+          scoreSearchTerms(query, [project.title, project.workspaceRoot], options),
+        )
+          .slice(0, COMPOSER_PROJECT_RESULT_LIMIT)
+          .map(({ item }) => item);
+  return matched.map((project) => {
+    const machine =
+      project.environmentId === input.environmentId
+        ? undefined
+        : input.linkedEnvironments.get(project.environmentId);
+    return {
+      id: `project:${project.environmentId}:${project.id}`,
+      type: "project",
+      project: { environmentId: project.environmentId, projectId: project.id },
+      workspaceRoot: project.workspaceRoot,
+      label: project.title,
+      description:
+        machine === undefined
+          ? resolve(msg("Project", { $context: "noun, search result type" }))
+          : resolve(msg("Project on {machine}", { machine })),
+    };
+  });
 }

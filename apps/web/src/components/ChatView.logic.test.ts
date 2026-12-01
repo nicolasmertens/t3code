@@ -3,9 +3,13 @@ import * as session from "../state/session";
 import {
   environmentContextRecord,
   environmentContextReference,
+  projectContextReference,
   threadContextReference,
 } from "../lib/composerContextRecords";
-import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import {
+  projectContextRecord,
+  threadContextRecord,
+} from "@t3tools/shared/composerContextReferences";
 import {
   prepareRevertedMessageAttachments,
   boundAttachmentIds,
@@ -933,11 +937,16 @@ describe("waitForRevertedMessage", () => {
       );
     const drafted = thread("drafted-thread", "Drafted thread");
     const mentioned = thread("referenced-thread", "Other thread");
+    const mentionedProject = projectContextRecord(
+      { environmentId: EnvironmentId.make("env-2"), projectId: ProjectId.make("project-2") },
+      { title: "Target repo", workspaceRoot: "/repo" },
+    );
     const machine = environmentContextRecord(EnvironmentId.make("env-2"), "Build box");
     useComposerDraftStore.getState().addThreadContexts(threadRef, [drafted]);
     const draftPrompt = useComposerDraftStore.getState().getComposerDraft(threadRef)!.prompt;
     const sentPrompt = ensureInlineContextReferences("Review", [
       threadContextReference(mentioned),
+      projectContextReference(mentionedProject),
       environmentContextReference(machine),
     ]).trim();
 
@@ -950,7 +959,7 @@ describe("waitForRevertedMessage", () => {
         createdAt: "2026-03-29T00:00:10.000Z",
         updatedAt: "2026-03-29T00:00:10.000Z",
         text: sentPrompt,
-        context: { version: 1, records: [mentioned, machine] },
+        context: { version: 1, records: [mentioned, mentionedProject, machine] },
       },
       environmentId: threadRef.environmentId,
       routeThreadRef: threadRef,
@@ -985,6 +994,7 @@ describe("waitForRevertedMessage", () => {
     expect(useComposerDraftStore.getState().getComposerDraft(threadRef)).toMatchObject({
       prompt,
       threadContexts: [drafted, mentioned],
+      projectContexts: [mentionedProject],
       environmentContexts: [machine],
     });
   });
@@ -1247,6 +1257,7 @@ describe("snapshotComposerSend", () => {
       previewAnnotations: [],
       reviewComments: [],
       threadContexts: [],
+      projectContexts: [],
       environmentContexts: [],
       replyTo: null,
     });
@@ -1283,6 +1294,7 @@ describe("snapshotComposerSend", () => {
       previewAnnotations: [],
       reviewComments: [],
       threadContexts: [],
+      projectContexts: [],
       environmentContexts: [],
       replyTo,
     });
