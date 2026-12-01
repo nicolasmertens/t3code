@@ -56,6 +56,7 @@ import * as FleetPanelService from "./fleet/FleetPanelService.ts";
 import * as PullRequestHttp from "./pullRequest/http.ts";
 import * as DirectApnsService from "./push/DirectApnsService.ts";
 import * as DirectApnsHttp from "./push/directApnsHttp.ts";
+import * as BrowneMetricsHttp from "./browne/browneMetricsHttp.ts";
 import * as SpeechModelStore from "./speech/SpeechModelStore.ts";
 import * as SpeechService from "./speech/SpeechService.ts";
 import * as CloudSpeech from "./speech/CloudSpeech.ts";
@@ -926,6 +927,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
     DirectApnsHttp.layer,
+    BrowneMetricsHttp.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,

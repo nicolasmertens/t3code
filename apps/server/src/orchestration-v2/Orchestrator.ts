@@ -8813,6 +8813,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             nextProviderThreadId,
             targetRunId: runId,
             providerInstanceId: modelSelection.instanceId,
+            model: modelSelection.model,
             hasBlockingBackgroundWork: shackleBlockingBackgroundWork,
             now,
             contextHandoffService,

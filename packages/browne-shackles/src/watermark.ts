@@ -18,6 +18,33 @@ export const DEFAULT_SHACKLE_WATERMARKS: ShackleWatermarkConfig = {
   baselinePrefixPlusConclusionTokens: 17_500,
 };
 
+export type ShackleModelTier = "frontier" | "standard" | "bulk";
+
+const FRONTIER_MODEL_PATTERN = /(?:opus|orchestrator|gemini-4-neon|gpt-5-pro|\bo3(?:-pro)?\b)/i;
+const BULK_MODEL_PATTERN = /(?:deepseek|ds1017|flash|mini|haiku|grok-fast|qwen)/i;
+
+export function classifyShackleModelTier(model: string | null | undefined): ShackleModelTier {
+  if (!model) return "standard";
+  if (FRONTIER_MODEL_PATTERN.test(model)) return "frontier";
+  if (BULK_MODEL_PATTERN.test(model)) return "bulk";
+  return "standard";
+}
+
+export function resolveModelAwareWatermarks(
+  model: string | null | undefined,
+  base: ShackleWatermarkConfig = DEFAULT_SHACKLE_WATERMARKS,
+): ShackleWatermarkConfig {
+  const tier = classifyShackleModelTier(model);
+  const multiplier = tier === "frontier" ? 0.75 : tier === "bulk" ? 1.35 : 1;
+  if (multiplier === 1) return base;
+  return {
+    ...base,
+    prewarmTokens: Math.round(base.prewarmTokens * multiplier),
+    softTokens: Math.round(base.softTokens * multiplier),
+    hardTokens: Math.round(base.hardTokens * multiplier),
+  };
+}
+
 export type ShackleWatermarkReason =
   | "disabled"
   | "blocking_background_work"

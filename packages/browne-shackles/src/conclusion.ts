@@ -74,6 +74,19 @@ function dedupeAppend(
   return result.length > cap ? result.slice(result.length - cap) : result;
 }
 
+function extractUserConstraints(userText: string): ReadonlyArray<string> {
+  const lines = userText
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^[-*•\s]+/, "").trim())
+    .filter((line) => line.length >= 12);
+  const constraints = lines.filter((line) =>
+    /(?:^INV-\d+\b|^\d+[.)]\s+\S|\b(?:must|never|always|do not|don't|invariant|constraint|budget|codename|limit|header|require|forbid|locked)\b)/i.test(
+      line,
+    ),
+  );
+  return constraints.slice(0, 8).map((line) => compactLine(line, 240));
+}
+
 function extractDecisionSentences(assistantText: string): ReadonlyArray<string> {
   const lines = assistantText
     .split(/\r?\n/)
@@ -142,6 +155,7 @@ export function compileDeterministicShackleConclusion(
     switch (item.type) {
       case "user_message":
         userMessages.push(item.text);
+        newDecisions.push(...extractUserConstraints(item.text));
         break;
       case "assistant_message":
         assistantMessages.push(item.text);
@@ -190,13 +204,13 @@ export function compileDeterministicShackleConclusion(
   const initialGoal =
     priorObjective[0] ??
     (userMessages[0] !== undefined
-      ? `Initial ask: ${compactLine(userMessages[0], 260)}`
+      ? `Initial ask: ${compactLine(userMessages[0], 600)}`
       : "Continue active thread.");
   const latestAsk =
-    userMessages.length > 0 ? `Latest ask: ${compactLine(userMessages.at(-1)!, 260)}` : null;
+    userMessages.length > 0 ? `Latest ask: ${compactLine(userMessages.at(-1)!, 320)}` : null;
   const latestOutcome =
     assistantMessages.length > 0
-      ? `Latest state: ${compactLine(assistantMessages.at(-1)!, 320)}`
+      ? `Latest state: ${compactLine(assistantMessages.at(-1)!, 360)}`
       : null;
 
   const objectiveBullets = dedupeAppend(
@@ -204,7 +218,7 @@ export function compileDeterministicShackleConclusion(
     [...(latestAsk ? [latestAsk] : []), ...(latestOutcome ? [latestOutcome] : [])],
     3,
   );
-  const lockedDecisions = dedupeAppend(priorDecisions, newDecisions, 10);
+  const lockedDecisions = dedupeAppend(priorDecisions, newDecisions, 14);
   const deadEnds = dedupeAppend(priorDeadEnds, newDeadEnds, 8);
   const filesTouched = Array.from(filesTouchedSet).slice(-18);
 
