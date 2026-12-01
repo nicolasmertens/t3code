@@ -65,6 +65,7 @@ export interface UiProjectState {
   projectTagAutoRules: ProjectTagAutoRule[];
   projectTagSettingsSyncedAt: string | null;
   sidebarProjectScopeActiveOnly: boolean;
+  sidebarThreadTagFilter: string | null;
 }
 
 export interface UiThreadState {
@@ -96,6 +97,7 @@ const initialState: UiState = {
   projectTagAutoRules: [],
   projectTagSettingsSyncedAt: null,
   sidebarProjectScopeActiveOnly: false,
+  sidebarThreadTagFilter: null,
   threadLastVisitedAtById: {},
   defaultAdvertisedEndpointKey: null,
   pullRequestMergeMethod: "merge",
@@ -247,6 +249,7 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
       typeof parsed.sidebarProjectScopeActiveOnly === "boolean"
         ? parsed.sidebarProjectScopeActiveOnly
         : initialState.sidebarProjectScopeActiveOnly,
+    sidebarThreadTagFilter: null,
     pullRequestMergeMethod: isPullRequestMergeMethod(parsed.pullRequestMergeMethod)
       ? parsed.pullRequestMergeMethod
       : initialState.pullRequestMergeMethod,
@@ -566,6 +569,27 @@ function setProjectsExpandedBatch(
   return changed ? { ...state, projectExpandedById } : state;
 }
 
+export function setSidebarThreadTagFilter(state: UiState, tag: string | null): UiState {
+  const nextFilter = tag === null ? null : normalizeProjectTag(tag);
+  return state.sidebarThreadTagFilter === nextFilter
+    ? state
+    : { ...state, sidebarThreadTagFilter: nextFilter };
+}
+
+export function toggleSidebarThreadTagFilter(state: UiState, tag: string): UiState {
+  const normalized = normalizeProjectTag(tag);
+  if (!normalized) {
+    return state;
+  }
+  const isSameFilter =
+    state.sidebarThreadTagFilter !== null &&
+    state.sidebarThreadTagFilter.toLowerCase() === normalized.toLowerCase();
+  return {
+    ...state,
+    sidebarThreadTagFilter: isSameFilter ? null : normalized,
+  };
+}
+
 interface UiStateStore extends UiState {
   markThreadVisited: (threadId: string, visitedAt: string) => void;
   markThreadUnread: (threadId: string, latestTurnCompletedAt: string | null | undefined) => void;
@@ -585,6 +609,8 @@ interface UiStateStore extends UiState {
     readonly syncedAt?: string | null | undefined;
   }) => void;
   setSidebarProjectScopeActiveOnly: (enabled: boolean) => void;
+  setSidebarThreadTagFilter: (tag: string | null) => void;
+  toggleSidebarThreadTagFilter: (tag: string) => void;
   setPullRequestMergeMethod: (method: PullRequestMergeMethod) => void;
   setProjectExpanded: (projectIds: string | readonly string[], expanded: boolean) => void;
   setProjectsExpandedBatch: (entries: ReadonlyArray<readonly [readonly string[], boolean]>) => void;
@@ -634,6 +660,8 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
         ? state
         : { ...state, sidebarProjectScopeActiveOnly: enabled },
     ),
+  setSidebarThreadTagFilter: (tag) => set((state) => setSidebarThreadTagFilter(state, tag)),
+  toggleSidebarThreadTagFilter: (tag) => set((state) => toggleSidebarThreadTagFilter(state, tag)),
   setPullRequestMergeMethod: (method) => set((state) => setPullRequestMergeMethod(state, method)),
   setProjectExpanded: (projectIds, expanded) =>
     set((state) => setProjectExpanded(state, projectIds, expanded)),

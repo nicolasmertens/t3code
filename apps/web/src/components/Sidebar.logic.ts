@@ -2,7 +2,10 @@ import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
-import { threadMatchesAnyProjectTag } from "@t3tools/client-runtime/state/project-tags";
+import {
+  normalizeProjectTag,
+  threadMatchesAnyProjectTag,
+} from "@t3tools/client-runtime/state/project-tags";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
 import * as React from "react";
@@ -607,6 +610,19 @@ export function isThreadInSidebarProjectScope(input: {
   return threadMatchesAnyProjectTag(input.tags, input.scopedThreadTags);
 }
 
+export function threadMatchesTagFilter(input: {
+  readonly threadTags?: readonly string[] | undefined;
+  readonly projectTags?: readonly string[] | undefined;
+  readonly tagFilter: string | null | undefined;
+}): boolean {
+  const normalizedFilter = input.tagFilter ? normalizeProjectTag(input.tagFilter) : null;
+  if (normalizedFilter === null) return true;
+  const targetLower = normalizedFilter.toLowerCase();
+  const matchesList = (tags: readonly string[] | undefined): boolean =>
+    tags?.some((raw) => normalizeProjectTag(raw)?.toLowerCase() === targetLower) === true;
+  return matchesList(input.threadTags) || matchesList(input.projectTags);
+}
+
 /**
  * `delegatedUnderParent` holds the tasks linked environments run for a thread
  * the sidebar lists, by thread key; they show under that thread, as subagents do.
@@ -623,10 +639,13 @@ export function filterSidebarV2VisibleThreads<
   options?: {
     readonly scopedThreadTags?: ReadonlySet<string> | null | undefined;
     readonly scratchProjectKeys?: ReadonlySet<string> | undefined;
+    readonly threadTagFilter?: string | null | undefined;
+    readonly effectiveTagsByProjectRefKey?: ReadonlyMap<string, readonly string[]> | undefined;
   },
 ): T[] {
-  return threads.filter(
-    (thread) =>
+  return threads.filter((thread) => {
+    const projectKey = `${thread.environmentId}:${thread.projectId}`;
+    return (
       thread.archivedAt === null &&
       !isShownUnderParent(
         { environmentId: thread.environmentId, threadId: thread.id },
@@ -634,13 +653,19 @@ export function filterSidebarV2VisibleThreads<
         delegatedUnderParent,
       ) &&
       isThreadInSidebarProjectScope({
-        projectKey: `${thread.environmentId}:${thread.projectId}`,
+        projectKey,
         tags: thread.tags,
         scopedProjectKeys,
         scopedThreadTags: options?.scopedThreadTags,
         scratchProjectKeys: options?.scratchProjectKeys,
-      }),
-  );
+      }) &&
+      threadMatchesTagFilter({
+        threadTags: thread.tags,
+        projectTags: options?.effectiveTagsByProjectRefKey?.get(projectKey),
+        tagFilter: options?.threadTagFilter,
+      })
+    );
+  });
 }
 
 export function buildBulkTitleRegenerationContextMenuItem(input: {

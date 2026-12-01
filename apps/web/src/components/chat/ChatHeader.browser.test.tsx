@@ -96,8 +96,10 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
   useThreadActionMenu: () => ({ openMenu, closeMenu: () => {} }),
 }));
 
+import appCss from "../../index.css?inline";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { toastManager } from "~/components/ui/toast";
+import { useUiStateStore } from "~/uiStateStore";
 import { makeThreadFixture } from "../../test-fixtures";
 import { render, stubGlobal } from "../../../test/render";
 import { ChatHeader } from "./ChatHeader";
@@ -579,4 +581,76 @@ it("moves a draft thread to another project from the header breadcrumb while kee
     expect(session?.projectId).toBe(betaProject.id);
     expect(session?.tags).toEqual(["MRTNS"]);
   });
+});
+
+it("renders unclipped -15deg monochrome header tags that toggle click-to-filter separately from hover remove", async () => {
+  using _persisted = setupPersisted();
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+
+  const prevUiState = useUiStateStore.getState();
+  stack.defer(() => useUiStateStore.setState(prevUiState, true));
+  useUiStateStore.setState({ ...prevUiState, sidebarThreadTagFilter: null });
+
+  const environmentId = EnvironmentId.make("environment");
+  const regularProject = makeProjectFixture({
+    id: "regular",
+    environmentId,
+    title: "Core Repo",
+    workspaceRoot: "/workspace/core",
+  });
+
+  await using screen = await render(
+    <ChatHeader
+      activeThreadEnvironmentId={environmentId}
+      activeThreadId={ThreadId.make("thread")}
+      activeThreadTitle="Header tag continuity"
+      activeThreadTags={["MRTNS", "Docs"]}
+      isServerThread
+      activeProject={regularProject}
+      parentThreadLink={null}
+      onOpenThread={() => {}}
+      rightPanelOpen={false}
+      onNewThreadInProject={() => {}}
+    />,
+  );
+
+  const breadcrumbNav = screen.container.querySelector<HTMLElement>(
+    "nav[aria-label='Thread breadcrumb']",
+  );
+  expect(breadcrumbNav).not.toBeNull();
+  expect(getComputedStyle(breadcrumbNav!).overflow).toBe("visible");
+
+  const pillWrapper = screen.container.querySelector<HTMLElement>('[data-angled-tag="MRTNS"]')!;
+  const pillFilterButton = screen.container.querySelector<HTMLElement>(
+    '[data-angled-tag-button="MRTNS"]',
+  )!;
+  expect(getComputedStyle(pillWrapper).transform).not.toBe("none");
+
+  await userEvent.click(pillFilterButton);
+  expect(useUiStateStore.getState().sidebarThreadTagFilter).toBe("MRTNS");
+  await vi.waitFor(() => {
+    expect(pillWrapper.getAttribute("data-active-filter")).toBe("true");
+    expect(pillFilterButton.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  await userEvent.click(pillFilterButton);
+  expect(useUiStateStore.getState().sidebarThreadTagFilter).toBeNull();
+  expect(pillWrapper.getAttribute("data-active-filter")).toBeNull();
+
+  await userEvent.hover(pillWrapper);
+  const removeButton = screen.getByRole("button", { name: "Remove tag MRTNS" });
+  await expect.element(removeButton).toBeVisible();
+  await userEvent.click(removeButton);
+  await vi.waitFor(() => {
+    expect(persisted.tagCalls).toContainEqual({
+      threadId: "thread",
+      tag: "MRTNS",
+      tagged: false,
+    });
+  });
+  expect(useUiStateStore.getState().sidebarThreadTagFilter).toBeNull();
 });

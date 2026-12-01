@@ -46,6 +46,7 @@ import {
   groupSidebarThreadsByProject,
   resolveSidebarFolderDot,
   sidebarFolderExpansionKeys,
+  threadMatchesTagFilter,
   withoutRemovedCheckout,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -2043,5 +2044,68 @@ describe("filterSidebarV2VisibleThreads with scopedThreadTags", () => {
       scratchProjectKeys: scratchKeys,
     });
     expect(visible.map((t) => t.id)).toEqual(["in-project", "scratch-mrtns"]);
+  });
+});
+
+describe("threadMatchesTagFilter & filterSidebarV2VisibleThreads with threadTagFilter", () => {
+  const env = EnvironmentId.make("local");
+  const makeThread = (id: string, projectId: string, tags?: string[]) => ({
+    id: ThreadId.make(id),
+    projectId: ProjectId.make(projectId),
+    environmentId: env,
+    archivedAt: null,
+    lineage: { rootThreadId: ThreadId.make(id), parentThreadId: null, relationshipToParent: null },
+    ...(tags ? { tags } : {}),
+  });
+
+  it("matches thread.tags or effective project tags case-insensitively", () => {
+    expect(
+      threadMatchesTagFilter({
+        threadTags: ["MRTNS"],
+        projectTags: [],
+        tagFilter: "mrtns",
+      }),
+    ).toBe(true);
+    expect(
+      threadMatchesTagFilter({
+        threadTags: undefined,
+        projectTags: ["VAT-2026"],
+        tagFilter: "#vat-2026",
+      }),
+    ).toBe(true);
+    expect(
+      threadMatchesTagFilter({
+        threadTags: ["INFRA"],
+        projectTags: ["MUBO"],
+        tagFilter: "MRTNS",
+      }),
+    ).toBe(false);
+    expect(
+      threadMatchesTagFilter({
+        threadTags: undefined,
+        projectTags: undefined,
+        tagFilter: null,
+      }),
+    ).toBe(true);
+  });
+
+  it("filters threads by either explicit thread tags or effective project tags", () => {
+    const effectiveTagsByProjectRefKey = new Map<string, readonly string[]>([
+      [`${env}:proj-mrtns`, ["MRTNS", "INFRA"]],
+      [`${env}:proj-other`, ["OTHER"]],
+    ]);
+    const threads = [
+      makeThread("proj-match", "proj-mrtns"),
+      makeThread("thread-match-case", "proj-other", ["mrtns"]),
+      makeThread("scratch-match", "scratch", ["#MRTNS"]),
+      makeThread("non-match", "proj-other", ["OTHER"]),
+      makeThread("untagged", "scratch"),
+    ];
+
+    const visible = filterSidebarV2VisibleThreads(threads, null, new Set(), {
+      threadTagFilter: "MRTNS",
+      effectiveTagsByProjectRefKey,
+    });
+    expect(visible.map((t) => t.id)).toEqual(["proj-match", "thread-match-case", "scratch-match"]);
   });
 });

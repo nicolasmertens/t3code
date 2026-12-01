@@ -240,6 +240,7 @@ import {
   sortPinnedThreadsForSidebar,
   sortThreadsForSidebar,
   sortWorkingThreadsBySend,
+  threadMatchesTagFilter,
   useSnoozeWakeClock,
   threadShortcutContext,
   useThreadJumpHintsVisible,
@@ -402,6 +403,7 @@ const sidebarProviderEntriesAtom = Atom.make((get) => {
 const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Map();
 const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
 const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
+const EMPTY_PROJECT_TAGS: readonly string[] = Object.freeze([]);
 
 const SETTLED_TAIL_INITIAL_COUNT = 10;
 const SETTLED_TAIL_PAGE_COUNT = 25;
@@ -426,6 +428,8 @@ interface SidebarThreadPartitionInput {
   readonly threads: readonly EnvironmentThreadShell[];
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly scopedThreadTags: ReadonlySet<string> | null;
+  readonly threadTagFilter: string | null;
+  readonly effectiveTagsByProjectRefKey: ReadonlyMap<string, readonly string[]>;
   readonly scratchProjectKeys: ReadonlySet<string>;
   /** Tasks linked environments run for a listed thread; they show under it. */
   readonly delegatedUnderParent: ReadonlySet<string>;
@@ -495,6 +499,8 @@ function useSidebarThreads(input: {
   readonly projectScopeKey: string | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly scopedThreadTags: ReadonlySet<string> | null;
+  readonly threadTagFilter: string | null;
+  readonly effectiveTagsByProjectRefKey: ReadonlyMap<string, readonly string[]>;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
@@ -517,6 +523,8 @@ function useSidebarThreads(input: {
     projectScopeKey,
     scopedProjectKeys,
     scopedThreadTags,
+    threadTagFilter,
+    effectiveTagsByProjectRefKey,
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
@@ -579,6 +587,8 @@ function useSidebarThreads(input: {
     threads,
     scopedProjectKeys,
     scopedThreadTags,
+    threadTagFilter,
+    effectiveTagsByProjectRefKey,
     scratchProjectKeys,
     delegatedUnderParent,
     serverConfigs,
@@ -620,7 +630,9 @@ function useSidebarThreads(input: {
   const listedSettledThreads = settledThreads.filter(olderSettledShelf.isListed);
   useOlderSettledShelfGrowth(olderSettledShelf, listedSettledThreads);
   const settledCount =
-    settledThreads.length + olderSettledShelf.unloadedCount(partition.visibleThreads);
+    threadTagFilter !== null
+      ? settledThreads.length
+      : settledThreads.length + olderSettledShelf.unloadedCount(partition.visibleThreads);
   const visibleSettledThreads = (() => {
     const visible = listedSettledThreads.slice(0, settledVisibleCount);
     if (
@@ -730,7 +742,7 @@ function useSidebarThreads(input: {
           const grouped = groupSidebarThreadsByProject(
             folderGroups,
             filteredActiveThreads,
-            triageFilter === "all" ? keepEmpty : () => false,
+            triageFilter === "all" && threadTagFilter === null ? keepEmpty : () => false,
           );
           const ordered = urgencyOrder
             ? sortProjectFoldersByUrgency(grouped, partition.snoozeNow, localLastVisitedAtById)
@@ -901,6 +913,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   const visible = filterSidebarV2VisibleThreads(threads, scopedProjectKeys, delegatedUnderParent, {
     scopedThreadTags,
     scratchProjectKeys,
+    threadTagFilter: input.threadTagFilter,
+    effectiveTagsByProjectRefKey: input.effectiveTagsByProjectRefKey,
   });
   const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
   const pinned: EnvironmentThreadShell[] = [];
@@ -1324,6 +1338,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const setSidebarProjectScopeActiveOnly = useUiStateStore(
     (store) => store.setSidebarProjectScopeActiveOnly,
   );
+  const sidebarThreadTagFilter = useUiStateStore((store) => store.sidebarThreadTagFilter);
+  const setSidebarThreadTagFilter = useUiStateStore((store) => store.setSidebarThreadTagFilter);
   const {
     tagsByProjectKey,
     autoRules: projectTagAutoRules,
@@ -1472,6 +1488,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ] as const,
     ),
   );
+  const effectiveTagsByProjectRefKey = new Map<string, readonly string[]>();
+  for (const group of scopeGroups) {
+    const groupTags = effectiveTagsByProjectKey.get(group.projectKey) ?? EMPTY_PROJECT_TAGS;
+    if (groupTags.length === 0) continue;
+    for (const memberRef of group.memberProjectRefs) {
+      effectiveTagsByProjectRefKey.set(
+        `${memberRef.environmentId}:${memberRef.projectId}`,
+        groupTags,
+      );
+    }
+  }
   const tagSummaries = collectProjectTagSummaries(
     tagCandidates,
     tagsByProjectKey,
@@ -1641,13 +1668,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ) {
         continue;
       }
+      const draftProjectKey = `${session.environmentId}:${session.projectId}`;
       if (
         !isThreadInSidebarProjectScope({
-          projectKey: `${session.environmentId}:${session.projectId}`,
+          projectKey: draftProjectKey,
           tags: session.tags,
           scopedProjectKeys,
           scopedThreadTags,
           scratchProjectKeys,
+        })
+      ) {
+        continue;
+      }
+      if (
+        !threadMatchesTagFilter({
+          threadTags: session.tags,
+          projectTags: effectiveTagsByProjectRefKey.get(draftProjectKey),
+          tagFilter: sidebarThreadTagFilter,
         })
       ) {
         continue;
@@ -1775,6 +1812,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectScopeKey,
     scopedProjectKeys,
     scopedThreadTags,
+    threadTagFilter: sidebarThreadTagFilter,
+    effectiveTagsByProjectRefKey,
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
@@ -2065,7 +2104,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopedProjectKeys,
     routeDraftIdForRows,
     draftTerminalLabels,
-    { scopedThreadTags, scratchProjectKeys },
+    {
+      scopedThreadTags,
+      scratchProjectKeys,
+      threadTagFilter: sidebarThreadTagFilter,
+      effectiveTagsByProjectRefKey,
+    },
   );
   // Draft rows sit above the threads, so jumps and traversal reach them first.
   // Search hides them, so they drop out while it is open.
@@ -2838,6 +2882,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     sidebarListItemsKey,
     groupMode,
     triageFilter,
+    sidebarThreadTagFilter ?? "",
     projectFolders
       ?.map((folder) => `${folder.group.projectKey}:${folder.threads.length}`)
       .join("\n") ?? "",
@@ -4265,11 +4310,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 />
               }
               triageBar={
-                isGroupedMode && !isSearchingThreads ? (
+                !isSearchingThreads && (isGroupedMode || sidebarThreadTagFilter !== null) ? (
                   <SidebarTriageFilterBar
                     filter={triageFilter}
                     counts={triageCounts}
-                    onFilterChange={setTriageFilter}
+                    showTriageChips={isGroupedMode}
+                    activeTagFilter={sidebarThreadTagFilter}
+                    onFilterChange={(nextFilter) => {
+                      setTriageFilter(nextFilter);
+                      if (nextFilter === "all" && sidebarThreadTagFilter !== null) {
+                        setSidebarThreadTagFilter(null);
+                      }
+                    }}
+                    onClearTagFilter={() => setSidebarThreadTagFilter(null)}
                   />
                 ) : null
               }
@@ -4856,6 +4909,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     <T>Add project</T>
                   </button>
                 </>
+              ) : sidebarThreadTagFilter !== null || triageFilter !== "all" ? (
+                <>
+                  <span>
+                    <T>No threads match this filter</T>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTriageFilter("all");
+                      setSidebarThreadTagFilter(null);
+                    }}
+                    className="inline-flex cursor-pointer items-center rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                  >
+                    <T>Show all</T>
+                  </button>
+                </>
               ) : scopedProjectGroups.length > 0 ? (
                 <>
                   <span>
@@ -5024,6 +5093,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 `${thread.environmentId}:${thread.projectId}`,
                               ) ?? null
                             }
+                            projectTags={
+                              effectiveTagsByProjectRefKey.get(
+                                `${thread.environmentId}:${thread.projectId}`,
+                              ) ?? EMPTY_PROJECT_TAGS
+                            }
                             providerEntryByInstanceId={
                               providerEntriesByEnvironment.get(thread.environmentId) ??
                               EMPTY_PROVIDER_ENTRIES
@@ -5141,7 +5215,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           continue;
                         }
                         if (projectFolders !== null && item.marker === "active-placeholder") {
-                          if (projectFolders.length === 0 && triageFilter !== "all") {
+                          if (
+                            projectFolders.length === 0 &&
+                            (triageFilter !== "all" || sidebarThreadTagFilter !== null)
+                          ) {
                             items.push(
                               <li
                                 key="triage-filter-empty"
@@ -5152,7 +5229,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={() => setTriageFilter("all")}
+                                  onClick={() => {
+                                    setTriageFilter("all");
+                                    setSidebarThreadTagFilter(null);
+                                  }}
                                   className="inline-flex cursor-pointer items-center rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
                                 >
                                   <T>Show all</T>
@@ -5214,7 +5294,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           continue;
                         }
                         if (statusGroups !== null && item.marker === "active-placeholder") {
-                          if (statusGroups.length === 0 && triageFilter !== "all") {
+                          if (
+                            statusGroups.length === 0 &&
+                            (triageFilter !== "all" || sidebarThreadTagFilter !== null)
+                          ) {
                             items.push(
                               <li
                                 key="triage-filter-empty"
@@ -5225,7 +5308,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={() => setTriageFilter("all")}
+                                  onClick={() => {
+                                    setTriageFilter("all");
+                                    setSidebarThreadTagFilter(null);
+                                  }}
                                   className="inline-flex cursor-pointer items-center rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
                                 >
                                   <T>Show all</T>

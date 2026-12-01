@@ -276,10 +276,7 @@ export const ChatHeader = memo(function ChatHeader({
       )}
       onContextMenu={handleHeaderContextMenu}
     >
-      <WorkspaceBreadcrumb
-        ariaLabel={gt("Thread breadcrumb")}
-        className="flex-1 overflow-clip [overflow-clip-margin:2px]"
-      >
+      <WorkspaceBreadcrumb ariaLabel={gt("Thread breadcrumb")} className="flex-1 overflow-visible">
         {activeProject ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">

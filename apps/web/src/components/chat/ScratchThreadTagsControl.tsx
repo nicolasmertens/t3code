@@ -20,6 +20,8 @@ import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
+import { useUiStateStore } from "~/uiStateStore";
+import { AngledThreadTagStack } from "../sidebar/AngledThreadTagStack";
 import { ProjectTagInlineEditor } from "../sidebar/ProjectTagInlineEditor";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -47,6 +49,10 @@ export function ScratchThreadTagsControl(props: ScratchThreadTagsControlProps) {
   const setThreadTag = useOrchestrationCommand(threadEnvironment.setTag, {
     reportFailure: false,
   });
+  const isHeader = props.variant === "header";
+  const activeTagFilter = useUiStateStore((state) =>
+    isHeader && props.tags.length > 0 ? state.sidebarThreadTagFilter : null,
+  );
 
   const handleAddTag = (rawTag: string) => {
     const normalized = normalizeProjectTag(rawTag);
@@ -131,11 +137,9 @@ export function ScratchThreadTagsControl(props: ScratchThreadTagsControlProps) {
     return null;
   }
 
-  const isHeader = props.variant === "header";
   const targetLabel = props.targetLabel ?? gt("No project");
-  const pillClassName = isHeader
-    ? "inline-flex max-w-full items-center gap-1 rounded border border-border/70 bg-secondary/75 px-1.5 py-0.5 text-2xs font-medium leading-none text-secondary-foreground"
-    : "inline-flex max-w-full items-center gap-1 rounded-md border border-border/80 bg-secondary/80 px-2 py-0.5 text-xs font-medium text-secondary-foreground";
+  const pillClassName =
+    "inline-flex max-w-full items-center gap-1 rounded-md border border-border/80 bg-secondary/80 px-2 py-0.5 text-xs font-medium text-secondary-foreground";
   const triggerAriaLabel =
     props.tags.length > 0 ? gt("Edit tags for {project}", { project: targetLabel }) : gt("Add tag");
 
@@ -144,31 +148,40 @@ export function ScratchThreadTagsControl(props: ScratchThreadTagsControlProps) {
       data-scratch-thread-tags={props.variant}
       className={cn(
         "pointer-events-auto inline-flex items-center gap-1",
-        isHeader ? "shrink-0 flex-nowrap [-webkit-app-region:no-drag]" : "flex-wrap",
+        isHeader
+          ? "min-w-0 max-w-full shrink-0 flex-nowrap gap-1.5 overflow-visible [-webkit-app-region:no-drag]"
+          : "flex-wrap",
       )}
     >
-      {props.tags.map((tag) => (
-        <span key={tag} className={pillClassName}>
-          <TagIcon className="size-2.5 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="max-w-32 truncate">{tag}</span>
-          {props.canEdit ? (
-            <button
-              type="button"
-              aria-label={gt("Remove tag {tag}", { tag })}
-              onClick={(event) => {
-                event.stopPropagation();
-                handleRemoveTag(tag);
-              }}
-              className={cn(
-                "inline-flex size-3.5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                isHeader && "[-webkit-app-region:no-drag]",
-              )}
-            >
-              <XIcon className="size-2.5" aria-hidden />
-            </button>
-          ) : null}
-        </span>
-      ))}
+      {isHeader ? (
+        <AngledThreadTagStack
+          tags={props.tags}
+          variant="header"
+          activeFilterTag={activeTagFilter}
+          onTagClick={(tag) => useUiStateStore.getState().toggleSidebarThreadTagFilter(tag)}
+          onRemoveTag={props.canEdit ? handleRemoveTag : undefined}
+        />
+      ) : (
+        props.tags.map((tag) => (
+          <span key={tag} className={pillClassName}>
+            <TagIcon className="size-2.5 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="max-w-32 truncate">{tag}</span>
+            {props.canEdit ? (
+              <button
+                type="button"
+                aria-label={gt("Remove tag {tag}", { tag })}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  handleRemoveTag(tag);
+                }}
+                className="inline-flex size-3.5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              >
+                <XIcon className="size-2.5" aria-hidden />
+              </button>
+            ) : null}
+          </span>
+        ))
+      )}
       {showTrigger ? (
         <Popover open={open} onOpenChange={setOpen}>
           <Tooltip disabled={open}>

@@ -1131,3 +1131,185 @@ describe("sidebar project tag filtering with No project threads", () => {
     await expect.element(screen.getByText("Scratch Plain")).not.toBeInTheDocument();
   });
 });
+
+describe("sidebar monochrome angled tag stack and click-to-filter", () => {
+  it("clicks a row tag pill to filter threads across thread and project tags without navigating, preserves attached fillets, and clears via chip", async () => {
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+
+    const prevSettings = getClientSettings();
+    const prevUiState = useUiStateStore.getState();
+    stack.defer(() => __setClientSettingsForTests(prevSettings));
+    stack.defer(() => useUiStateStore.setState(prevUiState, true));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+
+    const { local, activeProject, scratchProject } = setupScratchEnvironment(stack);
+    const taggedProject = project("tagged-project");
+    vi.mocked(useProjects).mockReturnValue([activeProject, taggedProject, scratchProject]);
+
+    const groupingSettings = selectProjectGroupingSettings(DEFAULT_CLIENT_SETTINGS);
+    const taggedProjectKey = deriveLogicalProjectKeyFromSettings(taggedProject, groupingSettings);
+    useUiStateStore.setState({
+      ...prevUiState,
+      projectTagsByKey: { [taggedProjectKey]: ["mrtns"] },
+      sidebarProjectScopeKeys: [],
+      sidebarGroupMode: null,
+      sidebarThreadTagFilter: null,
+    });
+
+    const threadWithDirectTag = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("direct-tag-thread"),
+      projectId: activeProject.id,
+      title: "Direct MRTNS thread",
+      tags: ["MRTNS"],
+    });
+    const threadWithProjectTag = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("project-tag-thread"),
+      projectId: taggedProject.id,
+      title: "Inherited mrtns thread",
+    });
+    const threadWithOtherTag = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("other-tag-thread"),
+      projectId: activeProject.id,
+      title: "Other Infra thread",
+      tags: ["Infra"],
+    });
+    const routeThreadRef = scopeThreadRef(local, threadWithDirectTag.id);
+
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      threadWithDirectTag,
+      threadWithProjectTag,
+      threadWithOtherTag,
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: routeThreadRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: threadWithDirectTag,
+      defaultProjectRef: scopeProjectRef(activeProject.environmentId, activeProject.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/local/direct-tag-thread" },
+    );
+    const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+
+    const activeRowEl = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="local:direct-tag-thread"]',
+    )!;
+    const activeLiEl = activeRowEl.closest("li")!;
+    expect(getComputedStyle(activeRowEl).overflow).toBe("visible");
+    expect(activeRowEl.querySelectorAll('svg[viewBox="0 0 10 10"]')).toHaveLength(2);
+
+    await userEvent.hover(activeLiEl);
+    expect(getComputedStyle(activeLiEl).zIndex).toBe("30");
+
+    const mrtnsPill = activeRowEl.querySelector<HTMLElement>('[data-angled-tag="MRTNS"]')!;
+    expect(getComputedStyle(mrtnsPill).transform).not.toBe("none");
+
+    await userEvent.click(mrtnsPill);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(useUiStateStore.getState().sidebarThreadTagFilter).toBe("MRTNS");
+
+    await expect.element(screen.getByText("Direct MRTNS thread").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Inherited mrtns thread").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Other Infra thread")).not.toBeInTheDocument();
+
+    const activeFilterChip = screen.getByTestId("sidebar-triage-chip-tag");
+    await expect.element(activeFilterChip).toBeInTheDocument();
+    expect(
+      screen.container
+        .querySelector('[data-sidebar-row="local:direct-tag-thread"] [data-angled-tag="MRTNS"]')
+        ?.getAttribute("data-active-filter"),
+    ).toBe("true");
+    expect(
+      screen.container
+        .querySelector('[data-sidebar-row="local:project-tag-thread"] [data-angled-tag="mrtns"]')
+        ?.getAttribute("data-active-filter"),
+    ).toBe("true");
+
+    await userEvent.click(activeFilterChip);
+    expect(useUiStateStore.getState().sidebarThreadTagFilter).toBeNull();
+    await expect.element(screen.getByText("Other Infra thread").first()).toBeInTheDocument();
+  });
+
+  it("clears tag filter alongside grouped triage chips when clicking All", async () => {
+    using stack = new DisposableStack();
+    const prevSettings = getClientSettings();
+    const prevUiState = useUiStateStore.getState();
+    stack.defer(() => __setClientSettingsForTests(prevSettings));
+    stack.defer(() => useUiStateStore.setState(prevUiState, true));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+
+    const { local, activeProject, scratchProject } = setupScratchEnvironment(stack);
+    const groupingSettings = selectProjectGroupingSettings(DEFAULT_CLIENT_SETTINGS);
+    const activeProjectKey = deriveLogicalProjectKeyFromSettings(activeProject, groupingSettings);
+    useUiStateStore.setState({
+      ...prevUiState,
+      sidebarProjectScopeKeys: [],
+      sidebarGroupMode: "project",
+      sidebarThreadTagFilter: null,
+      projectExpandedById: { [`project:${activeProjectKey}`]: true },
+    });
+
+    const taggedThread = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("grouped-tagged"),
+      projectId: activeProject.id,
+      title: "Grouped Docs thread",
+      tags: ["Docs"],
+    });
+    const otherThread = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("grouped-other"),
+      projectId: activeProject.id,
+      title: "Grouped Plain thread",
+    });
+    const routeThreadRef = scopeThreadRef(local, taggedThread.id);
+
+    vi.mocked(useProjects).mockReturnValue([activeProject, scratchProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([taggedThread, otherThread]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: routeThreadRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: taggedThread,
+      defaultProjectRef: scopeProjectRef(activeProject.environmentId, activeProject.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/local/grouped-tagged" },
+    );
+
+    const docsPill = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="local:grouped-tagged"] [data-angled-tag="Docs"]',
+    )!;
+    await userEvent.click(docsPill);
+
+    await expect.element(screen.getByTestId("sidebar-triage-chip-tag")).toBeInTheDocument();
+    await expect.element(screen.getByText("Grouped Docs thread").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Grouped Plain thread")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId("sidebar-triage-chip-all"));
+    expect(useUiStateStore.getState().sidebarThreadTagFilter).toBeNull();
+    await expect.element(screen.getByText("Grouped Plain thread").first()).toBeInTheDocument();
+  });
+});

@@ -6,6 +6,8 @@ import {
   LayersIcon,
   ListIcon,
   Minimize2Icon,
+  TagIcon,
+  XIcon,
 } from "lucide-react";
 
 import { cn } from "~/lib/utils";
@@ -193,9 +195,14 @@ export function SidebarTriageFilterBar(props: {
     readonly done: number;
     readonly noProject: number;
   };
+  showTriageChips?: boolean | undefined;
+  activeTagFilter?: string | null | undefined;
   onFilterChange: (filter: SidebarTriageFilter) => void;
+  onClearTagFilter?: (() => void) | undefined;
 }) {
   const gt = useGT();
+  const showTriageChips = props.showTriageChips ?? true;
+  const activeTagFilter = props.activeTagFilter?.trim() || null;
   const chips: Array<{
     readonly id: SidebarTriageFilter;
     readonly label: string;
@@ -207,7 +214,7 @@ export function SidebarTriageFilterBar(props: {
       label: gt("All", { $context: "sidebar triage filter chip" }),
       count: props.counts.all,
     },
-    ...(props.counts.attention > 0 || props.filter === "attention"
+    ...(showTriageChips && (props.counts.attention > 0 || props.filter === "attention")
       ? [
           {
             id: "attention" as const,
@@ -217,7 +224,7 @@ export function SidebarTriageFilterBar(props: {
           },
         ]
       : []),
-    ...(props.counts.done > 0 || props.filter === "done"
+    ...(showTriageChips && (props.counts.done > 0 || props.filter === "done")
       ? [
           {
             id: "done" as const,
@@ -227,7 +234,7 @@ export function SidebarTriageFilterBar(props: {
           },
         ]
       : []),
-    ...(props.counts.noProject > 0 || props.filter === "no-project"
+    ...(showTriageChips && (props.counts.noProject > 0 || props.filter === "no-project")
       ? [
           {
             id: "no-project" as const,
@@ -238,8 +245,8 @@ export function SidebarTriageFilterBar(props: {
       : []),
   ];
 
-  // If only "All" would show (no attention, done, or no-project items), keep the header quiet.
-  if (chips.length <= 1) return null;
+  // If only "All" would show (no attention, done, no-project items, or tag filter), keep the header quiet.
+  if (chips.length <= 1 && activeTagFilter === null) return null;
 
   return (
     <div
@@ -249,14 +256,24 @@ export function SidebarTriageFilterBar(props: {
       className="mt-1.5 flex flex-wrap items-center gap-1"
     >
       {chips.map((chip) => {
-        const active = props.filter === chip.id;
+        const active =
+          chip.id === "all"
+            ? props.filter === "all" && activeTagFilter === null
+            : props.filter === chip.id;
         return (
           <button
             key={chip.id}
             type="button"
             data-testid={`sidebar-triage-chip-${chip.id}`}
             aria-pressed={active}
-            onClick={() => props.onFilterChange(active && chip.id !== "all" ? "all" : chip.id)}
+            onClick={() => {
+              if (chip.id === "all") {
+                props.onFilterChange("all");
+                props.onClearTagFilter?.();
+                return;
+              }
+              props.onFilterChange(active ? "all" : chip.id);
+            }}
             className={cn(
               "inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-2xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
               active
@@ -276,6 +293,20 @@ export function SidebarTriageFilterBar(props: {
           </button>
         );
       })}
+      {activeTagFilter !== null ? (
+        <button
+          type="button"
+          data-testid="sidebar-triage-chip-tag"
+          aria-pressed
+          aria-label={gt("Clear tag filter {tag}", { tag: activeTagFilter })}
+          onClick={() => props.onClearTagFilter?.()}
+          className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border border-sidebar-foreground bg-sidebar-foreground px-2 py-0.5 text-2xs font-medium text-sidebar transition-colors outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          <TagIcon className="size-2.5 shrink-0" aria-hidden />
+          <span className="max-w-28 truncate">{activeTagFilter}</span>
+          <XIcon className="size-2.5 shrink-0 opacity-75" aria-hidden />
+        </button>
+      ) : null}
     </div>
   );
 }
