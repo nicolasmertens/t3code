@@ -1,4 +1,5 @@
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
+import { isAntigravityBrokenHistoryFailure } from "../provider/acp/AntigravityTurnOutcome.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
@@ -1650,7 +1651,7 @@ export const layer: Layer.Layer<
             handoff.delivery?.status === "pending",
         );
         const rejectedHistory = yield* Effect.gen(function* () {
-          if (session.driver !== "codex") return false;
+          if (session.driver !== "codex" && session.driver !== "antigravity") return false;
           const acceptedAttemptIds = new Set(
             projection.providerTurns
               .filter(isDeliveredProviderTurn)
@@ -1692,9 +1693,11 @@ export const layer: Layer.Layer<
             (item) =>
               item.type === "error" &&
               item.nodeId === previous.rootNodeId &&
-              (item.failure.code === "invalid_encrypted_content" ||
-                classifyCodexManagedError(item.failure.message)?.code ===
-                  "invalid_encrypted_content"),
+              (session.driver === "codex"
+                ? item.failure.code === "invalid_encrypted_content" ||
+                  classifyCodexManagedError(item.failure.message)?.code ===
+                    "invalid_encrypted_content"
+                : isAntigravityBrokenHistoryFailure(item.failure)),
           );
         });
         // A fresh session would orphan background work still running on the native thread.

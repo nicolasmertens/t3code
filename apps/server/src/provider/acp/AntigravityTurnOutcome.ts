@@ -27,10 +27,33 @@ const API_ERROR =
 // Antigravity 1.5 with a Google account writes "STATUS (code NNN): message".
 const STATUS_ERROR = /(?<![A-Z_])([A-Z_]+) \(code (\d{3})\): (\P{Cc}+)/u;
 const QUOTA_EXHAUSTED = /\breason:QUOTA_EXHAUSTED\b/;
+const ANTIGRAVITY_INVALID_THINKING_SIGNATURE_CODE = "INVALID_THINKING_SIGNATURE";
+const ANTIGRAVITY_INVALID_MEDIA_CODE = "INVALID_MEDIA";
 // Claude rejects a saved thinking block without a valid signature. It sits in the native
 // history, so every later prompt to that session fails the same way.
 const INVALID_THINKING_SIGNATURE =
   /\bmessages\.\d+\.content\.\d+(?:\.thinking\.signature: Field required|: Invalid `signature` in `thinking` block)/;
+// Empty, truncated, or corrupted media in Antigravity's native history fails every later prompt
+// with INVALID_ARGUMENT / INVALID_MEDIA until the session is replaced.
+const INVALID_MEDIA_REASON = /"reason"\s*:\s*"INVALID_MEDIA"|\breason:INVALID_MEDIA\b/;
+const INVALID_MEDIA_MESSAGE =
+  /Unable to process input: the file or media data is empty, corrupted, or malformed\.?|Unable to process input image\b|Provided image is not valid\b|Could not process image\b|Image does not match the provided media type\b/i;
+
+function isAntigravityInvalidMediaText(text: string): boolean {
+  return INVALID_MEDIA_REASON.test(text) || INVALID_MEDIA_MESSAGE.test(text);
+}
+
+export function isAntigravityBrokenHistoryFailure(failure: {
+  readonly code?: string | null;
+  readonly message: string;
+}): boolean {
+  return (
+    failure.code === ANTIGRAVITY_INVALID_MEDIA_CODE ||
+    failure.code === ANTIGRAVITY_INVALID_THINKING_SIGNATURE_CODE ||
+    isAntigravityInvalidMediaText(failure.message) ||
+    INVALID_THINKING_SIGNATURE.test(failure.message)
+  );
+}
 const RESET_TIMESTAMP = /\bquotaResetTimeStamp:([^\s\]]+)/;
 const RESET_DELAY = /\bquotaResetDelay:((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)(?=[\s\]])/;
 // google.rpc.RetryInfo, which plain rate limits carry instead of a quota reset.
@@ -166,7 +189,19 @@ function turnFailure(
         class: "provider_error",
         message:
           "Antigravity's saved conversation can no longer be sent to the model. The next message starts a fresh Antigravity session with this thread's context.",
-        code: "INVALID_THINKING_SIGNATURE",
+        code: ANTIGRAVITY_INVALID_THINKING_SIGNATURE_CODE,
+        retryable: true,
+      }),
+      threadDisposition: "broken",
+    };
+  }
+  if (isAntigravityInvalidMediaText(text)) {
+    return {
+      failure: makeProviderFailure({
+        class: "provider_error",
+        message:
+          "Antigravity's saved conversation contains unreadable media and can no longer be sent to the model. The next message starts a fresh Antigravity session with this thread's context.",
+        code: ANTIGRAVITY_INVALID_MEDIA_CODE,
         retryable: true,
       }),
       threadDisposition: "broken",

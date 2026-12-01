@@ -76,6 +76,11 @@ const projectId = ProjectId.make("project:provider-switch");
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
 const GROK_DRIVER = ProviderDriverKind.make("acp");
+const ANTIGRAVITY_DRIVER = ProviderDriverKind.make("antigravity");
+const ANTIGRAVITY_MODEL_SELECTION = {
+  instanceId: ProviderInstanceId.make("antigravity"),
+  model: "gemini-pro",
+} satisfies ModelSelection;
 
 interface CapturedTurn {
   readonly driver: ProviderDriverKind;
@@ -1864,6 +1869,144 @@ describe("orchestration v2 provider switching", () => {
                   cwd,
                   approvalPolicy: "never",
                   sandboxPolicy: { type: "readOnly" },
+                },
+              },
+              registry,
+            ),
+          ),
+        );
+      }),
+    ),
+  );
+
+  it.live.each([
+    "broken-invalid-media",
+    "legacy-invalid-media-message",
+    "generic-invalid-argument",
+  ] as const)("recovers poisoned Antigravity history on the next prompt: %s", (scenario) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const cwd = yield* checkpointWorkspace(`antigravity-invalid-media-${scenario}`);
+        const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const generation = yield* Ref.make(0);
+        const failure =
+          scenario === "broken-invalid-media"
+            ? makeProviderFailure({
+                code: "INVALID_MEDIA",
+                message:
+                  "Antigravity's saved conversation contains unreadable media and can no longer be sent to the model. The next message starts a fresh Antigravity session with this thread's context.",
+                class: "provider_error",
+                retryable: true,
+              })
+            : scenario === "legacy-invalid-media-message"
+              ? makeProviderFailure({
+                  code: "INVALID_ARGUMENT",
+                  message:
+                    "Unable to process input: the file or media data is empty, corrupted, or malformed.",
+                  class: "provider_error",
+                  retryable: false,
+                })
+              : makeProviderFailure({
+                  code: "INVALID_ARGUMENT",
+                  message: "Request contains an invalid argument.",
+                  class: "provider_error",
+                  retryable: false,
+                });
+        const registry = ProviderAdapterRegistry.layerFromAdapters([
+          makeTestAdapter({
+            instanceId: ANTIGRAVITY_MODEL_SELECTION.instanceId,
+            driver: ANTIGRAVITY_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            modelSelection: ANTIGRAVITY_MODEL_SELECTION,
+            capturedTurns,
+            nativeThreadGeneration: generation,
+            failedRunOrdinals: new Set([2]),
+            ...(scenario === "broken-invalid-media" ? { brokenRunOrdinals: new Set([2]) } : {}),
+            failure,
+            responseByRunOrdinal: { 1: "BASELINE_OK", 3: "RECOVERY_OK" },
+          }),
+        ]);
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          const dispatch = Effect.fn("antigravityInvalidMedia.dispatch")(function* (
+            ordinal: number,
+            text: string,
+          ) {
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              commandId: CommandId.make(`antigravity-media:${scenario}:${ordinal}`),
+              threadId,
+              messageId: MessageId.make(`antigravity-media:${scenario}:${ordinal}`),
+              createdBy: "user",
+              creationSource: "web",
+              text,
+              attachments: [],
+              modelSelection: ANTIGRAVITY_MODEL_SELECTION,
+              dispatchMode: { type: "start_immediately" },
+            });
+            yield* orchestrator.streamStoredEvents.pipe(
+              Stream.filter(
+                ({ event }) =>
+                  event.type === "run.updated" &&
+                  event.payload.ordinal === ordinal &&
+                  (event.payload.status === "completed" || event.payload.status === "failed"),
+              ),
+              Stream.runHead,
+            );
+            yield* worker.drain();
+            return yield* orchestrator.getThreadProjection(threadId);
+          });
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make(`antigravity-media:${scenario}:create`),
+            threadId,
+            projectId,
+            createdBy: "user",
+            creationSource: "web",
+            title: "Antigravity invalid media recovery",
+            modelSelection: ANTIGRAVITY_MODEL_SELECTION,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          });
+          assert.equal(
+            (yield* dispatch(1, "Reply BASELINE_OK; remember the villa choice")).runs.at(-1)
+              ?.status,
+            "completed",
+          );
+          const failed = yield* dispatch(2, "Compare the rendered PNG map");
+          assert.equal(failed.runs.at(-1)?.status, "failed");
+
+          const recovered = yield* dispatch(3, "Continue after failure");
+          assert.equal(recovered.runs.at(-1)?.status, "completed");
+          const turns = yield* Ref.get(capturedTurns);
+          assert.lengthOf(turns, 3);
+          if (scenario === "generic-invalid-argument") {
+            assert.equal(yield* Ref.get(generation), 1);
+            assert.equal(turns[2]!.nativeThreadId, turns[1]!.nativeThreadId);
+            assert.isEmpty(recovered.contextHandoffs);
+            return;
+          }
+          assert.equal(yield* Ref.get(generation), 2);
+          assert.notEqual(turns[2]!.nativeThreadId, turns[1]!.nativeThreadId);
+          assert.equal(turns[2]!.providerThreadId, turns[1]!.providerThreadId);
+          assert.include(turns[2]!.text, "remember the villa choice");
+          assert.include(turns[2]!.text, "BASELINE_OK");
+          assert.include(turns[2]!.text, "Continue after failure");
+          assert.isTrue(
+            recovered.turnItems.some(
+              (item) => item.type === "assistant_message" && item.text === "RECOVERY_OK",
+            ),
+          );
+        }).pipe(
+          Effect.provide(
+            ProviderReplayHarness.layerWithRegistry(
+              {
+                name: `antigravity-invalid-media-${scenario}`,
+                runtimePolicyOverride: {
+                  cwd,
                 },
               },
               registry,
