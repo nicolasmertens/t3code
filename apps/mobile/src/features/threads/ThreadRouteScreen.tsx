@@ -997,6 +997,11 @@ function ThreadRouteContent(
     m,
   );
   // A thread this client is creating has nothing older to sync.
+  const detailSyncing =
+    creationState === null &&
+    (selectedThreadDetailState.status === "empty" ||
+      selectedThreadDetailState.status === "cached" ||
+      selectedThreadDetailState.status === "synchronizing");
   const threadSyncLabel =
     creationState === null
       ? threadSyncStatusLabel(
@@ -1054,6 +1059,7 @@ function ThreadRouteContent(
           canOperateThread={canOperateThread}
           selectedThread={selectedThreadWithDraftSettings ?? selectedThread}
           selectedThreadDetailRef={selectedThreadDetailRef}
+          detailSyncing={detailSyncing}
           contentPresentation={contentPresentation}
           screenTone={connectionTone(
             routeConnectionState,

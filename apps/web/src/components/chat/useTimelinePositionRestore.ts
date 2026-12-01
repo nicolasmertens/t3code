@@ -1,7 +1,13 @@
 import type { LegendListRef } from "@legendapp/list/react";
-import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
+import { resolveTimelineIsAtEnd, type MessagesTimelineRow } from "./MessagesTimeline.logic";
 import type { RememberedTimelinePosition } from "./timelineScrollAnchoring";
 import type { TimelineViewport } from "./timelineViewport";
+
+export interface LatestTurnScrollTarget {
+  readonly rowId: string;
+  readonly index: number;
+  readonly viewOffset: number;
+}
 
 // A streaming reply moves the end every frame, so the target may never hold
 // still. Past this many frames the list's own end maintenance takes over.
@@ -57,8 +63,11 @@ export function startTimelinePositionRestore({
   listIdentityKey,
   listOpenedOn,
   rememberedPosition: position,
+  initialTurnTarget = null,
+  alreadyOpenedAtTarget = listOpenedOn === listIdentityKey,
   citationPending,
   releaseForFind,
+  onLandedAboveEnd,
   onPositioned,
 }: {
   readonly list: LegendListRef;
@@ -67,6 +76,8 @@ export function startTimelinePositionRestore({
   /** The identity the mounted list opened on, until it shows another; see nextListOpening. */
   readonly listOpenedOn: string | null;
   readonly rememberedPosition: RememberedTimelinePosition | undefined;
+  readonly initialTurnTarget?: LatestTurnScrollTarget | null;
+  readonly alreadyOpenedAtTarget?: boolean;
   readonly citationPending: boolean;
   /**
    * Find was open when the list started showing the thread. Opening find is
@@ -74,6 +85,7 @@ export function startTimelinePositionRestore({
    * and MessagesTimeline holds find's reveal until this reports it positioned.
    */
   readonly releaseForFind: boolean;
+  readonly onLandedAboveEnd?: () => void;
   readonly onPositioned: (identity: string) => void;
 }): () => void {
   if (citationPending) {
@@ -84,8 +96,9 @@ export function startTimelinePositionRestore({
   let cancelled = false;
   const rows = list.getState().data as ReadonlyArray<MessagesTimelineRow>;
   const index = position ? rows.findIndex((row) => row.id === position.rowId) : -1;
+  const releasedOnStart = position?.atEnd === false || releaseForFind;
   // Reading history or finding: follow lets go before the restore claims the viewport.
-  if (position?.atEnd === false || releaseForFind) viewport.navigate({ releasesFollow: true });
+  if (releasedOnStart) viewport.navigate({ releasesFollow: true });
   const releaseScrollHold = viewport.holdProgrammaticScroll();
   const stop = () => {
     cancelled = true;
@@ -98,10 +111,7 @@ export function startTimelinePositionRestore({
     void list.scrollToOffset({ offset: viewport.scrollNode.scrollTop, animated: false });
     onPositioned(listIdentityKey);
   });
-  const finish = () => {
-    stop();
-    onPositioned(listIdentityKey);
-  };
+  const turnTarget = position?.atEnd === false ? null : initialTurnTarget;
   const scrolling =
     position?.atEnd === false
       ? index >= 0
@@ -112,11 +122,22 @@ export function startTimelinePositionRestore({
             viewOffset: -position.offsetWithinRow,
           })
         : list.scrollToOffset({ offset: position.scrollOffset, animated: false })
-      : // initialScrollAtEnd measured this target; scrollToEnd would replace it with an estimate.
-        listOpenedOn === listIdentityKey
-        ? undefined
-        : list.scrollToEnd({ animated: false });
-  const settlesAtEnd = position?.atEnd !== false && scrolling !== undefined;
+      : turnTarget !== null
+        ? alreadyOpenedAtTarget
+          ? undefined
+          : list.scrollToIndex({
+              index: turnTarget.index,
+              animated: false,
+              viewPosition: 0,
+              viewOffset: turnTarget.viewOffset,
+            })
+        : // initialScrollAtEnd measured this target; scrollToEnd would replace it with an estimate.
+          alreadyOpenedAtTarget
+          ? undefined
+          : list.scrollToEnd({ animated: false });
+  const settlesAtEnd = position?.atEnd !== false && turnTarget === null && scrolling !== undefined;
+  const settlesTurnStart =
+    position?.atEnd !== false && turnTarget !== null && scrolling !== undefined;
   void Promise.resolve(scrolling).then(async () => {
     if (cancelled) return;
     if (settlesAtEnd) {
@@ -143,8 +164,47 @@ export function startTimelinePositionRestore({
         },
         () => cancelled,
       );
+    } else if (settlesTurnStart) {
+      await settleListScroll(
+        list,
+        (element) => {
+          const state = list.getState();
+          const rowIndex = state.indexByKey(turnTarget.rowId);
+          const row = rowIndex === undefined ? undefined : state.elementAtIndex(rowIndex);
+          if (!row) return undefined;
+          const end = measuredEndOffset(element);
+          const targetOffset = Math.max(
+            0,
+            Math.min(
+              element.scrollTop +
+                row.getBoundingClientRect().top -
+                element.getBoundingClientRect().top -
+                turnTarget.viewOffset,
+              end,
+            ),
+          );
+          return end - targetOffset <= turnTarget.viewOffset ? end : targetOffset;
+        },
+        () => cancelled,
+      );
     }
-    if (!cancelled) finish();
+    if (!cancelled) {
+      const element = list.getScrollableNode();
+      const landedAboveEnd =
+        settlesTurnStart &&
+        element != null &&
+        resolveTimelineIsAtEnd({
+          contentLength: element.scrollHeight,
+          scroll: element.scrollTop,
+          scrollLength: element.clientHeight,
+        }) === false;
+      stop();
+      if (landedAboveEnd) {
+        if (!releasedOnStart) viewport.navigate({ releasesFollow: true });
+        onLandedAboveEnd?.();
+      }
+      onPositioned(listIdentityKey);
+    }
   });
   return stop;
 }

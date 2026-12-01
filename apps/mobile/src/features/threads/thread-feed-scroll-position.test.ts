@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  resolveThreadFeedOpeningTurnIndex,
+  resolveThreadFeedOpeningViewOffset,
   resolveThreadFeedSubmissionAnchor,
   resolveThreadWorkGroupInitialScroll,
 } from "./thread-feed-scroll-position";
@@ -93,5 +95,93 @@ describe("resolveThreadFeedSubmissionAnchor", () => {
         queuedMessageCount: 0,
       }),
     ).toBeNull();
+  });
+});
+
+describe("resolveThreadFeedOpeningTurnIndex", () => {
+  type Row = {
+    readonly id: string;
+    readonly role: "user" | "assistant" | "compaction";
+  };
+  const isUserRow = (row: Row) => row.role === "user";
+  const idleOptions = {
+    isWorking: false,
+    hasPendingAnchor: false,
+    hasJumpTarget: false,
+    hasQueuedMessages: false,
+  };
+
+  it("returns the first bubble of the latest user turn on an idle completed feed", () => {
+    const rows: Row[] = [
+      { id: "u1", role: "user" },
+      { id: "a1", role: "assistant" },
+      { id: "u2a", role: "user" },
+      { id: "u2b", role: "user" },
+      { id: "a2", role: "assistant" },
+    ];
+    expect(resolveThreadFeedOpeningTurnIndex(rows, isUserRow, idleOptions)).toBe(2);
+  });
+
+  it("returns null when the thread is working, anchored, jumping, or has queued messages", () => {
+    const rows: Row[] = [
+      { id: "u1", role: "user" },
+      { id: "a1", role: "assistant" },
+    ];
+    expect(
+      resolveThreadFeedOpeningTurnIndex(rows, isUserRow, { ...idleOptions, isWorking: true }),
+    ).toBeNull();
+    expect(
+      resolveThreadFeedOpeningTurnIndex(rows, isUserRow, {
+        ...idleOptions,
+        hasPendingAnchor: true,
+      }),
+    ).toBeNull();
+    expect(
+      resolveThreadFeedOpeningTurnIndex(rows, isUserRow, { ...idleOptions, hasJumpTarget: true }),
+    ).toBeNull();
+    expect(
+      resolveThreadFeedOpeningTurnIndex(rows, isUserRow, {
+        ...idleOptions,
+        hasQueuedMessages: true,
+      }),
+    ).toBeNull();
+  });
+
+  it("ignores compaction command rows and user-only feeds", () => {
+    const compacted: Row[] = [
+      { id: "u1", role: "user" },
+      { id: "a1", role: "assistant" },
+      { id: "c1", role: "compaction" },
+      { id: "a2", role: "assistant" },
+    ];
+    expect(resolveThreadFeedOpeningTurnIndex(compacted, isUserRow, idleOptions)).toBe(0);
+
+    const userOnly: Row[] = [
+      { id: "u1", role: "user" },
+      { id: "u2", role: "user" },
+    ];
+    expect(resolveThreadFeedOpeningTurnIndex(userOnly, isUserRow, idleOptions)).toBeNull();
+  });
+});
+
+describe("resolveThreadFeedOpeningViewOffset", () => {
+  it("avoids double-counting top bar inset on iOS native automatic insets", () => {
+    expect(
+      resolveThreadFeedOpeningViewOffset({
+        usesNativeAutomaticInsets: true,
+        topContentInset: 0,
+        anchorOffset: 16,
+      }),
+    ).toBe(16);
+  });
+
+  it("clears the in-tree header spacer on Android and JS split columns", () => {
+    expect(
+      resolveThreadFeedOpeningViewOffset({
+        usesNativeAutomaticInsets: false,
+        topContentInset: 92,
+        anchorOffset: 16,
+      }),
+    ).toBe(108);
   });
 });

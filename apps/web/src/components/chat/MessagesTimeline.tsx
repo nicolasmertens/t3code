@@ -36,7 +36,10 @@ const EMPTY_RESPONDING_REQUEST_IDS: TimelineRowSharedState["respondingRequestIds
 
 const NOOP_OPEN_ATTACHMENT = (_attachment: ChatFileAttachment) => {};
 
-import { resolveChatListAnchoredEndSpace } from "@t3tools/shared/chatList";
+import {
+  resolveChatListAnchoredEndSpace,
+  resolveChatListLatestTurnStartIndex,
+} from "@t3tools/shared/chatList";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import {
   memo,
@@ -140,6 +143,7 @@ import {
   attachTimelineViewport,
   nextListOpening,
   type TimelineListOpening,
+  type TimelineNavigation,
   type TimelineViewport,
 } from "./timelineViewport";
 import { useThreadFindPositionReader } from "./useThreadFindPositionReader";
@@ -453,10 +457,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   // A list that opens on a thread with find open takes the opening step below,
   // so the restore runs and releases follow once for find.
-  const [positionedThreadKey, setPositionedThreadKey] = useState<string | null>(() =>
-    listState.rememberedPosition?.atEnd === false || findOpen ? null : listIdentityKey,
-  );
-  const restoringThreadPosition = positionedThreadKey !== listIdentityKey;
+  const detailStale = syncing || detailBehindShell;
+  const [positionedState, setPositionedState] = useState<{
+    readonly identity: string;
+    readonly fresh: boolean;
+  } | null>(null);
+  const [manualScrollIdentity, setManualScrollIdentity] = useState<string | null>(null);
+  const [mountInitialScroll, setMountInitialScroll] = useState<{
+    readonly atEnd: boolean;
+    readonly index:
+      | { readonly index: number; readonly viewPosition: 0; readonly viewOffset: number }
+      | undefined;
+  } | null>(null);
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const [settlingListIdentity, setSettlingListIdentity] = useState<string | null>(listIdentityKey);
   const [playingAudioRows, setPlayingAudioRows] = useState<ReadonlyMap<HTMLAudioElement, string>>(
@@ -478,7 +490,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
       workGroupViewState,
       findOpenAtOpening: findOpen,
     });
-    setPositionedThreadKey(null);
+    setPositionedState(null);
+    setManualScrollIdentity(null);
     setSettlingListIdentity(listIdentityKey);
     // A viewer pinned in another thread must not keep live follow off here,
     // nor when that thread comes back.
@@ -788,10 +801,47 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const runs = useStableHandoffRuns(runsProp);
   const minimapItems = deriveTimelineMinimapItems(rows);
   const minimapRowIndices = minimapItems.map((item) => item.rowIndex);
-  const restoreRowIndex =
-    restoringThreadPosition && rememberedPosition?.atEnd === false
+  const { findOpenAtOpening } = identityChanged ? { findOpenAtOpening: findOpen } : listState;
+  const latestTurnStartIndex =
+    !isWorking &&
+    !runlessWorkActive &&
+    !isCompacting &&
+    !isPreparingWorktree &&
+    awaitingUser === null &&
+    unmatchedPendingApprovals.length === 0 &&
+    anchorMessageId === null &&
+    rememberedPosition?.atEnd !== false &&
+    citationRequest === null
+      ? resolveChatListLatestTurnStartIndex(rows, isLatestTurnUserRow)
+      : null;
+  const latestTurnRowId =
+    latestTurnStartIndex !== null ? (rows[latestTurnStartIndex]?.id ?? null) : null;
+  const needsInitialPosition = positionedState?.identity !== listIdentityKey;
+  const awaitingFreshSync =
+    positionedState !== null &&
+    positionedState.identity === listIdentityKey &&
+    !positionedState.fresh;
+  const userScrolledCurrentThread = manualScrollIdentity === listIdentityKey;
+  if (
+    awaitingFreshSync &&
+    (userScrolledCurrentThread || (!detailStale && latestTurnRowId === null))
+  ) {
+    setPositionedState({ identity: listIdentityKey, fresh: true });
+  }
+  const needsFreshReposition =
+    awaitingFreshSync &&
+    !detailStale &&
+    latestTurnRowId !== null &&
+    !userScrolledCurrentThread &&
+    rememberedPosition?.atEnd !== false &&
+    citationRequest === null &&
+    !findOpenAtOpening;
+  const restoringThreadPosition = needsInitialPosition || needsFreshReposition;
+  const restoreRowIndex = !restoringThreadPosition
+    ? -1
+    : rememberedPosition?.atEnd === false
       ? rows.findIndex((row) => row.id === rememberedPosition.rowId)
-      : -1;
+      : (latestTurnStartIndex ?? -1);
   const restoringAlwaysRender =
     restoringThreadPosition && restoreRowIndex >= 0 ? { indices: [restoreRowIndex] } : undefined;
   const showsEmptyState =
@@ -801,6 +851,26 @@ const ConversationTimeline = memo(function ConversationTimeline({
     parentThreadLink === null &&
     historyControls === undefined &&
     footer === null;
+  let resolvedMountInitialScroll = mountInitialScroll;
+  if (showsEmptyState) {
+    if (mountInitialScroll !== null) setMountInitialScroll(null);
+    resolvedMountInitialScroll = null;
+  } else if (resolvedMountInitialScroll === null) {
+    const canOpenAtEnd =
+      !findActive && citationRequest === null && rememberedPosition?.atEnd !== false;
+    resolvedMountInitialScroll =
+      canOpenAtEnd && latestTurnStartIndex !== null
+        ? {
+            atEnd: false,
+            index: {
+              index: latestTurnStartIndex,
+              viewPosition: 0,
+              viewOffset: CHAT_TIMELINE_ANCHOR_OFFSET,
+            },
+          }
+        : { atEnd: canOpenAtEnd, index: undefined };
+    setMountInitialScroll(resolvedMountInitialScroll);
+  }
   const [listOpening, setListOpening] = useState<TimelineListOpening>(() =>
     nextListOpening({ mounted: false }, !showsEmptyState, listIdentityKey),
   );
@@ -810,29 +880,51 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const viewportRef = useRef<TimelineViewport | null>(null);
   const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
   const restoreReady = restoringThreadPosition && rows.length > 0;
+  const handleLandedAboveEnd = useStableCallback(() => onIsAtEndChange(false));
+  const alreadyOpenedAtTarget =
+    listOpenedOn === listIdentityKey &&
+    !needsFreshReposition &&
+    (latestTurnRowId !== null
+      ? resolvedMountInitialScroll?.index?.index === latestTurnStartIndex
+      : resolvedMountInitialScroll?.atEnd === true);
   // Z: syncs LegendList's scroll position with which thread it shows. The list
   // is not keyed per thread and reports no "new data" event, and the restore
   // must land before paint, after LegendList's own layout effects applied the
   // new data. A citation request that arrives mid-restore takes over.
-  const { findOpenAtOpening } = identityChanged ? { findOpenAtOpening: findOpen } : listState;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores LegendList's scroll position for the shown thread before paint, after the list's own layout
   useLayoutEffect(() => {
     const list = listRef.current;
     const viewport = viewportRef.current;
     if (!restoreReady || !list || !viewport) return;
+    const initialTurnTarget =
+      latestTurnRowId !== null && latestTurnStartIndex !== null
+        ? {
+            rowId: latestTurnRowId,
+            index: latestTurnStartIndex,
+            viewOffset: CHAT_TIMELINE_ANCHOR_OFFSET,
+          }
+        : null;
     return startTimelinePositionRestore({
       list,
       viewport,
       listIdentityKey,
       listOpenedOn,
       rememberedPosition,
+      initialTurnTarget,
+      alreadyOpenedAtTarget,
       citationPending: citationRequest !== null,
       releaseForFind: findOpenAtOpening,
-      onPositioned: setPositionedThreadKey,
+      onLandedAboveEnd: handleLandedAboveEnd,
+      onPositioned: (identity) => setPositionedState({ identity, fresh: !detailStale }),
     });
   }, [
+    alreadyOpenedAtTarget,
     citationRequest,
+    detailStale,
     findOpenAtOpening,
+    handleLandedAboveEnd,
+    latestTurnRowId,
+    latestTurnStartIndex,
     listIdentityKey,
     listOpenedOn,
     listRef,
@@ -863,9 +955,29 @@ const ConversationTimeline = memo(function ConversationTimeline({
     onManualNavigation: navigateTimeline,
   });
   const [findListReady, setFindListReady] = useState(false);
+  if (showsEmptyState && findListReady) setFindListReady(false);
   const handleListLoad = () => {
     onCitationListLoad();
     setFindListReady(true);
+    if (
+      resolvedMountInitialScroll?.index !== undefined &&
+      listOpenedOn === listIdentityKey &&
+      !findOpenAtOpening &&
+      !needsFreshReposition
+    ) {
+      const element = listRef.current?.getScrollableNode();
+      if (
+        element &&
+        resolveTimelineIsAtEnd({
+          contentLength: element.scrollHeight,
+          scroll: element.scrollTop,
+          scrollLength: element.clientHeight,
+        }) === false
+      ) {
+        viewportRef.current?.navigate({ releasesFollow: true });
+        onIsAtEndChange(false);
+      }
+    }
   };
   const [minimapHasPersistentGutter, setMinimapHasPersistentGutter] = useState(false);
   // Every full-screen viewer reports false when it unmounts, so a row that leaves the list
@@ -1048,9 +1160,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
 
   const handleScroll = () => {
     if (restoringThreadPosition || listRef.current?.getState?.().data !== rows) return;
-    const isAtEnd = rememberPosition(liveFollowEnabled && !anchoredEndSpace);
-    if (isAtEnd !== undefined && !citationPositioning) {
-      onIsAtEndChange(isAtEnd);
+    const awaitingInitialTurnLoad =
+      !findListReady &&
+      resolvedMountInitialScroll?.index !== undefined &&
+      listOpenedOn === listIdentityKey;
+    if (!awaitingInitialTurnLoad) {
+      const isAtEnd = rememberPosition(liveFollowEnabled && !anchoredEndSpace);
+      if (isAtEnd !== undefined && !citationPositioning) {
+        onIsAtEndChange(isAtEnd);
+      }
     }
     scheduleMinimapRefresh();
   };
@@ -1271,6 +1389,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
       !citationPositioning &&
       !restoringThreadPosition,
   );
+  const markPositionedFreshOnUserScroll = useStableCallback((navigation: TimelineNavigation) => {
+    if (navigation.source === "command") return;
+    setManualScrollIdentity((current) => (current === listIdentityKey ? current : listIdentityKey));
+    setPositionedState((current) =>
+      current !== null && current.identity === listIdentityKey && !current.fresh
+        ? { ...current, fresh: true }
+        : current,
+    );
+  });
   // Stable so the list attaches once per mount, not on every render.
   const setTimelineList = useStableCallback((list: LegendListRef | null) => {
     listRef.current = list;
@@ -1294,6 +1421,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     const stopDisclosureReveal = viewport?.subscribe(() => {
       disclosureRevealRef.current = null;
     });
+    const stopMarkFreshOnUserScroll = viewport?.subscribe(markPositionedFreshOnUserScroll);
     let contentSizeFrame: number | null = null;
     // LegendList lays rows out from layout effects; the next frame sees them settled.
     let scheduledData: unknown = null;
@@ -1320,6 +1448,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       stopPreservingReadingPosition?.();
       stopRememberingRelease?.();
       stopDisclosureReveal?.();
+      stopMarkFreshOnUserScroll?.();
       if (contentSizeFrame !== null) cancelAnimationFrame(contentSizeFrame);
       if (disclosureRevealFrameRef.current !== null) {
         cancelAnimationFrame(disclosureRevealFrameRef.current);
@@ -1485,9 +1614,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
               getItemType={getItemType}
               renderItem={renderItem}
               estimatedItemSize={90}
-              initialScrollAtEnd={
-                !findActive && citationRequest === null && rememberedPosition?.atEnd !== false
-              }
+              initialScrollAtEnd={resolvedMountInitialScroll?.atEnd ?? false}
+              {...(resolvedMountInitialScroll?.index
+                ? { initialScrollIndex: resolvedMountInitialScroll.index }
+                : {})}
               // Legend needs a data refresh to mount new pins without a scroll event.
               dataVersion={`${readyCitationRequest?.key ?? listIdentityKey}:${alwaysRenderKeys.join(",")}`}
               {...(alwaysRender ? { alwaysRender } : {})}
@@ -1496,7 +1626,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
               contentInsetEndAdjustment={anchoredEndSpace ? contentInsetEndAdjustment : 0}
               maintainScrollAtEnd={
                 citationPositioning ||
-                (restoringThreadPosition && rememberedPosition?.atEnd === false) ||
+                (restoringThreadPosition &&
+                  (rememberedPosition?.atEnd === false || latestTurnRowId !== null)) ||
                 anchoredEndSpace ||
                 !liveFollowEnabled ||
                 fullscreenAppRowId !== null
@@ -1508,7 +1639,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
               maintainVisibleContentPosition={
                 findActive ||
                 citationPositioning ||
-                (restoringThreadPosition && rememberedPosition?.atEnd === false)
+                (restoringThreadPosition &&
+                  (rememberedPosition?.atEnd === false || latestTurnRowId !== null))
                   ? false
                   : maintainVisibleContentPosition
               }
@@ -1586,6 +1718,10 @@ function TimelineHistoryControl(props: MessagesTimelineHistoryControls) {
 
 function isMessageRow(row: MessagesTimelineRow) {
   return row.kind === "message" && row.message.role !== "system";
+}
+
+function isLatestTurnUserRow(row: MessagesTimelineRow): boolean {
+  return row.kind === "message" && row.message.role === "user";
 }
 
 // LegendList recycles a row's container once it leaves the draw buffer, which
