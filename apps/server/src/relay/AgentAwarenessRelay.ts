@@ -518,6 +518,7 @@ export const make = Effect.gen(function* () {
 
   let cachedRelayClient: Effect.Success<ReturnType<typeof makeRelayClient>> | undefined;
   let publishedRelayConfig: NonNullable<Effect.Success<typeof readRelayConfig>> | undefined;
+  let relayAuthRejectedCredential: string | undefined;
 
   // Confirm through the same worker so tombstones cannot race live updates; recovery clears the deadline.
   const publishConfirmDeadlines = new Map<ThreadId, number>();
@@ -591,7 +592,10 @@ export const make = Effect.gen(function* () {
           state: input.state,
         });
       }
-      if (relayConfig === null) {
+      if (
+        relayConfig === null ||
+        relayAuthRejectedCredential === relayConfig.environmentCredential
+      ) {
         return;
       }
       if (cachedRelayClient === undefined) {
@@ -862,9 +866,23 @@ export const make = Effect.gen(function* () {
       Effect.tap(() => cancelPublishRetry(threadId)),
       Effect.catchCause((cause) => {
         if (Cause.hasInterruptsOnly(cause)) return Effect.void;
+        const pretty = Cause.pretty(cause);
+        if (pretty.includes("RelayAuthInvalidError")) {
+          if (publishedRelayConfig !== undefined) {
+            relayAuthRejectedCredential = publishedRelayConfig.environmentCredential;
+          }
+          return cancelPublishRetry(threadId).pipe(
+            Effect.andThen(
+              Effect.logDebug(
+                "agent activity cloud relay auth rejected; suppressing retries until credentials change",
+                { threadId },
+              ),
+            ),
+          );
+        }
         return Effect.logWarning("agent activity publish failed", {
           threadId,
-          cause: Cause.pretty(cause),
+          cause: pretty,
         }).pipe(Effect.andThen(schedulePublishRetry(threadId)));
       }),
       Effect.withSpan("AgentAwarenessRelay.publishThread"),

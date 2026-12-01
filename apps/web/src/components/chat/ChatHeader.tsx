@@ -49,6 +49,7 @@ import type { DraftId } from "~/composerDraftStore";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { HeaderProjectMovePopover } from "./HeaderProjectMovePopover";
 import { ScratchThreadTagsControl } from "./ScratchThreadTagsControl";
+import { BrowneShacklePill } from "./BrowneShacklePill";
 
 const EMPTY_TAGS: ReadonlyArray<string> = Object.freeze([]);
 
@@ -454,6 +455,9 @@ export const ChatHeader = memo(function ChatHeader({
             {voiceActiveOnThisThread ? gt("Open active voice sidechat") : gt("Voice sidechat")}
           </TooltipPopup>
         </Tooltip>
+      ) : null}
+      {isServerThread ? (
+        <BrowneShacklePill environmentId={activeThreadEnvironmentId} threadId={activeThreadId} />
       ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>

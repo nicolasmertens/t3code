@@ -1,0 +1,40 @@
+{
+  "name": "@browne/shackles",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts"
+    },
+    "./watermark": {
+      "types": "./src/watermark.ts",
+      "import": "./src/watermark.ts"
+    },
+    "./conclusion": {
+      "types": "./src/conclusion.ts",
+      "import": "./src/conclusion.ts"
+    },
+    "./gitGroundTruth": {
+      "types": "./src/gitGroundTruth.ts",
+      "import": "./src/gitGroundTruth.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "effect-tsgo tsrs --noEmit",
+    "test": "vp test run --config ../../vite.config.ts --dir ."
+  },
+  "dependencies": {
+    "@browne/core": "workspace:*",
+    "@t3tools/contracts": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "vite-plus": "catalog:"
+  }
+}
