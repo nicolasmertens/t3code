@@ -3381,6 +3381,25 @@
   "b90e87f4b7125237": "세부 정보",
   "16dc67f5429d8bae": "백그라운드 작업",
   "2188eee8f81b0f51": "서브에이전트 열기",
+  "2f89a16a1f32b175": "Shackle #{count} · {saved} 절약",
+  "b9d84f970bb6bde9": "Shackle #{count}",
+  "af5820db57dcd785": "Browne Shackles (롤오버 1회)",
+  "93e504322ce30105": "Browne Shackles (롤오버 {count}회)",
+  "8c56013113d39a17": "~{saved} 토큰 절약",
+  "78d8500b739b2a48": "실행 1회",
+  "3cfe17d4af9c7b4b": "실행 {count}회",
+  "c8e2da3448e4ea2c": "Shackle #{num}",
+  "af643fe818f7ee69": "{runs} · {tokens} tok",
+  "811eb8ad446fe932": "최신 Shackle 결론",
+  "7b9716a501b0750a": [
+    "~",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " tok"
+  ],
   "28bb7ce40dfd349a": "질문 답변에는 터미널 출력을 추가할 수 없습니다.",
   "801cb8edea94b8f6": "먼저 질문에 답하거나 닫은 후 채팅에 추가하세요.",
   "aa5507f20d94d5a9": "질문 답변과 함께 파일을 보내려면 이 서버를 업데이트하세요",

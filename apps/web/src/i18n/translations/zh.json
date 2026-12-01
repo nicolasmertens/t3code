@@ -3386,6 +3386,25 @@
   "b90e87f4b7125237": "详情",
   "16dc67f5429d8bae": "后台任务",
   "2188eee8f81b0f51": "打开子智能体",
+  "2f89a16a1f32b175": "Shackle #{count} · 已省 {saved}",
+  "b9d84f970bb6bde9": "Shackle #{count}",
+  "af5820db57dcd785": "Browne Shackles（1 次轮转）",
+  "93e504322ce30105": "Browne Shackles（{count} 次轮转）",
+  "8c56013113d39a17": "约节省 {saved} token",
+  "78d8500b739b2a48": "1 次运行",
+  "3cfe17d4af9c7b4b": "{count} 次运行",
+  "c8e2da3448e4ea2c": "Shackle #{num}",
+  "af643fe818f7ee69": "{runs} · {tokens} tok",
+  "811eb8ad446fe932": "最新 Shackle 总结",
+  "7b9716a501b0750a": [
+    "~",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " tok"
+  ],
   "28bb7ce40dfd349a": "终端输出无法添加到问题回答中。",
   "801cb8edea94b8f6": "先回答或关闭问题，再将其添加到聊天中。",
   "aa5507f20d94d5a9": "请更新此服务器，才能在回答问题时发送文件",

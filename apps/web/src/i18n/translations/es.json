@@ -3382,6 +3382,25 @@
   "b90e87f4b7125237": "Detalles",
   "16dc67f5429d8bae": "Trabajo en segundo plano",
   "2188eee8f81b0f51": "Abrir subagente",
+  "2f89a16a1f32b175": "Shackle #{count} · {saved} ahorrados",
+  "b9d84f970bb6bde9": "Shackle #{count}",
+  "af5820db57dcd785": "Browne Shackles (1 rollover)",
+  "93e504322ce30105": "Browne Shackles ({count} rollovers)",
+  "8c56013113d39a17": "~{saved} tokens ahorrados",
+  "78d8500b739b2a48": "1 ejecución",
+  "3cfe17d4af9c7b4b": "{count} ejecuciones",
+  "c8e2da3448e4ea2c": "Shackle #{num}",
+  "af643fe818f7ee69": "{runs} · {tokens} tok",
+  "811eb8ad446fe932": "Última conclusión de Shackle",
+  "7b9716a501b0750a": [
+    "~",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " tok"
+  ],
   "28bb7ce40dfd349a": "La salida de la terminal no se puede añadir a la respuesta de una pregunta.",
   "801cb8edea94b8f6": "Responde o descarta primero la pregunta y luego añádelo al chat.",
   "aa5507f20d94d5a9": "Actualiza este servidor para enviar archivos con las respuestas a preguntas",

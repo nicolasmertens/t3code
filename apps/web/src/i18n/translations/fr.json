@@ -3382,6 +3382,25 @@
   "b90e87f4b7125237": "Détails",
   "16dc67f5429d8bae": "Travail en arrière-plan",
   "2188eee8f81b0f51": "Ouvrir le sous-agent",
+  "2f89a16a1f32b175": "Shackle #{count} · {saved} économisés",
+  "b9d84f970bb6bde9": "Shackle #{count}",
+  "af5820db57dcd785": "Browne Shackles (1 basculement)",
+  "93e504322ce30105": "Browne Shackles ({count} basculements)",
+  "8c56013113d39a17": "~{saved} tokens économisés",
+  "78d8500b739b2a48": "1 exécution",
+  "3cfe17d4af9c7b4b": "{count} exécutions",
+  "c8e2da3448e4ea2c": "Shackle #{num}",
+  "af643fe818f7ee69": "{runs} · {tokens} tok",
+  "811eb8ad446fe932": "Dernière conclusion Shackle",
+  "7b9716a501b0750a": [
+    "~",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " tok"
+  ],
   "28bb7ce40dfd349a": "La sortie du terminal ne peut pas être ajoutée à la réponse à une question.",
   "801cb8edea94b8f6": "Répondez à la question ou ignorez-la d’abord, puis ajoutez-la à la discussion.",
   "aa5507f20d94d5a9": "Mettez à jour ce serveur pour envoyer des fichiers avec les réponses aux questions",
