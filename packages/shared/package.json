@@ -531,6 +531,10 @@
       "types": "./src/markdownHast.ts",
       "import": "./src/markdownHast.ts"
     },
+    "./markdownImageSizing": {
+      "types": "./src/markdownImageSizing.ts",
+      "import": "./src/markdownImageSizing.ts"
+    },
     "./markdownFrontmatter": {
       "types": "./src/markdownFrontmatter.ts",
       "import": "./src/markdownFrontmatter.ts"

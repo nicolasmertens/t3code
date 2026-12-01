@@ -18,6 +18,25 @@ describe("buildRuntimeInstructions", () => {
     assert.notInclude(instructions, "<pull_request_linking>");
   });
 
+  it("instructs agents on a single line to embed key visuals inline and group 2-4 visuals", () => {
+    const instructions = buildRuntimeInstructions({
+      harness: "Antigravity",
+      model: "gemini-pro-orchestrator-neon",
+      pullRequestLinking: false,
+    });
+
+    assert.notMatch(instructions, /<runtime_info>[^<]*\n/);
+    assert.include(
+      instructions,
+      "embed them inline with Markdown image syntax and absolute paths, as in ![Caption](/abs/path/preview.png)",
+    );
+    assert.include(instructions, "Put 2-4 related visuals in one image paragraph");
+    assert.include(
+      instructions,
+      "Link every other file (and secondary or bulk files) by its absolute path, as in [http.ts:42](/abs/path/http.ts:42)",
+    );
+  });
+
   it("links PRs the agent creates, takes over, or pushes to, and no others", () => {
     const instructions = buildRuntimeInstructions({ harness: "Codex" });
 

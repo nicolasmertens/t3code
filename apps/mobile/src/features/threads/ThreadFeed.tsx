@@ -574,7 +574,6 @@ function MessageImage(props: {
   const size =
     loadedSize ??
     (props.handoff ? { width: props.handoff.aspectRatio * 4096, height: 4096 } : null);
-  const contentFit = props.maxWidth === undefined ? "cover" : "contain";
   const displaySize =
     props.maxWidth !== undefined && size !== null
       ? resolveMarkdownImageDisplaySize({
@@ -583,6 +582,7 @@ function MessageImage(props: {
           availableWidth: props.maxWidth,
         })
       : null;
+  const contentFit = props.maxWidth === undefined || displaySize?.cropTall ? "cover" : "contain";
   return (
     <ZoomableImagePressable
       accessibilityRole="imagebutton"
@@ -592,10 +592,12 @@ function MessageImage(props: {
         imageStyle,
         { overflow: "hidden" },
         props.maxWidth !== undefined
-          ? (displaySize ?? {
-              width: Math.min(props.maxWidth, MARKDOWN_IMAGE_MAX_WIDTH),
-              aspectRatio: 1.3,
-            })
+          ? displaySize
+            ? { width: displaySize.width, height: displaySize.height }
+            : {
+                width: Math.min(props.maxWidth, MARKDOWN_IMAGE_MAX_WIDTH),
+                aspectRatio: 1.3,
+              }
           : props.height !== undefined
             ? { height: props.height }
             : undefined,
@@ -606,6 +608,7 @@ function MessageImage(props: {
         cachePolicy="memory-disk"
         style={{ width: "100%", height: "100%" }}
         contentFit={contentFit}
+        {...(displaySize?.cropTall ? { contentPosition: "top" as const } : {})}
         placeholder={props.handoff ? { uri: props.handoff.uri } : undefined}
         placeholderContentFit={contentFit}
         onLoad={(event) => {

@@ -1247,3 +1247,88 @@ describe("ChatMarkdown host media", () => {
     expect(screen.container.textContent).not.toContain("Retry video");
   });
 });
+
+describe("ChatMarkdown inline image grid and aspect sizing", () => {
+  const svgUrl = (width: number, height: number) =>
+    `data:image/svg+xml,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`,
+    )}`;
+
+  it("arranges 2-4 standalone images in a responsive grid without <br> cells and leaves badge rows inline", async () => {
+    setup();
+    const pixel = svgUrl(800, 600);
+    await using screen = await render(
+      <HostImageUrlContext value={() => pixel}>
+        <ChatMarkdown
+          cwd={undefined}
+          text={[
+            "![First](/work/a.png)\n![Second](/work/b.png)",
+            "",
+            "![One](/work/1.png)\n![Two](/work/2.png)\n![Three](/work/3.png)",
+            "",
+            "![One](/work/1.png)\n![Two](/work/2.png)\n![Three](/work/3.png)\n![Four](/work/4.png)",
+            "",
+            "[![CI](/work/ci.svg)](https://ci.example) [![Cov](/work/cov.svg)](https://cov.example)",
+          ].join("\n")}
+        />
+      </HostImageUrlContext>,
+    );
+
+    const grids = [
+      ...screen.container.querySelectorAll<HTMLElement>("p[data-markdown-image-grid]"),
+    ];
+    expect(grids.map((grid) => grid.getAttribute("data-markdown-image-grid"))).toEqual([
+      "2",
+      "3",
+      "2",
+    ]);
+    for (const grid of grids) {
+      expect(grid.classList.contains("chat-markdown-image-grid")).toBe(true);
+      expect(grid.querySelectorAll("br")).toHaveLength(0);
+    }
+    expect(grids[0]!.querySelectorAll("img")).toHaveLength(2);
+    expect(grids[1]!.querySelectorAll("img")).toHaveLength(3);
+    expect(grids[2]!.querySelectorAll("img")).toHaveLength(4);
+
+    const badgeLinks = [...screen.container.querySelectorAll("a[href^='https://']")];
+    expect(badgeLinks).toHaveLength(2);
+    expect(badgeLinks[0]!.closest("[data-markdown-image-grid]")).toBeNull();
+  });
+
+  it("scales wide landscape images past 480px while preserving aspect ratio and top-crops ultra-tall captures", async () => {
+    setup();
+    const wideSvg = svgUrl(1600, 1000);
+    const tallSvg = svgUrl(1200, 4000);
+    const imagesByPath: Record<string, string> = {
+      "/work/wide.png": wideSvg,
+      "/work/tall.png": tallSvg,
+    };
+
+    await using screen = await render(
+      <div style={{ width: 800 }}>
+        <HostImageUrlContext value={(path) => imagesByPath[path] ?? wideSvg}>
+          <ChatMarkdown
+            cwd={undefined}
+            text={"![Wide](/work/wide.png)\n\n![Tall](/work/tall.png)"}
+          />
+        </HostImageUrlContext>
+      </div>,
+    );
+
+    await vi.waitFor(() => {
+      const wide = screen.getByAltText("Wide").element() as HTMLImageElement;
+      const tall = screen.getByAltText("Tall").element() as HTMLImageElement;
+      expect(wide.classList.contains("invisible")).toBe(false);
+      expect(tall.classList.contains("invisible")).toBe(false);
+
+      const wideRect = wide.getBoundingClientRect();
+      expect(wideRect.width).toBeGreaterThan(480);
+      expect(wideRect.width / wideRect.height).toBeCloseTo(1.6, 1);
+
+      expect(tall.getAttribute("data-tall-crop")).toBe("true");
+      const tallRect = tall.getBoundingClientRect();
+      expect(tallRect.width).toBeGreaterThan(250);
+      expect(tallRect.height).toBeLessThanOrEqual(576);
+    });
+  });
+});

@@ -140,7 +140,9 @@ export function ThreadMarkdownImageView(props: {
     AsyncResult.isFailure(svg);
   const placeholderWidth: ViewStyle["width"] =
     availableWidth > 0 ? Math.min(availableWidth, MARKDOWN_IMAGE_MAX_WIDTH) : "100%";
-  const frameStyle: ViewStyle = displaySize ?? { width: placeholderWidth, aspectRatio: 16 / 9 };
+  const frameStyle: ViewStyle = displaySize
+    ? { width: displaySize.width, height: displaySize.height }
+    : { width: placeholderWidth, aspectRatio: 16 / 9 };
 
   return (
     <View
@@ -199,6 +201,7 @@ export function ThreadMarkdownImageView(props: {
                 <ThreadMarkdownImageRequest
                   uri={props.uri}
                   cacheKey={props.cacheKey}
+                  cropTall={displaySize?.cropTall}
                   onLoad={(size) =>
                     // Only the first decode counts: later loads report the bitmap
                     // downsampled for the current frame (969 vs 970 wide), so keeping
@@ -228,6 +231,7 @@ export function ThreadMarkdownImageView(props: {
 function ThreadMarkdownImageRequest(props: {
   readonly uri: string;
   readonly cacheKey: string | undefined;
+  readonly cropTall?: boolean | undefined;
   readonly onLoad: (sourceSize: ImageSize) => void;
   readonly onError: () => void;
 }) {
@@ -237,7 +241,8 @@ function ThreadMarkdownImageRequest(props: {
     <>
       <Image
         source={{ uri: props.uri, cacheKey: props.cacheKey }}
-        contentFit="contain"
+        contentFit={props.cropTall ? "cover" : "contain"}
+        {...(props.cropTall ? { contentPosition: "top" as const } : {})}
         cachePolicy="memory-disk"
         accessible={false}
         onLoad={(event) => {

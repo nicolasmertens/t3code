@@ -2056,6 +2056,37 @@ code {
   display: inline-block;
 }
 
+.chat-markdown .chat-markdown-image-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem;
+  align-items: start;
+  max-width: min(100%, 52rem);
+}
+
+.chat-markdown .chat-markdown-image-grid[data-markdown-image-grid="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.chat-markdown .chat-markdown-image-grid > picture {
+  display: block;
+  margin: 0;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .chat-markdown .chat-markdown-image-grid[data-markdown-image-grid="3"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .chat-markdown .chat-markdown-image-grid,
+  .chat-markdown .chat-markdown-image-grid[data-markdown-image-grid="3"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .chat-markdown a {
   text-decoration: none;
 }

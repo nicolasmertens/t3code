@@ -1,7 +1,16 @@
 import { mediaFileReference, mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import type { AssetResource, EnvironmentId, SOURCE_CONTROL_MEDIA_ASSET } from "@t3tools/contracts";
+import {
+  MARKDOWN_IMAGE_EXPLICIT_CAP_MAX_WIDTH_REM,
+  MARKDOWN_IMAGE_FALLBACK_MAX_HEIGHT_REM,
+  MARKDOWN_IMAGE_FALLBACK_MAX_HEIGHT_VH,
+  MARKDOWN_IMAGE_FALLBACK_MAX_WIDTH_REM,
+  MARKDOWN_IMAGE_GRID_MAX_HEIGHT_REM,
+  MARKDOWN_IMAGE_GRID_MAX_HEIGHT_VH,
+  resolveMarkdownImageBounds,
+} from "@t3tools/shared/markdownImageSizing";
 import { msg, useGT, useMessages } from "gt-react";
-import { TriangleAlertIcon } from "lucide-react";
+import { Maximize2Icon, TriangleAlertIcon } from "lucide-react";
 import {
   createContext,
   memo,
@@ -11,6 +20,7 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type SyntheticEvent,
 } from "react";
 
 import { useAssetUrlRefresh, useAssetUrlState } from "../../assets/assetUrls";
@@ -22,9 +32,9 @@ import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
 import { markdownImageGallery, markdownImageItems } from "./markdownImageGallery";
 
-const CHAT_MARKDOWN_MEDIA_MAX_WIDTH_CLASS_NAME = "max-w-[min(100%,30rem)]";
+const CHAT_MARKDOWN_MEDIA_MAX_WIDTH_CLASS_NAME = "max-w-[min(100%,44rem)]";
 const CHAT_MARKDOWN_MEDIA_BOUNDS_CLASS_NAME = cn(
-  "max-h-[30rem]",
+  "max-h-[min(60vh,36rem)]",
   CHAT_MARKDOWN_MEDIA_MAX_WIDTH_CLASS_NAME,
 );
 const CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME = "inline-block!";
@@ -33,6 +43,8 @@ const CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME = cn(
   "h-auto w-auto object-contain",
   CHAT_MARKDOWN_MEDIA_BOUNDS_CLASS_NAME,
 );
+const CHAT_MARKDOWN_GRID_IMAGE_SIZE_CLASS_NAME =
+  "block! h-auto w-auto max-w-full max-h-[min(44vh,26rem)] object-contain";
 
 export function markdownImageCopy(alt: string, src: string, title: string | undefined): string {
   const escapedAlt = alt.replaceAll("\\", "\\\\").replaceAll("[", "\\[").replaceAll("]", "\\]");
@@ -53,35 +65,156 @@ function markdownDestination(src: string): string {
   return `<${escaped}>`;
 }
 
-function parseImageDimension(value: string | number | undefined): number {
+export function parseImageDimension(value: string | number | undefined): number {
   return Number(typeof value === "string" ? value.trim().replace(/px$/i, "") : value);
 }
 
+function formatCssNumber(value: number): string {
+  return String(Number(value.toFixed(2)));
+}
+
+export interface ChatMarkdownImageLayout {
+  readonly style: CSSProperties | undefined;
+  readonly cropTall: boolean;
+}
+
 /**
- * `maxHeightRem` folds a height cap into the width bound: `max-height` alone
- * would not feed back through `aspect-ratio` once `width` is definite, so a
- * tall image would keep a box wider than the picture it draws.
+ * `maxHeightRem` / `maxHeightVh` fold height caps into `maxWidth` so tall or
+ * constrained boxes preserve aspect ratio without squashing or inflating width.
  */
-export function authoredImageSizeStyle(
+export function resolveChatMarkdownImageLayout(
   width: string | number | undefined,
   height: string | number | undefined,
-  maxHeightRem = 30,
-): CSSProperties | undefined {
+  options?: {
+    readonly maxHeightRem?: number | undefined;
+    readonly standalone?: boolean | undefined;
+    readonly inGrid?: boolean | undefined;
+  },
+): ChatMarkdownImageLayout {
   const parsedWidth = parseImageDimension(width);
   const parsedHeight = parseImageDimension(height);
   const hasWidth = Number.isFinite(parsedWidth) && parsedWidth > 0;
   const hasHeight = Number.isFinite(parsedHeight) && parsedHeight > 0;
+  const explicitMaxHeightRem = options?.maxHeightRem;
+
+  if (explicitMaxHeightRem !== undefined) {
+    if (hasWidth && hasHeight) {
+      return {
+        cropTall: false,
+        style: {
+          width: parsedWidth,
+          height: "auto",
+          aspectRatio: `${parsedWidth} / ${parsedHeight}`,
+          maxWidth: `min(100%, ${MARKDOWN_IMAGE_EXPLICIT_CAP_MAX_WIDTH_REM}rem, ${formatCssNumber((explicitMaxHeightRem * parsedWidth) / parsedHeight)}rem)`,
+          maxHeight: `${explicitMaxHeightRem}rem`,
+        },
+      };
+    }
+    if (hasWidth) {
+      return {
+        cropTall: false,
+        style: {
+          maxWidth: `min(100%, ${MARKDOWN_IMAGE_EXPLICIT_CAP_MAX_WIDTH_REM}rem, ${parsedWidth}px)`,
+        },
+      };
+    }
+    if (hasHeight) {
+      return {
+        cropTall: false,
+        style: { maxHeight: `min(${explicitMaxHeightRem}rem, ${parsedHeight}px)` },
+      };
+    }
+    return { cropTall: false, style: undefined };
+  }
+
+  const inGrid = options?.inGrid === true;
+  const standalone = options?.standalone !== false;
+
   if (hasWidth && hasHeight) {
+    const ratio = parsedWidth / parsedHeight;
+    if (inGrid) {
+      const bounds = resolveMarkdownImageBounds(parsedWidth, parsedHeight);
+      if (bounds.cropTall) {
+        return {
+          cropTall: true,
+          style: {
+            width: `min(100%, ${parsedWidth}px)`,
+            height: `min(${MARKDOWN_IMAGE_GRID_MAX_HEIGHT_VH}vh, ${MARKDOWN_IMAGE_GRID_MAX_HEIGHT_REM}rem, ${parsedHeight}px)`,
+          },
+        };
+      }
+      return {
+        cropTall: false,
+        style: {
+          width: parsedWidth,
+          height: "auto",
+          aspectRatio: `${parsedWidth} / ${parsedHeight}`,
+          maxWidth: `min(100%, ${formatCssNumber(MARKDOWN_IMAGE_GRID_MAX_HEIGHT_REM * ratio)}rem, ${formatCssNumber(MARKDOWN_IMAGE_GRID_MAX_HEIGHT_VH * ratio)}vh)`,
+          maxHeight: `min(${MARKDOWN_IMAGE_GRID_MAX_HEIGHT_VH}vh, ${MARKDOWN_IMAGE_GRID_MAX_HEIGHT_REM}rem)`,
+        },
+      };
+    }
+
+    if (standalone) {
+      const bounds = resolveMarkdownImageBounds(parsedWidth, parsedHeight);
+      if (bounds.cropTall) {
+        return {
+          cropTall: true,
+          style: {
+            width: `min(100%, ${bounds.maxWidthRem}rem, ${parsedWidth}px)`,
+            height: `min(${bounds.maxHeightVh}vh, ${bounds.maxHeightRem}rem, ${parsedHeight}px)`,
+          },
+        };
+      }
+      const effectiveMaxWidthRem = Math.min(bounds.maxWidthRem, bounds.maxHeightRem * ratio);
+      const effectiveMaxWidthVh = bounds.maxHeightVh * ratio;
+      return {
+        cropTall: false,
+        style: {
+          width: parsedWidth,
+          height: "auto",
+          aspectRatio: `${parsedWidth} / ${parsedHeight}`,
+          maxWidth: `min(100%, ${formatCssNumber(effectiveMaxWidthRem)}rem, ${formatCssNumber(effectiveMaxWidthVh)}vh)`,
+          maxHeight: `min(${bounds.maxHeightRem}rem, ${bounds.maxHeightVh}vh)`,
+        },
+      };
+    }
+
+    // Inline icons or badges inside prose/headings keep a conservative cap.
     return {
-      width: parsedWidth,
-      height: "auto",
-      aspectRatio: `${parsedWidth} / ${parsedHeight}`,
-      maxWidth: `min(100%, 30rem, ${(maxHeightRem * parsedWidth) / parsedHeight}rem)`,
+      cropTall: false,
+      style: {
+        width: parsedWidth,
+        height: "auto",
+        aspectRatio: `${parsedWidth} / ${parsedHeight}`,
+        maxWidth: `min(100%, ${MARKDOWN_IMAGE_EXPLICIT_CAP_MAX_WIDTH_REM}rem, ${formatCssNumber(MARKDOWN_IMAGE_EXPLICIT_CAP_MAX_WIDTH_REM * ratio)}rem)`,
+      },
     };
   }
-  if (hasWidth) return { maxWidth: `min(100%, 30rem, ${parsedWidth}px)` };
-  if (hasHeight) return { maxHeight: `min(30rem, ${parsedHeight}px)` };
-  return undefined;
+
+  if (hasWidth) {
+    const widthCap = inGrid
+      ? "100%"
+      : standalone
+        ? `${MARKDOWN_IMAGE_FALLBACK_MAX_WIDTH_REM}rem`
+        : `${MARKDOWN_IMAGE_EXPLICIT_CAP_MAX_WIDTH_REM}rem`;
+    return {
+      cropTall: false,
+      style: { maxWidth: `min(100%, ${widthCap}, ${parsedWidth}px)` },
+    };
+  }
+
+  if (hasHeight) {
+    const heightCap = inGrid
+      ? `min(${MARKDOWN_IMAGE_GRID_MAX_HEIGHT_VH}vh, ${MARKDOWN_IMAGE_GRID_MAX_HEIGHT_REM}rem)`
+      : `min(${MARKDOWN_IMAGE_FALLBACK_MAX_HEIGHT_VH}vh, ${MARKDOWN_IMAGE_FALLBACK_MAX_HEIGHT_REM}rem)`;
+    return {
+      cropTall: false,
+      style: { maxHeight: `min(${heightCap}, ${parsedHeight}px)` },
+    };
+  }
+
+  return { cropTall: false, style: undefined };
 }
 
 /**
@@ -89,16 +222,23 @@ export function authoredImageSizeStyle(
  * would fill the row and `max-height` would squash it. Bound the width so the
  * frame stays 16:9 at the height cap.
  */
-function unavailableImageSizeStyle(maxHeightRem: number): CSSProperties | undefined {
-  if (maxHeightRem === 30) return undefined;
-  return { maxWidth: `min(100%, 30rem, ${(maxHeightRem * 16) / 9}rem)` };
+function unavailableImageSizeStyle(maxHeightRem: number | undefined): CSSProperties | undefined {
+  if (maxHeightRem === undefined) return undefined;
+  return {
+    maxWidth: `min(100%, ${MARKDOWN_IMAGE_EXPLICIT_CAP_MAX_WIDTH_REM}rem, ${formatCssNumber((maxHeightRem * 16) / 9)}rem)`,
+  };
 }
 
 const CHAT_MARKDOWN_WORKSPACE_IMAGE_CLASS_NAME = cn(
   CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME,
   CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME,
 );
+const CHAT_MARKDOWN_GRID_WORKSPACE_IMAGE_CLASS_NAME = cn(
+  "block!",
+  CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME,
+);
 export const MarkdownLinkContext = createContext(false);
+export const MarkdownImageGridContext = createContext(false);
 /** The thread's workspace mutation id, so a host image the agent rewrites gets a fresh URL. */
 export const WorkspaceMutationIdContext = createContext<string | null | undefined>(undefined);
 
@@ -192,6 +332,8 @@ export function ChatMarkdownImage(props: {
   readonly alt: string;
   readonly copyMarkdown: string | undefined;
   readonly standalone: boolean;
+  readonly cropTall?: boolean | undefined;
+  readonly framed?: boolean | undefined;
   readonly className?: string | undefined;
   readonly style?: CSSProperties | undefined;
   readonly imageProps?:
@@ -203,15 +345,37 @@ export function ChatMarkdownImage(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const inGrid = use(MarkdownImageGridContext);
+  const [loadedImage, setLoadedImage] = useState<{
+    readonly src: string;
+    readonly width: number;
+    readonly height: number;
+  } | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const loadedSrc = loadedImage?.src ?? null;
   const src = props.src ?? loadedSrc;
   const failed = props.sourceFailed === true || (src !== null && failedSrc === src);
   const settled = src !== null && !failed && (!props.standalone || loadedSrc !== null);
+
+  const recordLoadedImage = (image: HTMLImageElement, nextSrc: string) => {
+    const width = image.naturalWidth;
+    const height = image.naturalHeight;
+    setLoadedImage((current) =>
+      current !== null &&
+      current.src === nextSrc &&
+      current.width === width &&
+      current.height === height
+        ? current
+        : { src: nextSrc, width, height },
+    );
+  };
+
   // Cached images are complete before `onLoad` can fire.
   const markLoadedIfComplete = (image: HTMLImageElement | null) => {
     if (!image) return;
-    if (image.complete && image.naturalWidth > 0) setLoadedSrc(image.currentSrc || image.src);
+    if (image.complete && image.naturalWidth > 0) {
+      recordLoadedImage(image, image.currentSrc || image.src);
+    }
     markdownImageItems.set(image, {
       src,
       name: props.alt.trim() || "image",
@@ -220,17 +384,75 @@ export function ChatMarkdownImage(props: {
     });
   };
   const imageEvents = (loadingSrc: string) => ({
-    onLoad: () => {
-      setLoadedSrc(loadingSrc);
+    onLoad: (event: SyntheticEvent<HTMLImageElement>) => {
+      recordLoadedImage(event.currentTarget, loadingSrc);
       setFailedSrc(null);
     },
     onError: () => {
       setFailedSrc(loadingSrc);
-      setLoadedSrc(null);
+      setLoadedImage(null);
     },
   });
 
+  const computedLayout =
+    props.style === undefined &&
+    (props.standalone || inGrid) &&
+    loadedImage !== null &&
+    loadedImage.width > 0 &&
+    loadedImage.height > 0
+      ? resolveChatMarkdownImageLayout(loadedImage.width, loadedImage.height, {
+          standalone: props.standalone,
+          inGrid,
+        })
+      : undefined;
+  const effectiveStyle = props.style ?? computedLayout?.style;
+  const effectiveCropTall = props.cropTall ?? computedLayout?.cropTall ?? false;
+
   if (settled) {
+    if (effectiveCropTall) {
+      return (
+        <MediaActions source={props.actionsSource}>
+          <span
+            data-markdown-copy={props.copyMarkdown}
+            className={cn(
+              "relative overflow-hidden align-top",
+              props.framed === false ? undefined : CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME,
+              props.className,
+              inGrid ? "block!" : CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME,
+            )}
+            style={effectiveStyle}
+          >
+            <img
+              {...props.imageProps}
+              ref={markLoadedIfComplete}
+              src={src}
+              alt={props.alt}
+              data-markdown-copy={props.copyMarkdown}
+              data-tall-crop="true"
+              decoding="async"
+              loading="lazy"
+              draggable={false}
+              className={cn(
+                "block! size-full object-cover object-top",
+                props.onImageExpand && "cursor-zoom-in",
+              )}
+              {...expandableMarkdownImageProps(props.onImageExpand, props.alt, m)}
+              {...imageEvents(src)}
+            />
+            <span
+              aria-hidden="true"
+              data-thread-find-ignore
+              className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-end bg-gradient-to-t from-black/45 via-black/15 to-transparent px-2 pb-2 pt-8 select-none"
+            >
+              <span className="inline-flex size-6 items-center justify-center rounded-md bg-black/55 text-white/90 backdrop-blur-xs">
+                <Maximize2Icon className="size-3.5" />
+              </span>
+            </span>
+          </span>
+        </MediaActions>
+      );
+    }
+
     return (
       <MediaActions source={props.actionsSource}>
         <img
@@ -243,11 +465,11 @@ export function ChatMarkdownImage(props: {
           loading="lazy"
           draggable={false}
           className={cn(
-            CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME,
+            inGrid ? CHAT_MARKDOWN_GRID_IMAGE_SIZE_CLASS_NAME : CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME,
             props.className,
             props.onImageExpand && "cursor-zoom-in",
           )}
-          style={props.style}
+          style={effectiveStyle}
           {...expandableMarkdownImageProps(props.onImageExpand, props.alt, m)}
           {...imageEvents(src)}
         />
@@ -278,11 +500,12 @@ export function ChatMarkdownImage(props: {
         id={props.imageProps?.id}
         data-markdown-copy={props.copyMarkdown}
         className={cn(
-          CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME,
+          inGrid ? "block!" : CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME,
           CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME,
+          inGrid && "max-w-full",
           "relative",
         )}
-        style={props.style}
+        style={effectiveStyle}
         {...(failed
           ? { role: "alert" as const }
           : { role: "status" as const, "aria-label": gt("Loading image") })}
@@ -405,6 +628,7 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
   readonly copyMarkdown?: string;
   readonly srcFragment?: string;
   readonly standalone?: boolean | undefined;
+  readonly cropTall?: boolean | undefined;
   readonly maxHeightRem?: number | undefined;
   readonly style?: CSSProperties | undefined;
   readonly className?: string | undefined;
@@ -420,6 +644,7 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
 }) {
   const gt = useGT();
   const resource = props.resource;
+  const inGrid = use(MarkdownImageGridContext);
   const threadWorkspaceMutationId = use(WorkspaceMutationIdContext);
   const workspaceMutationId = props.workspaceMutationId ?? threadWorkspaceMutationId;
   const assetUrl = useAssetUrlState(
@@ -447,17 +672,26 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
         ? null
         : fallbackSrc + (props.srcFragment ?? "");
   const knownSize = assetUrl._tag === "Success" ? assetUrl.imageDimensions : undefined;
-  const maxHeightRem = props.maxHeightRem ?? 30;
+  const explicitMaxHeightRem = props.maxHeightRem;
+  const standalone = props.standalone ?? true;
   const unavailable = assetUrl._tag === "Failure" && fallbackSrc === undefined;
+  const knownLayout = knownSize
+    ? resolveChatMarkdownImageLayout(knownSize.width, knownSize.height, {
+        maxHeightRem: explicitMaxHeightRem,
+        standalone,
+        inGrid,
+      })
+    : undefined;
   const style =
     props.style ??
-    (knownSize
-      ? authoredImageSizeStyle(knownSize.width, knownSize.height, maxHeightRem)
+    (knownLayout
+      ? knownLayout.style
       : unavailable
-        ? unavailableImageSizeStyle(maxHeightRem)
-        : maxHeightRem !== 30
-          ? { maxHeight: `${maxHeightRem}rem` }
+        ? unavailableImageSizeStyle(explicitMaxHeightRem)
+        : explicitMaxHeightRem !== undefined
+          ? { maxHeight: `${explicitMaxHeightRem}rem` }
           : undefined);
+  const cropTall = props.cropTall ?? knownLayout?.cropTall;
   const actionsSource = assetMediaActionsSource({
     environmentId: props.environmentId,
     resource,
@@ -495,9 +729,15 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
       unavailableDetail={unavailableDetail}
       alt={props.alt}
       copyMarkdown={props.copyMarkdown}
-      standalone={props.standalone ?? true}
+      standalone={standalone}
+      cropTall={cropTall}
+      framed={props.framed}
       className={cn(
-        props.framed === false ? undefined : CHAT_MARKDOWN_WORKSPACE_IMAGE_CLASS_NAME,
+        props.framed === false
+          ? undefined
+          : inGrid
+            ? CHAT_MARKDOWN_GRID_WORKSPACE_IMAGE_CLASS_NAME
+            : CHAT_MARKDOWN_WORKSPACE_IMAGE_CLASS_NAME,
         props.className,
       )}
       style={style}
