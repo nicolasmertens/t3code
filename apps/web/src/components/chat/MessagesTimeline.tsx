@@ -150,6 +150,9 @@ import { useThreadFindPositionReader } from "./useThreadFindPositionReader";
 import { ThreadActivityAnnouncer } from "./ThreadActivityAnnouncer";
 import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from "./useTimelineRows";
 import { useClientSettings } from "../../hooks/useSettings";
+import { BlockHoverOverlay } from "./blocks/BlockHoverOverlay";
+import type { BlockMessageMeta } from "./blocks/blockTargeting";
+import type { BlockHoverActions } from "./blocks/useBlockActions";
 
 function timelineListStateFor(identity: string): {
   readonly identity: string;
@@ -342,6 +345,7 @@ interface MessagesTimelineProps {
   findQuery?: string;
   activeFindMatch?: ThreadFindMatch | null;
   findNavigationId?: number;
+  blockHoverActions?: BlockHoverActions | undefined;
 }
 
 export function MessagesTimeline(props: MessagesTimelineProps) {
@@ -436,6 +440,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   emptyPlaceholderInset,
   topFadeEnabled = false,
   historyControls,
+  blockHoverActions,
 }: MessagesTimelineProps) {
   const gt = useGT();
   const listIdentityKey = displayThreadKey ?? routeThreadKey;
@@ -1231,6 +1236,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
       .filter(isVisiblePendingApproval)
       .map((approval) => [approval.requestId, approval]),
   );
+  const assistantMetaByMessageId = new Map<MessageId, BlockMessageMeta>();
+  for (const row of rows) {
+    if (row.kind !== "message" && row.kind !== "assistant-meta") continue;
+    if (row.message.role !== "assistant") continue;
+    const existing = assistantMetaByMessageId.get(row.message.id);
+    assistantMetaByMessageId.set(row.message.id, {
+      streaming: row.message.streaming || existing?.streaming === true,
+      runId: row.projectedItem?.item.runId ?? existing?.runId ?? null,
+      sourceThreadId: row.projectedItem?.sourceThreadId ?? existing?.sourceThreadId ?? null,
+    });
+  }
+  const getBlockMessageMeta = (messageId: MessageId) => assistantMetaByMessageId.get(messageId);
   const sharedState: TimelineRowSharedState = {
     pendingApprovals: pendingApprovalsByRequestId,
     respondingRequestIds,
@@ -1606,6 +1623,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 onCite={onCiteAssistantText}
               />
             ) : null}
+            <BlockHoverOverlay
+              viewport={timelineViewportElement}
+              threadRef={citationThreadRef}
+              actions={blockHoverActions}
+              getMessageMeta={getBlockMessageMeta}
+            />
             <LegendList<MessagesTimelineRow>
               ref={setTimelineList}
               data={rows}

@@ -35,6 +35,8 @@ import "~/index.css";
 import { environmentThreadDetails } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { MessagesTimeline } from "./MessagesTimeline";
+import type { CapturedBlockCitation } from "./blocks/blockTargeting";
+import type { BlockHoverActions } from "./blocks/useBlockActions";
 import { createWorkspaceFocusController, workspaceAreaProps } from "../../lib/workspaceFocus";
 import { resolveTimelineIsAtEnd } from "./MessagesTimeline.logic";
 import { makeStreamingTimelineFixture } from "../../test-fixtures";
@@ -2716,5 +2718,78 @@ describe("MessagesTimeline latest-turn opening", () => {
         approvalViewport.scrollHeight - approvalViewport.clientHeight - approvalViewport.scrollTop,
       ).toBeLessThan(2);
     });
+  });
+
+  it("renders BlockHoverOverlay beside AssistantSelectionToolbar on completed blocks only and preserves message runId", async () => {
+    setup();
+    const onCopy = vi.fn<(captured: CapturedBlockCitation) => Promise<boolean>>(async () => true);
+    const onFork = vi.fn<(captured: CapturedBlockCitation) => Promise<boolean>>(async () => true);
+    const onReply = vi.fn<(captured: CapturedBlockCitation) => void>();
+    const onFreshThread = vi.fn<(captured: CapturedBlockCitation) => Promise<boolean>>(
+      async () => true,
+    );
+    const onSideChat = vi.fn<(captured: CapturedBlockCitation) => Promise<boolean>>(
+      async () => true,
+    );
+    const onXResearch = vi.fn<(captured: CapturedBlockCitation) => Promise<boolean>>(
+      async () => true,
+    );
+    const onVoice = vi.fn<() => void>();
+    const blockHoverActions: BlockHoverActions = {
+      availability: {
+        copy: { available: true },
+        fork: { available: true, fallbackRunAvailable: true, disabledReason: null },
+        reply: { available: true },
+        freshThread: { available: true, disabledReason: null },
+        sideChat: { available: true, disabledReason: null },
+        xResearch: { available: true, disabledReason: null },
+        voice: { available: true, disabledReason: null },
+      },
+      onCopy,
+      onFork,
+      onReply,
+      onFreshThread,
+      onSideChat,
+      onXResearch,
+      onVoice,
+    };
+
+    const exactRunId = RunId.make("run-timeline-exact");
+    const completedEntry = {
+      ...message("Finalized answer block.\n\n- Detail point", { role: "assistant" }, "done-a1"),
+      projectedItem: v2Item("assistant_message", {
+        id: "done-a1",
+        runId: exactRunId,
+        status: "completed",
+      }),
+    } as Entry;
+    const streamingEntry = message(
+      "Currently streaming block",
+      { role: "assistant", streaming: true },
+      "stream-a2",
+    );
+
+    await using screen = await renderTimeline([completedEntry, streamingEntry], {
+      onCiteAssistantText: () => true,
+      blockHoverActions,
+    });
+
+    await expect.element(page.getByText("Finalized answer block.")).toBeVisible();
+    expect(screen.container.querySelector('[data-testid="block-hover-overlay"]')).toBeNull();
+
+    // Streaming message must never activate the block hover dock
+    await userEvent.hover(page.getByText("Currently streaming block"));
+    expect(screen.container.querySelector('[data-testid="block-hover-overlay"]')).toBeNull();
+
+    // Completed block shows overlay and carries exact message runId into Fork
+    await userEvent.hover(page.getByText("Finalized answer block."));
+    await expect.element(screen.getByTestId("block-hover-overlay")).toBeVisible();
+    await userEvent.click(screen.getByTestId("block-action-fork"));
+
+    expect(onFork).toHaveBeenCalledTimes(1);
+    const forkedPayload = onFork.mock.calls[0]?.[0];
+    expect(forkedPayload).toBeDefined();
+    expect(forkedPayload?.target.runId).toBe(exactRunId);
+    expect(forkedPayload?.citation.text).toBe("Finalized answer block.");
   });
 });

@@ -50,10 +50,12 @@ import {
   ChevronRight,
   FileDiff,
   Files,
+  GitFork,
   Globe2,
   MessagesSquare,
   Plus,
   Search,
+  SquarePen,
   TerminalSquare,
   Volume2Icon,
   VolumeOffIcon,
@@ -216,7 +218,7 @@ const SURFACE_DISABLED_REASONS = {
 } as const;
 
 // Closed keepMounted popups must stop blocking shortcuts once their exit transition ends.
-const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
+export const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
   "dialog-popup",
   "alert-dialog-popup",
   "command-dialog-popup",
@@ -840,7 +842,14 @@ function SideChatTabIcon(props: { environmentId: EnvironmentId | null; threadId:
     props.environmentId === null ? null : scopeThreadRef(props.environmentId, props.threadId),
   );
   const state = sideChatTabState(shell);
-  const Icon = shell !== null && shell.lineage.sideChat !== true ? Bot : MessagesSquare;
+  const Icon =
+    shell === null || shell.lineage.sideChat === true
+      ? MessagesSquare
+      : shell.lineage.relationshipToParent === "subagent"
+        ? Bot
+        : shell.lineage.relationshipToParent === "fork"
+          ? GitFork
+          : SquarePen;
   return (
     <>
       <Icon className="size-3 shrink-0" />
@@ -1068,9 +1077,10 @@ function RightPanelTab(
   const title =
     sideChatShell === null
       ? props.title
-      : sideChatShell.lineage.sideChat === true
-        ? sideChatShell.title
-        : formatSubagentDisplayTitle(sideChatShell.title);
+      : sideChatShell.lineage.relationshipToParent === "subagent" &&
+          sideChatShell.lineage.sideChat !== true
+        ? formatSubagentDisplayTitle(sideChatShell.title)
+        : sideChatShell.title;
   const sideChatState = sideChatTabState(sideChatShell);
   const content = (
     <>

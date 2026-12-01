@@ -237,6 +237,49 @@ describe("provider projection", () => {
     expect(captured).not.toContain("assistant_citations");
   });
 
+  it("preserves cross-thread citation text, threadId, and messageId through projectComposerContextForProvider", () => {
+    const originCitation = {
+      version: 1 as const,
+      environmentId: EnvironmentId.make("env-origin"),
+      threadId: ThreadId.make("thread-origin-42"),
+      messageId: MessageId.make("msg-origin-9"),
+      text: "Ensure the cache invalidates on branch switch & preserves </assistant_citations> safely.",
+      start: 18,
+      end: 108,
+      prefix: "Recommendation:\n",
+      suffix: "\nNext.",
+    };
+    const serialized = serializeAssistantCitation(originCitation);
+    const projected = projectComposerContextForProvider({
+      text: `Fresh investigation for ${serialized} [Preview annotation: Checkout](t3-context://v1/preview-annotation/ctx_p)`,
+      records: [
+        {
+          version: 1,
+          kind: "preview-annotation",
+          contextId: ctx("ctx_p"),
+          label: "Checkout",
+          annotationId: "ann_1",
+          pageUrl: "http://localhost:3000/checkout",
+          pageTitle: "Checkout",
+          comment: "",
+          targetSummary: "1 selected element",
+          styleChanges: [],
+          elements: [],
+        },
+      ],
+    });
+
+    expect(projected).not.toContain("t3-citation://");
+    expect(projected).toContain("[assistant-quote-1]");
+    expect(projected).toContain(`"environmentId": "env-origin"`);
+    expect(projected).toContain(`"threadId": "thread-origin-42"`);
+    expect(projected).toContain(`"messageId": "msg-origin-9"`);
+    expect(projected).toContain(
+      `"text": "Ensure the cache invalidates on branch switch \\u0026 preserves \\u003c/assistant_citations\\u003e safely."`,
+    );
+    expect(projected).toContain('<context kind="preview-annotation" id="ctx_p">');
+  });
+
   it("uses the payload kind when a reference disagrees with its record", () => {
     const projected = projectComposerContextForProvider({
       text: "[log](t3-context://v1/image/ctx_t)",

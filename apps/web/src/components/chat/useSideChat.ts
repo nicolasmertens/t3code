@@ -28,6 +28,7 @@ export type SideChatMessage = Pick<
 export interface SideChatOpenOptions {
   readonly modelSelectionOverride?: ModelSelection | undefined;
   readonly titleOverride?: string | undefined;
+  readonly initialDraftPrompt?: string | undefined;
 }
 
 /**
@@ -131,8 +132,13 @@ export function useSideChat(input: {
         discard();
         return false;
       }
-    } else if (modelSelection !== undefined) {
-      useComposerDraftStore.getState().setModelSelection(targetRef, modelSelection);
+    } else {
+      if (modelSelection !== undefined) {
+        useComposerDraftStore.getState().setModelSelection(targetRef, modelSelection);
+      }
+      if (options?.initialDraftPrompt !== undefined) {
+        useComposerDraftStore.getState().setPrompt(targetRef, options.initialDraftPrompt);
+      }
     }
     useRightPanelStore.getState().openThread(threadRef, targetThreadId);
     return true;

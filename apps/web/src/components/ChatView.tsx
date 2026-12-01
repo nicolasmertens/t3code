@@ -317,6 +317,9 @@ import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
 import { type SideChatMessage, useSideChat } from "./chat/useSideChat";
+import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
+import { BlockOriginBanner } from "./chat/blocks/BlockOriginBanner";
+import { useBlockActions } from "./chat/blocks/useBlockActions";
 import { resolveGrokXResearchModelSelection } from "../lib/xResearchSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -3074,6 +3077,37 @@ export default function ChatView(props: ChatViewProps) {
       });
     }
   });
+  const blockHoverActions = useBlockActions({
+    environmentId,
+    activeThreadRef: isServerThread ? activeThreadRef : null,
+    activeThreadTitle: activeThread?.title ?? null,
+    isServerThread,
+    canOperateThread,
+    embedded: Boolean(embedded),
+    runs: serverProjection?.runs ?? [],
+    fallbackModelSelection: activeThread?.modelSelection,
+    readSettings: () => ({
+      runtimeMode,
+      modelSelection: composerRef.current?.getSendContext().selectedModelSelection,
+    }),
+    scratchAvailable:
+      availableScratchWorkspaceRoot(
+        activeEnvironment?.connection.phase,
+        activeEnvironment?.serverConfig,
+      ) !== null,
+    sideChatAvailable: sideChat.available,
+    sideChatDisabledReason,
+    grokXResearchModelSelection,
+    xResearchDisabledReason: xResearchSideChatDisabledReason,
+    voiceAvailable: voiceSidechatAvailable,
+    voiceDisabledReason: voiceSidechatDisabledReason,
+    onReplyCitation: citeAssistantTextStable,
+    onOpenSideChat: sideChat.open,
+    onOpenVoice: openVoiceSidechatStable,
+    onError: (message) => {
+      if (activeThread) setThreadError(activeThread.id, message);
+    },
+  });
   const { onConfirmRevertStable, onForkFromRunStable, onRevertTimelineTurnStable } =
     useTimelineRewind({
       environmentId,
@@ -3666,12 +3700,14 @@ export default function ChatView(props: ChatViewProps) {
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
             />
+            <BlockOriginBanner threadRef={activeThreadRef} messages={timelineMessages} />
             <div
               {...conversationArea}
               className="relative flex min-h-0 flex-1 flex-col bg-background"
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
+                  blockHoverActions={blockHoverActions}
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
                   respondingRequestIds={respondingRequestIds}
