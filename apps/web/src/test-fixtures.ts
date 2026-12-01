@@ -132,6 +132,7 @@ export function makeThreadFixture(overrides: ThreadFixtureOverrides = {}): Threa
       overrides.settledAt === null || overrides.settledAt === undefined
         ? null
         : DateTime.makeUnsafe(overrides.settledAt),
+    ...(overrides.tags === undefined ? {} : { tags: overrides.tags }),
     deletedAt,
   });
 

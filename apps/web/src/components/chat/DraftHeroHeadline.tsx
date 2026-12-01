@@ -14,6 +14,7 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
+import { useKnownThreadAndProjectTags } from "~/hooks/useProjectTags";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { isTriagePrompt } from "@t3tools/shared/triagePrompt";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -47,9 +48,11 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { InlineButton } from "../ui/button";
 import { DraftProjectName } from "./DraftProjectName";
 import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
+import { ScratchThreadTagsControl } from "./ScratchThreadTagsControl";
 import { TriageDraftHero } from "./TriageDraftHero";
 
 const ADD_PROJECT_VALUE = "add-project";
+const EMPTY_TAGS: ReadonlyArray<string> = Object.freeze([]);
 
 interface PickerItem {
   readonly value: string;
@@ -80,6 +83,13 @@ export function DraftHeroHeadline({
   const isTriageDraftPrompt = useComposerDraftStore((store) =>
     draftId ? isTriagePrompt(store.getComposerDraft(draftId)?.prompt ?? "") : false,
   );
+  const draftTags = useComposerDraftStore((store) =>
+    draftId ? (store.draftThreadsByThreadKey[draftId]?.tags ?? EMPTY_TAGS) : EMPTY_TAGS,
+  );
+  const draftSessionThreadId = useComposerDraftStore((store) =>
+    draftId ? (store.draftThreadsByThreadKey[draftId]?.threadId ?? null) : null,
+  );
+  const { activeScopeTags } = useKnownThreadAndProjectTags();
   const openAddProject = () => openCommandPalette({ open: "add-project" });
   const { scratchEnvironmentId, scratchWorkspaceRootFor, openScratchProject } = useScratchProject();
   const openProjectDraft = useNewThreadHandler();
@@ -173,17 +183,26 @@ export function DraftHeroHeadline({
       : null;
   };
   // Retargeting an empty draft would overwrite the project's draft and strand browser tabs.
-  const selectProject = (project: (typeof projects)[number], logicalProjectKey: string) => {
+  const selectProject = (
+    project: (typeof projects)[number],
+    logicalProjectKey: string,
+    tags?: readonly string[],
+  ) => {
     if (!draftId) {
       return;
     }
     pendingScratchRef.current = null;
     const projectRef = scopeProjectRef(project.environmentId, project.id);
     if (!composerDraftHasUserContent(getComposerDraft(draftId))) {
-      void openProjectDraft(projectRef);
+      void openProjectDraft(projectRef, tags !== undefined ? { tags } : undefined);
       return;
     }
-    setLogicalProjectDraftThreadId(logicalProjectKey, projectRef, draftId);
+    setLogicalProjectDraftThreadId(
+      logicalProjectKey,
+      projectRef,
+      draftId,
+      tags !== undefined ? { tags } : undefined,
+    );
     seedDraftModelSelection(draftId, projectRef);
   };
   const startScratch = async (): Promise<boolean> => {
@@ -198,7 +217,11 @@ export function DraftHeroHeadline({
       return false;
     }
     pendingScratchRef.current = null;
-    selectProject(project, deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings));
+    selectProject(
+      project,
+      deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings),
+      activeScopeTags,
+    );
     return true;
   };
 
@@ -377,9 +400,27 @@ export function DraftHeroHeadline({
         </h1>
       )}
       {scratchWorkspaceRoot === null ? null : (
-        <p className="mt-2 flex h-6 w-full items-center justify-center text-sm">
-          {isScratchDraft ? projectSelector : orStartWithoutProject}
-        </p>
+        <div className="mt-2 flex min-h-6 w-full flex-wrap items-center justify-center gap-2 text-sm">
+          {isScratchDraft ? (
+            <>
+              {projectSelector}
+              {activeProject ? (
+                <ScratchThreadTagsControl
+                  variant="hero"
+                  environmentId={activeProject.environmentId}
+                  threadId={draftSessionThreadId}
+                  draftId={draftId}
+                  isServerThread={false}
+                  tags={draftTags}
+                  canEdit={draftId !== null}
+                  showEmptyTrigger
+                />
+              ) : null}
+            </>
+          ) : (
+            orStartWithoutProject
+          )}
+        </div>
       )}
     </div>
   );

@@ -2,6 +2,7 @@ import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
+import { threadMatchesAnyProjectTag } from "@t3tools/client-runtime/state/project-tags";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
 import * as React from "react";
@@ -590,6 +591,22 @@ export async function deleteSelectedThreadEntries<
   return { deletedThreadKeys, firstFailure };
 }
 
+export function isThreadInSidebarProjectScope(input: {
+  readonly projectKey: string;
+  readonly tags?: readonly string[] | undefined;
+  readonly scopedProjectKeys: ReadonlySet<string> | null;
+  readonly scopedThreadTags?: ReadonlySet<string> | null | undefined;
+  readonly scratchProjectKeys?: ReadonlySet<string> | undefined;
+}): boolean {
+  if (input.scopedProjectKeys === null) return true;
+  if (input.scopedProjectKeys.has(input.projectKey)) return true;
+  if (!input.scopedThreadTags || input.scopedThreadTags.size === 0) return false;
+  if (input.scratchProjectKeys !== undefined && !input.scratchProjectKeys.has(input.projectKey)) {
+    return false;
+  }
+  return threadMatchesAnyProjectTag(input.tags, input.scopedThreadTags);
+}
+
 /**
  * `delegatedUnderParent` holds the tasks linked environments run for a thread
  * the sidebar lists, by thread key; they show under that thread, as subagents do.
@@ -597,11 +614,16 @@ export async function deleteSelectedThreadEntries<
 export function filterSidebarV2VisibleThreads<
   T extends Pick<SidebarThreadSummary, "archivedAt" | "environmentId" | "id" | "lineage"> & {
     projectId: string;
+    tags?: readonly string[] | undefined;
   },
 >(
   threads: readonly T[],
   scopedProjectKeys: ReadonlySet<string> | null,
   delegatedUnderParent: ReadonlySet<string>,
+  options?: {
+    readonly scopedThreadTags?: ReadonlySet<string> | null | undefined;
+    readonly scratchProjectKeys?: ReadonlySet<string> | undefined;
+  },
 ): T[] {
   return threads.filter(
     (thread) =>
@@ -611,8 +633,13 @@ export function filterSidebarV2VisibleThreads<
         thread.lineage,
         delegatedUnderParent,
       ) &&
-      (scopedProjectKeys === null ||
-        scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
+      isThreadInSidebarProjectScope({
+        projectKey: `${thread.environmentId}:${thread.projectId}`,
+        tags: thread.tags,
+        scopedProjectKeys,
+        scopedThreadTags: options?.scopedThreadTags,
+        scratchProjectKeys: options?.scratchProjectKeys,
+      }),
   );
 }
 

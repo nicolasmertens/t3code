@@ -103,6 +103,7 @@ import {
   toComposerContextId,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
+import { normalizeProjectTags } from "@t3tools/client-runtime/state/project-tags";
 import { UnifiedSettings } from "@t3tools/contracts/settings";
 
 const isElementContextDetails = Schema.is(ElementContextDetails);
@@ -421,6 +422,7 @@ const PersistedDraftThreadState = Schema.Struct({
     Schema.Struct({ url: Schema.String, branch: Schema.String }),
   ),
   worktreeRepositories: Schema.optionalKey(Schema.Array(Schema.String)),
+  tags: Schema.optionalKey(Schema.Array(Schema.String)),
   promotedTo: Schema.optionalKey(
     Schema.NullOr(
       Schema.Struct({
@@ -524,6 +526,8 @@ export interface DraftSessionState {
    * until the user chooses, which leaves the choice to the server's default.
    */
   worktreeRepositories?: ReadonlyArray<string>;
+  /** Tags attached to a No project draft before it is sent (seeded from active sidebar filter). */
+  tags?: ReadonlyArray<string>;
   promotedTo?: ScopedThreadRef | null;
 }
 
@@ -597,6 +601,7 @@ interface ComposerDraftStoreState {
       environmentSelection?: "auto" | "manual";
       loadBalancedEnvironmentId?: EnvironmentId | null;
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
+      tags?: ReadonlyArray<string> | null;
     },
   ) => void;
   setProjectDraftThreadId: (
@@ -614,6 +619,7 @@ interface ComposerDraftStoreState {
       environmentSelection?: "auto" | "manual";
       loadBalancedEnvironmentId?: EnvironmentId | null;
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
+      tags?: ReadonlyArray<string> | null;
     },
   ) => void;
   setDraftThreadContext: (
@@ -631,6 +637,7 @@ interface ComposerDraftStoreState {
       loadBalancedEnvironmentId?: EnvironmentId | null;
       checkoutPullRequest?: DraftCheckoutPullRequest | null;
       worktreeRepositories?: ReadonlyArray<string> | null;
+      tags?: ReadonlyArray<string> | null;
     },
   ) => void;
   clearProjectDraftThreadId: (projectRef: ScopedProjectRef) => void;
@@ -1734,6 +1741,7 @@ function createDraftThreadState(
     environmentSelection?: "auto" | "manual";
     loadBalancedEnvironmentId?: EnvironmentId | null;
     checkoutPullRequest?: DraftCheckoutPullRequest | null;
+    tags?: ReadonlyArray<string> | null;
   },
 ): DraftThreadState {
   const projectChanged =
@@ -1763,6 +1771,7 @@ function createDraftThreadState(
     options?.checkoutPullRequest,
     projectChanged,
   );
+  const tags = resolveDraftTags(existingThread, options?.tags, projectChanged);
   return {
     threadId,
     environmentId: projectRef.environmentId,
@@ -1791,8 +1800,31 @@ function createDraftThreadState(
     ...(!projectChanged && existingThread?.worktreeRepositories !== undefined
       ? { worktreeRepositories: existingThread.worktreeRepositories }
       : {}),
+    ...(tags ? { tags } : {}),
     promotedTo: null,
   };
+}
+
+function resolveDraftTags(
+  existing: DraftThreadState | undefined,
+  explicit: ReadonlyArray<string> | null | undefined,
+  projectChanged: boolean,
+): ReadonlyArray<string> | undefined {
+  if (explicit !== undefined) {
+    if (explicit === null) return undefined;
+    const normalized = normalizeProjectTags(explicit);
+    return normalized.length > 0 ? normalized : undefined;
+  }
+  return projectChanged ? undefined : existing?.tags;
+}
+
+function draftTagsEqual(
+  left: ReadonlyArray<string> | undefined,
+  right: ReadonlyArray<string> | undefined,
+): boolean {
+  if (left === right) return true;
+  if (left === undefined || right === undefined || left.length !== right.length) return false;
+  return left.every((tag, index) => tag === right[index]);
 }
 
 function worktreeRepositoriesEqual(
@@ -1853,6 +1885,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.startFromOrigin === right.startFromOrigin &&
     checkoutPullRequestsEqual(left.checkoutPullRequest, right.checkoutPullRequest) &&
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
+    draftTagsEqual(left.tags, right.tags) &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
 }
@@ -1968,6 +2001,11 @@ function normalizePersistedDraftThreads(
       const checkoutPullRequest = normalizePersistedCheckoutPullRequest(
         candidateDraftThread.checkoutPullRequest,
       );
+      const tags = Array.isArray(candidateDraftThread.tags)
+        ? normalizeProjectTags(
+            candidateDraftThread.tags.filter((tag): tag is string => typeof tag === "string"),
+          )
+        : [];
       const promotedToCandidate = candidateDraftThread.promotedTo;
       const promotedToRecord =
         promotedToCandidate && typeof promotedToCandidate === "object"
@@ -2033,6 +2071,7 @@ function normalizePersistedDraftThreads(
               ),
             }
           : {}),
+        ...(tags.length > 0 ? { tags } : {}),
         promotedTo,
       };
     }
@@ -2511,10 +2550,11 @@ export function partializeComposerDraftStoreState(
     if (!keptSessionKeys.has(threadKey)) {
       continue;
     }
-    const { worktreeRepositories, ...persistedDraftThread } = draftThread;
+    const { worktreeRepositories, tags, ...persistedDraftThread } = draftThread;
     persistedDraftThreadsByThreadKey[threadKey] = {
       ...persistedDraftThread,
       ...(worktreeRepositories ? { worktreeRepositories: [...worktreeRepositories] } : {}),
+      ...(tags && tags.length > 0 ? { tags: [...tags] } : {}),
     };
   }
   return {
@@ -2819,6 +2859,9 @@ function toHydratedDraftThreadState(
     ...(persistedDraftThread.worktreeRepositories
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
+    ...(persistedDraftThread.tags && persistedDraftThread.tags.length > 0
+      ? { tags: normalizeProjectTags(persistedDraftThread.tags) }
+      : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
           persistedDraftThread.promotedTo.environmentId as EnvironmentId,
@@ -3089,6 +3132,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   ? undefined
                   : existing.worktreeRepositories
                 : (options.worktreeRepositories ?? undefined);
+            const tags = resolveDraftTags(existing, options.tags, projectChanged);
             const nextDraftThread: DraftThreadState = {
               threadId: existing.threadId,
               environmentId: nextProjectRef.environmentId,
@@ -3114,6 +3158,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               startFromOrigin: nextStartFromOrigin,
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
+              ...(tags ? { tags } : {}),
               promotedTo: existing.promotedTo ?? null,
             };
             const isUnchanged =
@@ -3137,6 +3182,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 nextDraftThread.worktreeRepositories,
                 existing.worktreeRepositories,
               ) &&
+              draftTagsEqual(nextDraftThread.tags, existing.tags) &&
               scopedThreadRefsEqual(nextDraftThread.promotedTo, existing.promotedTo);
             if (isUnchanged) {
               return state;

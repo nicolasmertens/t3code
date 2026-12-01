@@ -9,9 +9,11 @@ import {
   projectMatchesScopeSearchQuery,
   removeTagFromProjectSettings,
   resolveActiveProjectTag,
+  resolveActiveProjectTags,
   resolveEffectiveProjectTags,
   resolveRemoteProjectTagSettingsUpdate,
   suggestProjectTagBundles,
+  threadMatchesAnyProjectTag,
   type ProjectTagCandidate,
 } from "./projectTags.ts";
 
@@ -231,6 +233,25 @@ describe("collectProjectTagSummaries, resolveActiveProjectTag, search & remote s
     );
     expect(resolveActiveProjectTag(["mubo"], summaries)).toBeNull();
     expect(resolveActiveProjectTag([], summaries)).toBeNull();
+
+    expect(resolveActiveProjectTags(["mubo", "mubo-figurines", "mubo-games"], summaries)).toEqual([
+      "Mubo",
+    ]);
+    expect(
+      resolveActiveProjectTags(
+        ["mubo", "mubo-figurines", "mubo-games", "mrtns-volkstraat", "mrtns-bbb532", "mrtns-gs21"],
+        summaries,
+      ),
+    ).toEqual(["MRTNS", "Mubo"]);
+    expect(resolveActiveProjectTags(["mrtns-gs21"], summaries)).toEqual(["Prio"]);
+    expect(resolveActiveProjectTags(["mubo"], summaries)).toEqual([]);
+    expect(resolveActiveProjectTags([], summaries)).toEqual([]);
+
+    expect(threadMatchesAnyProjectTag(["MRTNS"], new Set(["mrtns"]))).toBe(true);
+    expect(threadMatchesAnyProjectTag(["#mrtns", "Urgent"], new Set(["mrtns"]))).toBe(true);
+    expect(threadMatchesAnyProjectTag(["Mubo"], new Set(["mrtns"]))).toBe(false);
+    expect(threadMatchesAnyProjectTag(undefined, new Set(["mrtns"]))).toBe(false);
+    expect(threadMatchesAnyProjectTag(["MRTNS"], new Set())).toBe(false);
 
     const contains = (text: string, q: string) => text.toLowerCase().includes(q.toLowerCase());
     expect(
