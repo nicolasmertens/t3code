@@ -6,6 +6,7 @@ import { remarkKeepWindowsProsePaths } from "@t3tools/shared/markdownWindowsPath
 import {
   absoluteFilePathMatches,
   inlineCodeFilePathCandidate,
+  inlineCodeWebUrlCandidate,
   parseMarkdownFileLink,
 } from "@t3tools/shared/markdownLinks";
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
@@ -343,36 +344,41 @@ function transformNativeMarkdown(
 ): string {
   const breakTables = tableBreaks && mayHaveTableUnderText(markdown);
   let linkFiles = false;
+  let linkWebUrls = false;
   if (fileLink) {
     for (const [, code] of markdown.matchAll(INLINE_CODE_SPAN)) {
-      if (isInlineCodeFileLink(code!.trim(), fileLink)) {
+      const trimmed = code!.trim();
+      if (isInlineCodeFileLink(trimmed, fileLink)) {
         linkFiles = true;
-        break;
+      } else if (inlineCodeWebUrlCandidate(trimmed) !== null) {
+        linkWebUrls = true;
       }
+      if (linkFiles && linkWebUrls) break;
     }
   }
   const linkProseFiles = fileLink !== undefined && absoluteFilePathMatches(markdown).length > 0;
-  if (!linkFiles && !linkProseFiles && !breakTables) return markdown;
+  if (!linkFiles && !linkWebUrls && !linkProseFiles && !breakTables) return markdown;
   const edits: MarkdownEdit[] = [];
   const fileEdits: MarkdownEdit[] = [];
   let rewritesPipe = false;
   const visit = (node: MarkdownNode) => {
-    if (linkFiles && node.type === "inlineCode") {
+    if ((linkFiles || linkWebUrls) && node.type === "inlineCode") {
       const start = node.position?.start.offset;
       const end = node.position?.end.offset;
       const escaped = node.value.replace(/[\\[\]&]/g, "\\$&");
-      if (
-        start !== undefined &&
-        end !== undefined &&
+      const isFileLink =
+        linkFiles &&
         fileLink !== undefined &&
         isInlineCodeFileLink(node.value, fileLink) &&
         parseMarkdownFileLink(node.value) !== null &&
-        !/[<>]/.test(node.value)
-      ) {
+        !/[<>]/.test(node.value);
+      const webUrl = !isFileLink && linkWebUrls ? inlineCodeWebUrlCandidate(node.value) : null;
+      if (start !== undefined && end !== undefined && (isFileLink || webUrl !== null)) {
+        const dest = webUrl !== null ? webUrl.replace(/[\\[\]&]/g, "\\$&") : escaped;
         const edit = {
           start,
           end,
-          content: `[${escaped}](<${escaped}>)`,
+          content: `[${dest}](<${dest}>)`,
         };
         edits.push(edit);
         fileEdits.push(edit);

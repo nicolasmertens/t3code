@@ -15,6 +15,19 @@ import { m } from "./i18n/messages";
 let cachedApi: LocalApi | undefined;
 
 export function createLocalApi(): LocalApi {
+  const openExternalUrl = async (url: string) => {
+    if (window.desktopBridge) {
+      const opened = await window.desktopBridge.openExternal(url);
+      if (!opened) {
+        throw new Error(m(msg("Unable to open link.")));
+      }
+      return;
+    }
+
+    if (!isWebUrl(url)) throw new Error(m(msg("Unable to open link.")));
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
+
   return {
     dialogs: {
       pickFolder: async (options) => {
@@ -26,17 +39,22 @@ export function createLocalApi(): LocalApi {
       },
     },
     shell: {
-      openExternal: async (url) => {
-        if (window.desktopBridge) {
-          const opened = await window.desktopBridge.openExternal(url);
+      openExternal: openExternalUrl,
+      listBrowsers: async () => {
+        if (window.desktopBridge?.listBrowsers) {
+          return window.desktopBridge.listBrowsers();
+        }
+        return [];
+      },
+      openUrlInBrowser: async (input) => {
+        if (window.desktopBridge?.openUrlInBrowser) {
+          const opened = await window.desktopBridge.openUrlInBrowser(input);
           if (!opened) {
             throw new Error(m(msg("Unable to open link.")));
           }
           return;
         }
-
-        if (!isWebUrl(url)) throw new Error(m(msg("Unable to open link.")));
-        window.open(url, "_blank", "noopener,noreferrer");
+        await openExternalUrl(input.url);
       },
       openSystemSettings: async (pane) => {
         if (!window.desktopBridge) {

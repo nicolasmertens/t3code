@@ -259,6 +259,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.CANCEL_PROVIDER_AUTH_CALLBACK_CHANNEL, url),
   startFileDrag: (input) => ipcRenderer.invoke(IpcChannels.START_FILE_DRAG_CHANNEL, input),
   openExternal: (url: string) => ipcRenderer.invoke(IpcChannels.OPEN_EXTERNAL_CHANNEL, url),
+  listBrowsers: () => ipcRenderer.invoke(IpcChannels.LIST_BROWSERS_CHANNEL, undefined),
+  openUrlInBrowser: (input) => ipcRenderer.invoke(IpcChannels.OPEN_URL_IN_BROWSER_CHANNEL, input),
   readMedia: (url: string) => ipcRenderer.invoke(IpcChannels.READ_MEDIA_CHANNEL, url),
   revealMediaInFileManager: (input) =>
     ipcRenderer.invoke(IpcChannels.REVEAL_MEDIA_IN_FILE_MANAGER_CHANNEL, input),
