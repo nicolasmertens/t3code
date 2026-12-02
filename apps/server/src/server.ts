@@ -57,6 +57,8 @@ import * as PullRequestHttp from "./pullRequest/http.ts";
 import * as DirectApnsService from "./push/DirectApnsService.ts";
 import * as DirectApnsHttp from "./push/directApnsHttp.ts";
 import * as BrowneMetricsHttp from "./browne/browneMetricsHttp.ts";
+import * as ConditionWatchHttp from "./browne/ConditionWatchHttp.ts";
+import * as ConditionWatchService from "./browne/ConditionWatchService.ts";
 import * as SpeechModelStore from "./speech/SpeechModelStore.ts";
 import * as SpeechService from "./speech/SpeechService.ts";
 import * as CloudSpeech from "./speech/CloudSpeech.ts";
@@ -915,6 +917,15 @@ const layerMakeRoutes = Layer.mergeAll(
                 Layer.provide(ProjectionStoreV2.layer),
               ),
               DiscussEmailsService.DiscussEmailsService.layer,
+            ),
+          ),
+        ),
+      ),
+      Layer.provide(
+        ConditionWatchHttp.layer.pipe(
+          Layer.provide(
+            ConditionWatchService.ConditionWatchService.layer.pipe(
+              Layer.provide(ProjectionStoreV2.layer),
             ),
           ),
         ),

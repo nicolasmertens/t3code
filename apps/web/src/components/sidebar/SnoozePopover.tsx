@@ -30,7 +30,9 @@ import {
 } from "react";
 
 import { useFormattingLocale } from "../../i18n/I18nProvider";
+import { conditionWatchEnvironment } from "../../state/conditionWatch";
 import { readThreadShells } from "../../state/entities";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { formatShortTimestamp, formatTimeOfDay, weekStartsOn } from "../../timestampFormat";
 import { cn } from "~/lib/utils";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
@@ -243,6 +245,10 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
   const messages = useMessages();
   const locale = useFormattingLocale();
   const navigate = useNavigate();
+  const createConditionWatch = useAtomCommand(conditionWatchEnvironment.create, {
+    label: "condition-watch:create",
+    reportFailure: false,
+  });
 
   const [openedAt, setOpenedAt] = useState<Date>(() => new Date());
   const [activeTab, setActiveTab] = useState<SnoozePickerTab>(defaultTab);
@@ -505,6 +511,8 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
   ];
   const activeFallbackLabel =
     fallbackOptions.find((item) => item.id === triggerFallback)?.label ?? "";
+  const watchesCondition =
+    triggerSub === "ai" && threadId !== undefined && aiConditionText.trim().length > 0;
 
   const defaultTabSummary =
     activeTab === "hours"
@@ -1126,7 +1134,14 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                     aria-label={gt("Wake condition")}
                   />
                   <p className="text-2xs leading-snug text-muted-foreground">
-                    <T>Checks periodically and resurfaces when matched.</T>
+                    {threadId ? (
+                      <T>
+                        Checks new mail, WhatsApp, iMessage, calls and calendar every 5 minutes.
+                        Wakes only on a real update.
+                      </T>
+                    ) : (
+                      <T>Checks periodically and resurfaces when matched.</T>
+                    )}
                   </p>
                 </div>
               ) : null}
@@ -1166,11 +1181,30 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                   disabled={triggerFallback === "none"}
                   onClick={() => {
                     const wakeAt = resolveFallbackSnoozeUntil(triggerFallback, new Date());
-                    if (wakeAt) commitSnooze(wakeAt);
+                    if (!wakeAt) return;
+                    commitSnooze(wakeAt);
+                    if (!watchesCondition || !threadId) return;
+                    void createConditionWatch({
+                      environmentId,
+                      input: { threadId, condition: aiConditionText.trim(), maxWaitUntil: wakeAt },
+                    }).then((result) => {
+                      if (result._tag === "Success") return;
+                      toastManager.add({
+                        type: "warning",
+                        title: gt("Snoozed, but the condition watch was not set"),
+                        description: gt(
+                          "The thread wakes at its max wait. Try the watch again later.",
+                        ),
+                      });
+                    });
                   }}
                 >
                   {triggerFallback === "none" ? (
                     <T>Select a max wait to snooze</T>
+                  ) : watchesCondition ? (
+                    <T>
+                      Watch and snooze (<Var>{activeFallbackLabel}</Var> max wait)
+                    </T>
                   ) : (
                     <T>
                       Snooze (<Var>{activeFallbackLabel}</Var> max wait)
@@ -1179,7 +1213,14 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                 </Button>
               </div>
               <p className="text-center text-3xs text-muted-foreground">
-                <T>Event triggers are preview only. Max wait sets a real timer.</T>
+                {triggerSub === "ai" && threadId ? (
+                  <T>
+                    Updates that only say it is in progress stay snoozed and are listed on the
+                    thread.
+                  </T>
+                ) : (
+                  <T>Event triggers are preview only. Max wait sets a real timer.</T>
+                )}
               </p>
             </div>
           </>

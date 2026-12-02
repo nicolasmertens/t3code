@@ -81,3 +81,4 @@ export * from "./settingsSecretValue.ts";
 export * from "./clientRpcPermissions.ts";
 export * from "./discussEmails.ts";
 export * from "./fleetPanel.ts";
+export * from "./conditionWatch.ts";

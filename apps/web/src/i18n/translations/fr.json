@@ -12344,6 +12344,8 @@
   "7a792a204c221c57": "Heure de réveil",
   "c888a5879ac19710": "Réveiller quand...",
   "2e82b42b7bc895e2": "Condition de réveil",
+  "293c99f925bceb19": "Snoozed, but the condition watch was not set",
+  "2a33fbe6f12dc3c5": "The thread wakes at its max wait. Try the watch again later.",
   "3addcee0970a5ff1": "Réveil à",
   "91d42588363760cf": "Définir",
   "55185718c8d1ca37": "Réveil sur événement",
@@ -12351,9 +12353,19 @@
   "38c413e729772e13": "en cours",
   "fbbaeeeeca9d4d6a": "Aucun autre fil actif dans cet environnement.",
   "3dc30d1d74ceb0af": "Réapparaît lorsqu’une nouvelle fenêtre ou session Browne devient active.",
+  "4eaccfc01079132e": "Checks new mail, WhatsApp, iMessage, calls and calendar every 5 minutes. Wakes only on a real update.",
   "ae46a8ee5c5bcd2a": "Vérifie périodiquement et réveille lorsque la condition est remplie.",
   "9716f5e181ec2398": "Attente max.",
   "3a85b30ec784492b": "Choisissez un délai max. pour reporter",
+  "4012c86887c686a1": [
+    "Watch and snooze (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " max wait)"
+  ],
   "32e2338286fc3d18": [
     "Reporter (max. ",
     {
@@ -12363,6 +12375,7 @@
     },
     ")"
   ],
+  "fb586c5332c71bcc": "Updates that only say it is in progress stay snoozed and are listed on the thread.",
   "b91fa337c0c23014": "Les déclencheurs sont un aperçu. L’attente max. définit un vrai minuteur.",
   "80571e67e2c03c1f": [
     "Survol · ",
@@ -12995,6 +13008,15 @@
   "791795fced886358": "Ask Opus CLI",
   "f7e3d431f7007be1": "Ask Fable CLI",
   "4473c7577c2788d0": "Receipts: {count}",
+  "372d3e17e40806eb": "Stop condition watch",
+  "b5230027fd6d41fa": "Woke the thread",
+  "9ee7545d2c30283e": "Max wait reached",
+  "fef5addc4115d06a": "Stopped",
+  "382f019bd55b5954": "Judged by a frontier model (finance)",
+  "aac51ef9aa785645": "Judged by Sonnet",
+  "cabd02fa04abe292": "Wakes by {time} at the latest.",
+  "5910c832cd9dbcc2": "What woke it",
+  "3b04bbe5e3fdd37e": "{count, plural, =1 {1 update held} other {{count} updates held}}",
   "663932df9c914a26": "Pull latest Screen Observer still from maxbook",
   "67d69661837edcad": "Screen",
   "425be7ecd878142d": "Live",

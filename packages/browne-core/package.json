@@ -28,6 +28,10 @@
     "./telemetry": {
       "types": "./src/telemetry.ts",
       "import": "./src/telemetry.ts"
+    },
+    "./conditionWatch": {
+      "types": "./src/conditionWatch.ts",
+      "import": "./src/conditionWatch.ts"
     }
   },
   "scripts": {

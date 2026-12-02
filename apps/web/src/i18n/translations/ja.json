@@ -12295,6 +12295,8 @@
   "7a792a204c221c57": "スヌーズ時刻",
   "c888a5879ac19710": "再開条件...",
   "2e82b42b7bc895e2": "再開条件",
+  "293c99f925bceb19": "Snoozed, but the condition watch was not set",
+  "2a33fbe6f12dc3c5": "The thread wakes at its max wait. Try the watch again later.",
   "3addcee0970a5ff1": "再開時刻",
   "91d42588363760cf": "設定",
   "55185718c8d1ca37": "イベントで再開",
@@ -12302,9 +12304,19 @@
   "38c413e729772e13": "実行中",
   "fbbaeeeeca9d4d6a": "この環境に他のアクティブなスレッドはありません。",
   "3dc30d1d74ceb0af": "新しいBrowneウィンドウまたはセッションがアクティブになると再表示されます。",
+  "4eaccfc01079132e": "Checks new mail, WhatsApp, iMessage, calls and calendar every 5 minutes. Wakes only on a real update.",
   "ae46a8ee5c5bcd2a": "定期的に確認し、一致したら再表示します。",
   "9716f5e181ec2398": "最大待機",
   "3a85b30ec784492b": "スヌーズする最大待機を選択",
+  "4012c86887c686a1": [
+    "Watch and snooze (",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " max wait)"
+  ],
   "32e2338286fc3d18": [
     "スヌーズ（最大 ",
     {
@@ -12314,6 +12326,7 @@
     },
     "）"
   ],
+  "fb586c5332c71bcc": "Updates that only say it is in progress stay snoozed and are listed on the thread.",
   "b91fa337c0c23014": "イベントトリガーはプレビューです。最大待機で実際のタイマーを設定します。",
   "80571e67e2c03c1f": [
     "ホバー · ",
@@ -12938,6 +12951,15 @@
   "791795fced886358": "Ask Opus CLI",
   "f7e3d431f7007be1": "Ask Fable CLI",
   "4473c7577c2788d0": "Receipts: {count}",
+  "372d3e17e40806eb": "Stop condition watch",
+  "b5230027fd6d41fa": "Woke the thread",
+  "9ee7545d2c30283e": "Max wait reached",
+  "fef5addc4115d06a": "Stopped",
+  "382f019bd55b5954": "Judged by a frontier model (finance)",
+  "aac51ef9aa785645": "Judged by Sonnet",
+  "cabd02fa04abe292": "Wakes by {time} at the latest.",
+  "5910c832cd9dbcc2": "What woke it",
+  "3b04bbe5e3fdd37e": "{count, plural, =1 {1 update held} other {{count} updates held}}",
   "663932df9c914a26": "Pull latest Screen Observer still from maxbook",
   "67d69661837edcad": "Screen",
   "425be7ecd878142d": "Live",

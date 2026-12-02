@@ -84,6 +84,12 @@ import {
 import { Project, ProjectMutation, ProjectSnapshot } from "./project.ts";
 import { PrepareDiscussEmailsInput, PrepareDiscussEmailsResult } from "./discussEmails.ts";
 import {
+  ConditionWatchCreateInput,
+  ConditionWatchListResult,
+  ConditionWatchResult,
+  ConditionWatchThreadInput,
+} from "./conditionWatch.ts";
+import {
   FleetPanelActionInput,
   FleetPanelActionResult,
   FleetPanelContextInput,
@@ -1133,6 +1139,39 @@ class EnvironmentFleetPanelHttpApi extends HttpApiGroup.make("fleetPanel")
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 
+class EnvironmentConditionWatchHttpApi extends HttpApiGroup.make("conditionWatch")
+  .add(
+    HttpApiEndpoint.post("create", "/api/condition-watch/create", {
+      headers: OptionalBearerHeaders,
+      payload: ConditionWatchCreateInput,
+      success: ConditionWatchResult,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("cancel", "/api/condition-watch/cancel", {
+      headers: OptionalBearerHeaders,
+      payload: ConditionWatchThreadInput,
+      success: ConditionWatchResult,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("get", "/api/condition-watch/get", {
+      headers: OptionalBearerHeaders,
+      payload: ConditionWatchThreadInput,
+      success: ConditionWatchResult,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.get("list", "/api/condition-watch/list", {
+      headers: OptionalBearerHeaders,
+      success: ConditionWatchListResult,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  ) {}
+
 export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
@@ -1144,4 +1183,5 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentConnectHttpApi)
   .add(EnvironmentWebhooksHttpApi)
   .add(EnvironmentPeerLinkHttpApi)
-  .add(EnvironmentFleetPanelHttpApi) {}
+  .add(EnvironmentFleetPanelHttpApi)
+  .add(EnvironmentConditionWatchHttpApi) {}
