@@ -1445,6 +1445,8 @@ const openSessionWithRunningCommand = Effect.fn("openSessionWithRunningCommand")
   const usage = { sessionUpdate: "usage_update", used: 9000, size: 1048576 } as const;
   const offers: Array<ProviderContinuationRequests.ProviderContinuationRequest> = [];
   const scheduledFinalizes = yield* Queue.unbounded<Duration.Input>();
+  const promptCallbacks = yield* Queue.unbounded<void>();
+  let heldOpenAfterPrompt = false;
   const instanceId = ProviderInstanceId.make("antigravity-wake-test");
   const threadId = ThreadId.make("thread-antigravity-wake");
   const selfInvocation = yield* resolveSelfInvocation();
@@ -1526,26 +1528,28 @@ const openSessionWithRunningCommand = Effect.fn("openSessionWithRunningCommand")
     defaultModel: Effect.undefined,
     ...(profileDirectory === undefined ? {} : { profileDirectory }),
   };
-  const adapter =
-    options === undefined
-      ? yield* makeAntigravityAdapterV2(adapterOptions)
-      : yield* makeAcpAdapterV2({
-          instanceId,
-          flavor: makeAntigravityAcpAdapterFlavor({
-            ...adapterOptions,
-            random: crypto,
-            fileSystem: yield* FileSystem.FileSystem,
-            path,
-            host: yield* ProviderHost.ProviderHost,
-          }),
-          selfInvocation,
-          ...(adapterOptions.continuationRequests === undefined
-            ? {}
-            : { continuationRequests: adapterOptions.continuationRequests }),
-          testHooks: {
-            onDeferredFinalizeScheduled: (debounce) => Queue.offer(scheduledFinalizes, debounce),
-          },
-        });
+  const adapter = yield* makeAcpAdapterV2({
+    instanceId,
+    flavor: makeAntigravityAcpAdapterFlavor({
+      ...adapterOptions,
+      random: crypto,
+      fileSystem: yield* FileSystem.FileSystem,
+      path,
+      host: yield* ProviderHost.ProviderHost,
+    }),
+    selfInvocation,
+    ...(adapterOptions.continuationRequests === undefined
+      ? {}
+      : { continuationRequests: adapterOptions.continuationRequests }),
+    testHooks: {
+      onDeferredFinalizeScheduled: (debounce) => Queue.offer(scheduledFinalizes, debounce),
+      afterPromptSettledWithBackgroundWork: () =>
+        Effect.sync(() => {
+          heldOpenAfterPrompt = true;
+        }),
+      afterPromptCallback: () => Queue.offer(promptCallbacks, undefined).pipe(Effect.asVoid),
+    },
+  });
   const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
     runtimeMode: "full-access",
     interactionMode: "default",
@@ -1559,6 +1563,9 @@ const openSessionWithRunningCommand = Effect.fn("openSessionWithRunningCommand")
     runtimePolicy,
   });
   const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+  const buffered: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+  const takeEvent = () =>
+    buffered.length > 0 ? Effect.succeed(buffered.shift()!) : Queue.take(events);
   yield* session.events.pipe(
     Stream.runForEach((event) => Queue.offer(events, event)),
     Effect.forkScoped,
@@ -1567,7 +1574,7 @@ const openSessionWithRunningCommand = Effect.fn("openSessionWithRunningCommand")
     Effect.gen(function* () {
       const seen: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
       while (true) {
-        const event = yield* Queue.take(events);
+        const event = yield* takeEvent();
         seen.push(event);
         if (done(event)) return seen;
       }
@@ -1579,48 +1586,54 @@ const openSessionWithRunningCommand = Effect.fn("openSessionWithRunningCommand")
   });
   const now = yield* DateTime.now;
   const startTurn = (ordinal: number, continuation: boolean) =>
-    session.startTurn({
-      appThread: {
-        createdBy: "user",
-        creationSource: "web",
-        id: threadId,
-        projectId: ProjectId.make("project-antigravity-wake"),
-        title: "Antigravity wake",
-        providerInstanceId: instanceId,
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        branch: null,
-        worktreePath: process.cwd(),
-        activeProviderThreadId: providerThread.id,
-        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
-        forkedFrom: null,
-        createdAt: now,
-        updatedAt: now,
-        archivedAt: null,
-        settledOverride: null,
-        settledAt: null,
-        lastVisitedAt: null,
-        deletedAt: null,
-      },
-      threadId,
-      runId: RunId.make(`run-antigravity-wake-${ordinal}`),
-      runOrdinal: ordinal,
-      providerTurnOrdinal: ordinal,
-      attemptId: RunAttemptId.make(`attempt-antigravity-wake-${ordinal}`),
-      rootNodeId: NodeId.make(`node-antigravity-wake-${ordinal}`),
-      providerThread,
-      message: {
-        ...(continuation
-          ? { createdBy: "agent" as const, creationSource: "provider" as const }
-          : { createdBy: "user" as const, creationSource: "web" as const }),
-        messageId: MessageId.make(`message-antigravity-wake-${ordinal}`),
-        text: "chart the throughput",
-        attachments: [],
-      },
-      modelSelection,
-      runtimePolicy,
-    });
+    Effect.sync(() => {
+      heldOpenAfterPrompt = false;
+    }).pipe(
+      Effect.andThen(
+        session.startTurn({
+          appThread: {
+            createdBy: "user",
+            creationSource: "web",
+            id: threadId,
+            projectId: ProjectId.make("project-antigravity-wake"),
+            title: "Antigravity wake",
+            providerInstanceId: instanceId,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: process.cwd(),
+            activeProviderThreadId: providerThread.id,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
+          threadId,
+          runId: RunId.make(`run-antigravity-wake-${ordinal}`),
+          runOrdinal: ordinal,
+          providerTurnOrdinal: ordinal,
+          attemptId: RunAttemptId.make(`attempt-antigravity-wake-${ordinal}`),
+          rootNodeId: NodeId.make(`node-antigravity-wake-${ordinal}`),
+          providerThread,
+          message: {
+            ...(continuation
+              ? { createdBy: "agent" as const, creationSource: "provider" as const }
+              : { createdBy: "user" as const, creationSource: "web" as const }),
+            messageId: MessageId.make(`message-antigravity-wake-${ordinal}`),
+            text: "chart the throughput",
+            attachments: [],
+          },
+          modelSelection,
+          runtimePolicy,
+        }),
+      ),
+    );
 
   return {
     session,
@@ -1633,13 +1646,29 @@ const openSessionWithRunningCommand = Effect.fn("openSessionWithRunningCommand")
     startTurn,
     until,
     throughTerminal: until((event) => event.type === "turn.terminal"),
-    // The reply before end_turn closes when the prompt settles, held open or not.
-    throughPromptSettled: until(
-      (event) =>
-        event.type === "turn_item.updated" &&
-        event.turnItem.type === "assistant_message" &&
-        event.turnItem.status === "completed",
-    ),
+    throughPromptSettled: Effect.gen(function* () {
+      const seen = yield* until(
+        (event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.type === "assistant_message" &&
+          event.turnItem.status === "completed",
+      );
+      yield* Queue.take(promptCallbacks);
+      if (!heldOpenAfterPrompt) {
+        while (true) {
+          const event = yield* takeEvent();
+          if (event.type === "turn.terminal") {
+            buffered.push(event);
+            break;
+          }
+          seen.push(event);
+        }
+        return seen;
+      }
+      const trailing = yield* Queue.takeAll(events);
+      seen.push(...trailing);
+      return seen;
+    }),
     requestPermission: (...args: Parameters<NonNullable<typeof requestPermission>>) =>
       requestPermission === undefined
         ? Effect.die("the adapter must handle permission requests")
@@ -2536,6 +2565,183 @@ describe("AntigravityAdapterV2 work after the prompt ends", () => {
         const terminal = (yield* opened.throughTerminal).at(-1);
         assert.equal(terminal?.type === "turn.terminal" && terminal.status, status);
         assert.equal(opened.cancels(), cancels);
+      }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect(
+    "does not split an active assistant stream when a background command completes mid-stream",
+    () =>
+      Effect.gen(function* () {
+        const { command, usage, send, startTurn, throughPromptSettled, throughTerminal } =
+          yield* openSessionWithRunningCommand({ WaitMsBeforeAsync: 10000 });
+        yield* startTurn(1, false);
+        yield* throughPromptSettled;
+
+        yield* send({
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "First half of answer " },
+        });
+        yield* send({
+          sessionUpdate: "tool_call_update",
+          ...command,
+          status: "completed",
+          rawOutput: { output: "Command exited with code 0.", exit_code: 0 },
+        });
+        yield* send({
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "and second half of answer." },
+        });
+        yield* send(usage);
+        yield* TestClock.adjust("3 seconds");
+
+        const run = yield* throughTerminal;
+        const wakeMessages = run.flatMap((event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "assistant_message"
+            ? [event.turnItem]
+            : [],
+        );
+        const wakeIds = new Set(wakeMessages.map((item) => item.id));
+        assert.equal(wakeIds.size, 1, "mid-stream tool_call_update must not split the reply");
+        assert.equal(wakeMessages.at(-1)?.text, "First half of answer and second half of answer.");
+      }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect(
+    "closes an open assistant message immediately on usage_update while background work keeps the turn open",
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* openSessionWithRunningCommand(
+          { WaitMsBeforeAsync: 10000 },
+          undefined,
+          { agentVersion: "1.5.11", holdsFirstPrompt: true },
+        );
+        const { session, providerThread, command, usage, send, startTurn, until, releaseSteer } =
+          opened;
+        yield* startTurn(1, false);
+
+        const started = yield* until(
+          (event) =>
+            event.type === "turn_item.updated" &&
+            event.turnItem.type === "assistant_message" &&
+            event.turnItem.status === "completed",
+        );
+        const closedReply = started.findLast(
+          (event) =>
+            event.type === "turn_item.updated" && event.turnItem.type === "assistant_message",
+        );
+        assert.isTrue(
+          closedReply?.type === "turn_item.updated" &&
+            closedReply.turnItem.type === "assistant_message" &&
+            closedReply.turnItem.status === "completed" &&
+            closedReply.turnItem.streaming === false &&
+            closedReply.turnItem.text === "I'll render once the fetch finishes.",
+        );
+
+        const providerTurnId = started.flatMap((event) =>
+          event.type === "provider_turn.updated" ? [event.providerTurn.id] : [],
+        )[0]!;
+        yield* session.steerTurn({
+          threadId: ThreadId.make("thread-antigravity-wake"),
+          runId: RunId.make("run-antigravity-wake-1"),
+          providerThread,
+          providerTurnId,
+          message: {
+            messageId: MessageId.make("message-antigravity-close-cleanup"),
+            text: "Wrap up",
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+          },
+        });
+        yield* send({
+          sessionUpdate: "tool_call_update",
+          ...command,
+          status: "completed",
+          rawOutput: { output: "Command exited with code 0.", exit_code: 0 },
+        });
+        yield* send({
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "Wrapped up." },
+        });
+        yield* send(usage);
+        yield* releaseSteer;
+        const terminal = (yield* opened.throughTerminal).at(-1);
+        assert.equal(terminal?.type === "turn.terminal" && terminal.status, "completed");
+      }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect(
+    "promotes a pre-steer reply completed by usage_update to phase final_answer on native steerTurn",
+    () =>
+      Effect.gen(function* () {
+        const opened = yield* openSessionWithRunningCommand({}, undefined, {
+          agentVersion: "1.5.11",
+          holdsFirstPrompt: true,
+        });
+        const {
+          session,
+          providerThread,
+          command,
+          usage,
+          send,
+          startTurn,
+          until,
+          releaseSteer,
+          throughTerminal,
+        } = opened;
+        yield* startTurn(1, false);
+
+        const started = yield* until(
+          (event) =>
+            event.type === "turn_item.updated" &&
+            event.turnItem.type === "assistant_message" &&
+            event.turnItem.status === "completed",
+        );
+        const providerTurnId = started.flatMap((event) =>
+          event.type === "provider_turn.updated" ? [event.providerTurn.id] : [],
+        )[0]!;
+
+        yield* session.steerTurn({
+          threadId: ThreadId.make("thread-antigravity-wake"),
+          runId: RunId.make("run-antigravity-wake-1"),
+          providerThread,
+          providerTurnId,
+          message: {
+            messageId: MessageId.make("message-antigravity-steer-final"),
+            text: "Check the logs too",
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+          },
+        });
+        yield* send({
+          sessionUpdate: "tool_call_update",
+          ...command,
+          status: "completed",
+          rawOutput: { output: "Command exited with code 0.", exit_code: 0 },
+        });
+        yield* send({
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "Logs look good." },
+        });
+        yield* send(usage);
+        yield* releaseSteer;
+
+        const run = [...started, ...(yield* throughTerminal)];
+        const preSteerReply = run.findLast(
+          (event) =>
+            event.type === "turn_item.updated" &&
+            event.turnItem.type === "assistant_message" &&
+            event.turnItem.text === "I'll render once the fetch finishes.",
+        );
+        assert.equal(
+          preSteerReply?.type === "turn_item.updated" &&
+            preSteerReply.turnItem.type === "assistant_message"
+            ? preSteerReply.turnItem.phase
+            : null,
+          "final_answer",
+        );
+        assert.include(JSON.stringify(run), "Logs look good.");
       }).pipe(Effect.provide(layerSession)),
   );
 });

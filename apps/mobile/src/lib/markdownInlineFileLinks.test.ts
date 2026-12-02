@@ -106,10 +106,21 @@ describe("inline code that names a file", () => {
     }
   });
 
-  it("keeps commands, identifiers and URLs as code", () => {
-    const markdown =
-      "Run `vp test run`, `/usr/bin/python3 -m venv .venv`, call `useMemo`, open `https://example.com/a.ts`.";
-    expect(rewrite(markdown)).toBe(markdown);
+  it("keeps commands and identifiers as code while upgrading standalone backticked URLs", () => {
+    const commands =
+      "Run `vp test run`, `/usr/bin/python3 -m venv .venv`, call `useMemo`, or `curl https://example.com`, or `https://api.example.com/users/{id}`.";
+    expect(rewrite(commands)).toBe(commands);
+
+    expect(
+      rewrite(
+        "Open `https://voicelab.nicolasmertens.com/record/lhbBqySQskxLdPSjnKqb9is66ogJs79g` or `https://example.com/a.ts`.",
+      ),
+    ).toBe(
+      "Open [https://voicelab.nicolasmertens.com/record/lhbBqySQskxLdPSjnKqb9is66ogJs79g](<https://voicelab.nicolasmertens.com/record/lhbBqySQskxLdPSjnKqb9is66ogJs79g>) or [https://example.com/a.ts](<https://example.com/a.ts>).",
+    );
+
+    const fenced = "```\nhttps://example.com/a.ts\n```";
+    expect(rewrite(fenced)).toBe(fenced);
   });
 
   it("leaves fenced code blocks and code already inside a link alone", () => {

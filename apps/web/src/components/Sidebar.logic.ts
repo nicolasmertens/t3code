@@ -599,8 +599,18 @@ export function isThreadInSidebarProjectScope(input: {
   readonly tags?: readonly string[] | undefined;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly scopedThreadTags?: ReadonlySet<string> | null | undefined;
+  readonly excludedProjectKeys?: ReadonlySet<string> | null | undefined;
+  readonly excludedThreadTags?: ReadonlySet<string> | null | undefined;
   readonly scratchProjectKeys?: ReadonlySet<string> | undefined;
 }): boolean {
+  if (input.excludedProjectKeys?.has(input.projectKey)) return false;
+  if (
+    input.excludedThreadTags &&
+    input.excludedThreadTags.size > 0 &&
+    threadMatchesAnyProjectTag(input.tags, input.excludedThreadTags)
+  ) {
+    return false;
+  }
   if (input.scopedProjectKeys === null) return true;
   if (input.scopedProjectKeys.has(input.projectKey)) return true;
   if (!input.scopedThreadTags || input.scopedThreadTags.size === 0) return false;
@@ -638,6 +648,8 @@ export function filterSidebarV2VisibleThreads<
   delegatedUnderParent: ReadonlySet<string>,
   options?: {
     readonly scopedThreadTags?: ReadonlySet<string> | null | undefined;
+    readonly excludedProjectKeys?: ReadonlySet<string> | null | undefined;
+    readonly excludedThreadTags?: ReadonlySet<string> | null | undefined;
     readonly scratchProjectKeys?: ReadonlySet<string> | undefined;
     readonly threadTagFilter?: string | null | undefined;
     readonly effectiveTagsByProjectRefKey?: ReadonlyMap<string, readonly string[]> | undefined;
@@ -657,6 +669,8 @@ export function filterSidebarV2VisibleThreads<
         tags: thread.tags,
         scopedProjectKeys,
         scopedThreadTags: options?.scopedThreadTags,
+        excludedProjectKeys: options?.excludedProjectKeys,
+        excludedThreadTags: options?.excludedThreadTags,
         scratchProjectKeys: options?.scratchProjectKeys,
       }) &&
       threadMatchesTagFilter({

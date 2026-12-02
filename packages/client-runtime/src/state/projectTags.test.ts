@@ -4,6 +4,7 @@ import {
   addTagToProjectSettings,
   applySuggestedProjectTagBundles,
   collectProjectTagSummaries,
+  collectUntaggedProjectKeys,
   normalizeProjectTag,
   normalizeProjectTags,
   projectMatchesScopeSearchQuery,
@@ -11,6 +12,8 @@ import {
   resolveActiveProjectTag,
   resolveActiveProjectTags,
   resolveEffectiveProjectTags,
+  resolveExcludedProjectKeys,
+  resolveExcludedProjectTags,
   resolveRemoteProjectTagSettingsUpdate,
   suggestProjectTagBundles,
   threadMatchesAnyProjectTag,
@@ -285,5 +288,108 @@ describe("collectProjectTagSummaries, resolveActiveProjectTag, search & remote s
       settings: { updatedAt: "2026-11-28T15:06:00.000Z", tagsByProjectKey: { b: ["MRTNS"] } },
       updatedAt: "2026-11-28T15:06:00.000Z",
     });
+  });
+});
+
+describe("inverse tag exclusion helpers", () => {
+  it("collectUntaggedProjectKeys skips scratch, archived, explicit-tagged, and auto-rule-tagged projects", () => {
+    const projects: ProjectTagCandidate[] = [
+      ...sampleProjects,
+      {
+        projectKey: "standalone-notes",
+        displayName: "Standalone Notes",
+        workspaceRoot: "/home/nico/.t3/projects/standalone-notes",
+      },
+      {
+        projectKey: "archived-untagged",
+        displayName: "Archived Untagged",
+        workspaceRoot: "/home/nico/.t3/projects/archived-untagged",
+        archived: true,
+      },
+    ];
+    const applied = applySuggestedProjectTagBundles({
+      suggestions: suggestProjectTagBundles(projects, {}, []),
+      tagsByProjectKey: {},
+      autoRules: [],
+    });
+
+    expect(
+      collectUntaggedProjectKeys(
+        projects,
+        { ...applied.tagsByProjectKey, "standalone-notes": [] },
+        applied.autoRules,
+      ),
+    ).toEqual(["standalone-notes"]);
+  });
+
+  it("resolveExcludedProjectTags handles null, untagged, canonical casing, deduplication, and unknown tags", () => {
+    const applied = applySuggestedProjectTagBundles({
+      suggestions: suggestProjectTagBundles(sampleProjects, {}, []),
+      tagsByProjectKey: { "mrtns-gs21": ["Prio"] },
+      autoRules: [],
+    });
+    const summaries = collectProjectTagSummaries(
+      sampleProjects,
+      applied.tagsByProjectKey,
+      applied.autoRules,
+    );
+
+    expect(resolveExcludedProjectTags(null, summaries)).toEqual([]);
+    expect(resolveExcludedProjectTags({ mode: "untagged" }, summaries)).toEqual([
+      "MRTNS",
+      "Mubo",
+      "humble",
+      "Prio",
+    ]);
+    expect(resolveExcludedProjectTags({ mode: "untagged" }, [])).toEqual([]);
+    expect(
+      resolveExcludedProjectTags(
+        { mode: "tags", tags: ["mrtns", "#PRIO", "MRTNS", "CustomTag"] },
+        summaries,
+      ),
+    ).toEqual(["MRTNS", "Prio", "CustomTag"]);
+  });
+
+  it("resolveExcludedProjectKeys excludes explicit, auto-rule, and multi-tag projects while leaving scratch projects out", () => {
+    const applied = applySuggestedProjectTagBundles({
+      suggestions: suggestProjectTagBundles(sampleProjects, {}, []),
+      tagsByProjectKey: { "mrtns-gs21": ["Prio"] },
+      autoRules: [],
+    });
+
+    const excludedMrtns = resolveExcludedProjectKeys(
+      sampleProjects,
+      applied.tagsByProjectKey,
+      applied.autoRules,
+      ["mrtns"],
+    );
+    expect([...excludedMrtns].sort()).toEqual(["mrtns-bbb532", "mrtns-gs21", "mrtns-volkstraat"]);
+
+    const excludedPrio = resolveExcludedProjectKeys(
+      sampleProjects,
+      applied.tagsByProjectKey,
+      applied.autoRules,
+      ["prio"],
+    );
+    expect([...excludedPrio]).toEqual(["mrtns-gs21"]);
+
+    const withUntaggedRule = resolveExcludedProjectKeys(
+      [
+        ...sampleProjects,
+        {
+          projectKey: "mubo-new",
+          displayName: "Mubo - New",
+          workspaceRoot: "/home/nico/.t3/projects/mubo-new",
+        },
+      ],
+      applied.tagsByProjectKey,
+      applied.autoRules,
+      ["MUBO"],
+    );
+    expect(withUntaggedRule.has("mubo-new")).toBe(true);
+    expect(withUntaggedRule.has("no-project")).toBe(false);
+    expect(
+      resolveExcludedProjectKeys(sampleProjects, applied.tagsByProjectKey, applied.autoRules, []),
+    ).toEqual(new Set());
   });
 });
