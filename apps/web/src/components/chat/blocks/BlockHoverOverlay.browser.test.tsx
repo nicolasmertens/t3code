@@ -1,10 +1,11 @@
-import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
-import { useComposerDraftStore } from "~/composerDraftStore";
+import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { render } from "../../../../test/render";
 import { BlockHoverOverlay } from "./BlockHoverOverlay";
 import { BlockOriginBanner } from "./BlockOriginBanner";
@@ -314,5 +315,49 @@ describe("BlockHoverOverlay", () => {
     await expect
       .element(screen.getByTestId("block-hover-overlay"))
       .toHaveAttribute("data-layout", "wide");
+  });
+
+  it("renders BlockOriginBanner for a DraftId-keyed project draft and navigates back on click", async () => {
+    const crossThreadCitation = {
+      version: 1 as const,
+      environmentId: ENV_ID,
+      threadId: SOURCE_THREAD_ID,
+      messageId: MESSAGE_ID,
+      text: "Check the origin excerpt here",
+      start: 0,
+      end: 29,
+      prefix: "",
+      suffix: "",
+    };
+    const token = serializeAssistantCitation(crossThreadCitation);
+    const projectId = ProjectId.make("project-1");
+    const projectRef = scopeProjectRef(ENV_ID, projectId);
+    const draftId = DraftId.make("draft-fresh-1");
+    const draftThreadId = ThreadId.make("thread-draft-1");
+    const draftThreadRef = { environmentId: ENV_ID, threadId: draftThreadId };
+
+    useComposerDraftStore
+      .getState()
+      .setLogicalProjectDraftThreadId(`${ENV_ID}:${projectId}`, projectRef, draftId, {
+        threadId: draftThreadId,
+      });
+    useComposerDraftStore.getState().setPrompt(draftId, `${token} Follow up in project?`);
+
+    await using screen = await render(
+      <BlockOriginBanner threadRef={draftThreadRef} messages={[]} />,
+      {
+        router: `/draft/${draftId}`,
+      },
+    );
+
+    const banner = screen.getByTestId("block-origin-banner");
+    await expect.element(banner).toBeVisible();
+    await userEvent.click(banner.getByRole("button"));
+
+    await expect
+      .poll(() => screen.router?.state.location.pathname)
+      .toBe(`/${ENV_ID}/${SOURCE_THREAD_ID}`);
+
+    useComposerDraftStore.getState().clearDraftThread(draftId);
   });
 });
