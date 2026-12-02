@@ -1,4 +1,5 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
+import { SideChatOutcomeRow } from "./blocks/SideChatOutcomeRow";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
 import {
   getQuestionAnswerPreview,
@@ -336,6 +337,14 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       ? ctx.pendingApprovals.get(failureItem.requestId)
       : undefined;
   if (pendingApproval) return <TimelinePendingApprovalRow approval={pendingApproval} />;
+  if (failureItem?.type === "system_notice" && failureItem.sideChatOutcome !== undefined) {
+    return (
+      <SideChatOutcomeRow
+        item={{ ...failureItem, sideChatOutcome: failureItem.sideChatOutcome }}
+        onOpenThread={ctx.onOpenThread}
+      />
+    );
+  }
   if (failureItem?.type === "error" && failureItem.status === "failed") {
     const warning = failureItem.failure.class === "usage_limit";
     const resetAt = failureItem.failure.resetAt;

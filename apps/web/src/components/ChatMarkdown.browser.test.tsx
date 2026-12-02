@@ -1331,4 +1331,89 @@ describe("ChatMarkdown inline image grid and aspect sizing", () => {
       expect(tallRect.height).toBeLessThanOrEqual(576);
     });
   });
+
+  it("renders t3-action://run links as interactive pills disabled during streaming and tracking launch outcome", async () => {
+    setup();
+    let resolveAction!: (value: boolean) => void;
+    const onRunBlockAction = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveAction = resolve;
+        }),
+    );
+    const markdownText =
+      "Ready to notify: [Send to Noel](t3-action://run?prompt=Send%20the%20update%20to%20Noel)";
+
+    await using screen = await render(
+      <div data-assistant-citation-viewport="true">
+        <div
+          data-assistant-citation-source="msg-action-1"
+          data-assistant-citation-environment="env-1"
+          data-assistant-citation-thread="thread-1"
+        >
+          <ChatMarkdown
+            cwd="/tmp/project"
+            text={markdownText}
+            isStreaming={true}
+            onRunBlockAction={onRunBlockAction}
+          />
+        </div>
+      </div>,
+    );
+
+    const streamingPill = screen.getByTestId("block-action-pill");
+    await expect.element(streamingPill).toBeVisible();
+    await expect.element(streamingPill).toHaveTextContent("Send to Noel");
+    await expect.element(streamingPill).toBeDisabled();
+    expect(onRunBlockAction).not.toHaveBeenCalled();
+
+    await screen.rerender(
+      <div data-assistant-citation-viewport="true">
+        <div
+          data-assistant-citation-source="msg-action-1"
+          data-assistant-citation-environment="env-1"
+          data-assistant-citation-thread="thread-1"
+        >
+          <ChatMarkdown
+            cwd="/tmp/project"
+            text={markdownText}
+            isStreaming={false}
+            onRunBlockAction={onRunBlockAction}
+          />
+        </div>
+      </div>,
+    );
+
+    const pill = screen.getByTestId("block-action-pill");
+    await expect.element(pill).toBeEnabled();
+    await userEvent.click(pill);
+
+    expect(onRunBlockAction).toHaveBeenCalledTimes(1);
+    expect(onRunBlockAction).toHaveBeenCalledWith({
+      label: "Send to Noel",
+      prompt: "Send the update to Noel",
+      captured: expect.objectContaining({
+        citation: expect.objectContaining({
+          threadId: ThreadId.make("thread-1"),
+        }),
+      }),
+    });
+    await expect.element(pill).toHaveAttribute("data-action-status", "starting");
+    await expect.element(pill).toBeDisabled();
+
+    // Returning false resets back to idle so the user can retry
+    await act(async () => {
+      resolveAction(false);
+    });
+    await expect.element(pill).toHaveAttribute("data-action-status", "idle");
+    await expect.element(pill).toBeEnabled();
+
+    // Returning true settles into started state
+    await userEvent.click(pill);
+    await act(async () => {
+      resolveAction(true);
+    });
+    await expect.element(pill).toHaveAttribute("data-action-status", "started");
+    await expect.element(pill).toBeDisabled();
+  });
 });

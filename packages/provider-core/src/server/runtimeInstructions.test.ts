@@ -35,6 +35,7 @@ describe("buildRuntimeInstructions", () => {
       instructions,
       "Link every other file (and secondary or bulk files) by its absolute path, as in [http.ts:42](/abs/path/http.ts:42)",
     );
+    assert.include(instructions, "[Short label](t3-action://run)");
   });
 
   it("links PRs the agent creates, takes over, or pushes to, and no others", () => {

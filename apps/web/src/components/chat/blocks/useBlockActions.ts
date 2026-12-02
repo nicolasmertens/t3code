@@ -32,6 +32,12 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import type { SideChatMessage, SideChatOpenOptions } from "../useSideChat";
 import type { CapturedBlockCitation } from "./blockTargeting";
 
+export interface BlockInlineActionInput {
+  readonly label: string;
+  readonly prompt?: string | undefined;
+  readonly captured?: CapturedBlockCitation | null | undefined;
+}
+
 export interface BlockHoverActionState {
   readonly available: boolean;
   readonly disabledReason?: string | null;
@@ -41,6 +47,7 @@ export interface BlockHoverActionAvailability {
   readonly copy: BlockHoverActionState;
   readonly fork: BlockHoverActionState & { readonly fallbackRunAvailable?: boolean };
   readonly reply: BlockHoverActionState;
+  readonly runInBackground: BlockHoverActionState;
   readonly freshThread: BlockHoverActionState;
   readonly sideChat: BlockHoverActionState;
   readonly xResearch: BlockHoverActionState;
@@ -52,6 +59,8 @@ export interface BlockHoverActions {
   readonly onCopy: (captured: CapturedBlockCitation) => Promise<boolean>;
   readonly onFork: (captured: CapturedBlockCitation) => Promise<boolean>;
   readonly onReply: (captured: CapturedBlockCitation) => void;
+  readonly onRunInBackground: (captured: CapturedBlockCitation) => Promise<boolean>;
+  readonly onRunInlineAction: (action: BlockInlineActionInput) => Promise<boolean>;
   readonly onFreshThread: (captured: CapturedBlockCitation) => Promise<boolean>;
   readonly onSideChat: (captured: CapturedBlockCitation) => Promise<boolean>;
   readonly onXResearch: (captured: CapturedBlockCitation) => Promise<boolean>;
@@ -101,6 +110,20 @@ function resolveLatestStableForkRunId(runs: ReadonlyArray<OrchestrationV2Run>): 
     }
   }
   return latestCompleted?.id ?? latestInterrupted?.id ?? null;
+}
+
+function deriveActionTitle(text: string, fallback = "Background action"): string {
+  const firstLine =
+    text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) ?? "";
+  const cleaned = firstLine.replace(/^#+\s*/, "").trim();
+  const base = cleaned || fallback;
+  if (base.length <= 60) return base;
+  const end = 59;
+  const last = base.charCodeAt(end - 1);
+  return `${base.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end)}…`;
 }
 
 export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions {
@@ -265,6 +288,38 @@ export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions 
     onOpenVoice();
   });
 
+  const onRunInBackground = useStableCallback((captured: CapturedBlockCitation) => {
+    if (!sideChatAvailable || sideChatDisabledReason !== null) {
+      return Promise.resolve(false);
+    }
+    const titleSeed = deriveActionTitle(captured.copyText);
+    const citationText = formatAssistantCitationForComposer(captured.citation);
+    const text = `${citationText}\n\nCarry out the action proposed in this block and report the outcome concisely.`;
+    return onOpenSideChat(
+      { text, attachments: [], titleSeed },
+      { openPanel: false, reportOutcomeToParent: true, titleOverride: titleSeed },
+    );
+  });
+
+  const onRunInlineAction = useStableCallback((action: BlockInlineActionInput) => {
+    if (!sideChatAvailable || sideChatDisabledReason !== null) {
+      return Promise.resolve(false);
+    }
+    const label = action.label.trim() || "Background action";
+    const titleOverride = deriveActionTitle(label);
+    const trimmedPrompt = action.prompt?.trim();
+    const instruction =
+      trimmedPrompt ||
+      `Carry out "${label}" based on the context above and report the outcome concisely.`;
+    const text = action.captured
+      ? `${formatAssistantCitationForComposer(action.captured.citation)}\n\n${instruction}`
+      : instruction;
+    return onOpenSideChat(
+      { text, attachments: [], titleSeed: titleOverride },
+      { openPanel: false, reportOutcomeToParent: true, titleOverride },
+    );
+  });
+
   const fallbackForkRunAvailable = resolveLatestStableForkRunId(runs) !== null;
   const freshDisabledReason = !canOperateThread
     ? gt("Agent access is required in this environment.")
@@ -283,6 +338,10 @@ export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions 
     },
     reply: {
       available: onReplyCitation !== undefined,
+    },
+    runInBackground: {
+      available: sideChatAvailable && sideChatDisabledReason === null,
+      disabledReason: sideChatDisabledReason,
     },
     freshThread: {
       available: canCreateFreshThread,
@@ -310,6 +369,8 @@ export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions 
     onCopy,
     onFork,
     onReply,
+    onRunInBackground,
+    onRunInlineAction,
     onFreshThread,
     onSideChat,
     onXResearch,

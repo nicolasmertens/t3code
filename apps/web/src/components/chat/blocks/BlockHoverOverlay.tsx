@@ -9,6 +9,7 @@ import {
   ReplyIcon,
   SearchIcon,
   SquarePenIcon,
+  ZapIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -229,7 +230,7 @@ function OverlayIconButton({
 
 /**
  * Calm, event-delegated block action dock rendered next to completed assistant Markdown blocks.
- * Layout adapts smoothly from 1×7 (right gutter >= 167px at 16px root) to 3+4 (102-166px) to 1×7 below (< 102px).
+ * Layout adapts smoothly from 1×8 (right gutter >= 187px at 16px root) to 4+4 (102-186px) to 1×8 below (< 102px).
  */
 export function BlockHoverOverlay({
   viewport,
@@ -241,10 +242,12 @@ export function BlockHoverOverlay({
   const canvas = useChatCanvas();
   const [hovered, setHovered] = useState<HoveredBlockState | null>(null);
   const [copiedBlock, setCopiedBlock] = useState<HTMLElement | null>(null);
+  const [startedBlock, setStartedBlock] = useState<HTMLElement | null>(null);
 
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const hoveredRef = useRef<HoveredBlockState | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const startTimerRef = useRef<number | null>(null);
   const remeasureActiveRef = useRef<(() => void) | null>(null);
   const readMessageMeta = useStableCallback((messageId: MessageId) => getMessageMeta?.(messageId));
   const canvasLayoutKey = canvas
@@ -257,8 +260,35 @@ export function BlockHoverOverlay({
     setHovered(null);
   });
 
+  const triggerBlockFeedback = useStableCallback(
+    (
+      timerRef: React.RefObject<number | null>,
+      setBlock: React.Dispatch<React.SetStateAction<HTMLElement | null>>,
+      block: HTMLElement,
+    ) => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+      setBlock(block);
+      timerRef.current = window.setTimeout(() => {
+        setBlock((prev) => (prev === block ? null : prev));
+        timerRef.current = null;
+      }, COPY_SUCCESS_RESET_MS);
+    },
+  );
+
   const handleAction = useStableCallback(
-    (kind: "copy" | "fork" | "reply" | "fresh" | "sideChat" | "xResearch" | "voice") => {
+    (
+      kind:
+        | "copy"
+        | "fork"
+        | "reply"
+        | "runInBackground"
+        | "fresh"
+        | "sideChat"
+        | "xResearch"
+        | "voice",
+    ) => {
       const current = hoveredRef.current;
       if (!current || !viewport || !actions) return;
 
@@ -279,14 +309,7 @@ export function BlockHoverOverlay({
         case "copy": {
           void actions.onCopy(captured).then((ok) => {
             if (!ok) return;
-            if (copyTimerRef.current !== null) {
-              window.clearTimeout(copyTimerRef.current);
-            }
-            setCopiedBlock(captured.target.block);
-            copyTimerRef.current = window.setTimeout(() => {
-              setCopiedBlock((prev) => (prev === captured.target.block ? null : prev));
-              copyTimerRef.current = null;
-            }, COPY_SUCCESS_RESET_MS);
+            triggerBlockFeedback(copyTimerRef, setCopiedBlock, captured.target.block);
           });
           return;
         }
@@ -296,6 +319,13 @@ export function BlockHoverOverlay({
         case "reply":
           actions.onReply(captured);
           return;
+        case "runInBackground": {
+          void actions.onRunInBackground(captured).then((ok) => {
+            if (!ok) return;
+            triggerBlockFeedback(startTimerRef, setStartedBlock, captured.target.block);
+          });
+          return;
+        }
         case "fresh":
           void actions.onFreshThread(captured);
           return;
@@ -481,12 +511,16 @@ export function BlockHoverOverlay({
     canvasLayoutKey,
   ]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the copy morph timer on unmount
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the temporary feedback morph timers on unmount
   useEffect(() => {
     return () => {
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
         copyTimerRef.current = null;
+      }
+      if (startTimerRef.current !== null) {
+        window.clearTimeout(startTimerRef.current);
+        startTimerRef.current = null;
       }
     };
   }, []);
@@ -497,6 +531,7 @@ export function BlockHoverOverlay({
 
   const { target, placement } = hovered;
   const isCopied = copiedBlock === target.block;
+  const isStarted = startedBlock === target.block;
   const { availability } = actions;
 
   const forkAvailable =
@@ -505,6 +540,11 @@ export function BlockHoverOverlay({
   const forkLabel = forkAvailable
     ? gt("Fork from turn")
     : (availability.fork.disabledReason ?? gt("Fork from turn"));
+  const runInBackgroundLabel = isStarted
+    ? gt("Started in background")
+    : availability.runInBackground.available
+      ? gt("Run in background")
+      : (availability.runInBackground.disabledReason ?? gt("Run in background"));
   const freshLabel = availability.freshThread.available
     ? gt("Fresh thread")
     : (availability.freshThread.disabledReason ?? gt("Fresh thread"));
@@ -554,6 +594,19 @@ export function BlockHoverOverlay({
         onClick={() => handleAction("reply")}
       >
         <ReplyIcon className="size-3" aria-hidden="true" />
+      </OverlayIconButton>
+      <OverlayIconButton
+        testId="block-action-run-background"
+        label={runInBackgroundLabel}
+        available={availability.runInBackground.available}
+        tooltipSide={group1Side}
+        onClick={() => handleAction("runInBackground")}
+      >
+        {isStarted ? (
+          <CheckIcon className="size-3 text-primary" aria-hidden="true" />
+        ) : (
+          <ZapIcon className="size-3" aria-hidden="true" />
+        )}
       </OverlayIconButton>
     </>
   );
