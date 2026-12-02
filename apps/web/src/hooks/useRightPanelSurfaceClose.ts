@@ -20,7 +20,6 @@ import {
   useRightPanelStore,
   type RightPanelSurface,
 } from "../rightPanelStore";
-import { consumeUnusedThreadCloseCleanup } from "../components/chat/blocks/unusedThreadCleanup";
 import { readThreadShell } from "../state/entities";
 import { previewEnvironment } from "../state/preview";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
@@ -70,23 +69,19 @@ export function useRightPanelSurfaceClose(input: {
         terminalActions.closeTerminalSession(terminalId, ref);
       }
     }
-    if (surface.kind === "thread") {
-      const targetThreadRef = scopeThreadRef(ref.environmentId, surface.threadId);
-      const shouldCleanupUnused =
-        // Only a side chat the shell still lists — or a fresh thread opened from a block hover
-        // action — is thrown away with its tab; subagents belong to their parent's work.
-        readThreadShell(targetThreadRef)?.lineage.sideChat === true ||
-        consumeUnusedThreadCloseCleanup(targetThreadRef);
-      if (
-        shouldCleanupUnused &&
-        readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)
-      ) {
-        // The server keeps a side chat or fresh thread with a run or message. Reopen skips deleted ones.
-        void deleteThread({
-          environmentId: ref.environmentId,
-          input: { threadId: surface.threadId, onlyIfUnused: true },
-        });
-      }
+    if (
+      surface.kind === "thread" &&
+      // Only a side chat the shell still lists is thrown away with its tab; a subagent belongs to
+      // its parent's work, and an unlisted side chat is already deleted.
+      readThreadShell(scopeThreadRef(ref.environmentId, surface.threadId))?.lineage.sideChat ===
+        true &&
+      readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)
+    ) {
+      // The server keeps a side chat with a run or message. Reopen skips one it deleted.
+      void deleteThread({
+        environmentId: ref.environmentId,
+        input: { threadId: surface.threadId, onlyIfUnused: true },
+      });
     }
   };
   const closeAfterAgentBrowserConfirmation = (

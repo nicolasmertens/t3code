@@ -3,7 +3,6 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../test/render";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
-import { markThreadForUnusedCloseCleanup } from "../components/chat/blocks/unusedThreadCleanup";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useRightPanelSurfaceClose } from "./useRightPanelSurfaceClose";
 
@@ -11,7 +10,6 @@ const fixture = vi.hoisted(() => ({
   confirm: (_labels: readonly string[]): Promise<boolean> => Promise.resolve(false),
   allowed: new Set<string>(),
   sessions: new Map<string, string>(),
-  deletedThreads: [] as Array<{ environmentId: string; threadId: string; onlyIfUnused?: boolean }>,
   failClose: false,
 }));
 vi.mock("../lib/terminalCloseConfirm", () => ({
@@ -53,19 +51,9 @@ vi.mock("../state/use-atom-command", () => ({
     (_command: unknown, label: string) =>
     async (request: {
       environmentId: string;
-      input: { threadId: string; terminalId?: string; data?: string; onlyIfUnused?: boolean };
+      input: { threadId: string; terminalId: string; data?: string };
     }) => {
-      if (label === "side chat delete") {
-        fixture.deletedThreads.push({
-          environmentId: request.environmentId,
-          threadId: request.input.threadId,
-          ...(request.input.onlyIfUnused === undefined
-            ? {}
-            : { onlyIfUnused: request.input.onlyIfUnused }),
-        });
-        return { _tag: "Success" };
-      }
-      const key = `${request.environmentId}/${request.input.threadId}/${request.input.terminalId ?? ""}`;
+      const key = `${request.environmentId}/${request.input.threadId}/${request.input.terminalId}`;
       if (label === "terminal close" && fixture.failClose) return { _tag: "Failure" };
       if (label === "terminal close" || label === "terminal write") fixture.sessions.delete(key);
       return { _tag: "Success" };
@@ -168,58 +156,3 @@ it.each([
     ).toHaveLength(1);
   },
 );
-
-it("deletes unused fresh threads marked for cleanup on right panel close while leaving unmarked non-side-chat threads intact", async () => {
-  const hostRef: ScopedThreadRef = {
-    environmentId: EnvironmentId.make("environment-a"),
-    threadId: ThreadId.make("host-thread"),
-  };
-  const freshThreadId = ThreadId.make("fresh-thread-1");
-  const forkThreadId = ThreadId.make("fork-thread-1");
-  fixture.allowed = new Set([hostRef.environmentId]);
-  fixture.deletedThreads = [];
-  useRightPanelStore.setState({ byThreadKey: {} });
-
-  markThreadForUnusedCloseCleanup({
-    environmentId: hostRef.environmentId,
-    threadId: freshThreadId,
-  });
-  useRightPanelStore.getState().openThread(hostRef, freshThreadId);
-  useRightPanelStore.getState().openThread(hostRef, forkThreadId);
-
-  const surfaces = selectThreadRightPanelState(
-    useRightPanelStore.getState().byThreadKey,
-    hostRef,
-  ).surfaces;
-  const freshSurface = surfaces.find((s) => s.kind === "thread" && s.threadId === freshThreadId)!;
-  const forkSurface = surfaces.find((s) => s.kind === "thread" && s.threadId === forkThreadId)!;
-
-  function ThreadCloseHarness() {
-    const { closeSurface } = useRightPanelSurfaceClose({
-      threadRef: hostRef,
-      terminalLabelsById: new Map(),
-    });
-    return (
-      <>
-        <button type="button" onClick={() => void closeSurface(freshSurface)}>
-          close-fresh
-        </button>
-        <button type="button" onClick={() => void closeSurface(forkSurface)}>
-          close-fork
-        </button>
-      </>
-    );
-  }
-
-  await using screen = await render(<ThreadCloseHarness />);
-  await screen.getByRole("button", { name: "close-fresh" }).click();
-  await screen.getByRole("button", { name: "close-fork" }).click();
-
-  expect(fixture.deletedThreads).toEqual([
-    {
-      environmentId: hostRef.environmentId,
-      threadId: freshThreadId,
-      onlyIfUnused: true,
-    },
-  ]);
-});
