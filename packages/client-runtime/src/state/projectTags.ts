@@ -528,6 +528,73 @@ export function threadMatchesAnyProjectTag(
   });
 }
 
+/**
+ * Inverse project-tag filter state for excluding either all project-tagged
+ * projects/threads ("untagged") or a chosen subset of tags ("tags").
+ */
+export type ProjectTagExclusion =
+  | { readonly mode: "untagged" }
+  | { readonly mode: "tags"; readonly tags: readonly string[] };
+
+/**
+ * Returns keys of active non-scratch projects that carry no effective tags.
+ */
+export function collectUntaggedProjectKeys(
+  projects: readonly ProjectTagCandidate[],
+  tagsByProjectKey: Readonly<Record<string, readonly string[]>>,
+  autoRules: readonly ProjectTagAutoRule[],
+): string[] {
+  const keys: string[] = [];
+  for (const project of projects) {
+    if (project.isScratch || project.archived) continue;
+    if (resolveEffectiveProjectTags(project, tagsByProjectKey, autoRules).length === 0) {
+      keys.push(project.projectKey);
+    }
+  }
+  return keys;
+}
+
+/**
+ * Resolves the effective excluded tag names using canonical casing from `tagSummaries`.
+ */
+export function resolveExcludedProjectTags(
+  exclusion: ProjectTagExclusion | null,
+  tagSummaries: readonly ProjectTagSummary[],
+): string[] {
+  if (exclusion === null) return [];
+  if (exclusion.mode === "untagged") {
+    return tagSummaries.map((summary) => summary.tag);
+  }
+  const canonicalByLower = new Map(
+    tagSummaries.map((summary) => [summary.tag.toLowerCase(), summary.tag] as const),
+  );
+  return normalizeProjectTags(exclusion.tags).map(
+    (tag) => canonicalByLower.get(tag.toLowerCase()) ?? tag,
+  );
+}
+
+/**
+ * Returns the set of non-scratch project keys carrying at least one excluded tag.
+ */
+export function resolveExcludedProjectKeys(
+  projects: readonly ProjectTagCandidate[],
+  tagsByProjectKey: Readonly<Record<string, readonly string[]>>,
+  autoRules: readonly ProjectTagAutoRule[],
+  excludedTags: readonly string[],
+): Set<string> {
+  const excludedLower = new Set(normalizeProjectTags(excludedTags).map((tag) => tag.toLowerCase()));
+  const excludedKeys = new Set<string>();
+  if (excludedLower.size === 0) return excludedKeys;
+  for (const project of projects) {
+    if (project.isScratch) continue;
+    const effective = resolveEffectiveProjectTags(project, tagsByProjectKey, autoRules);
+    if (effective.some((tag) => excludedLower.has(tag.toLowerCase()))) {
+      excludedKeys.add(project.projectKey);
+    }
+  }
+  return excludedKeys;
+}
+
 export function projectMatchesScopeSearchQuery(
   label: string,
   tags: readonly string[],

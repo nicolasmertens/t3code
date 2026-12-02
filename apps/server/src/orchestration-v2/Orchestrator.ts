@@ -77,6 +77,9 @@ import {
   isRuntimeModeAbove,
   resolveProviderInstanceEnabled,
   resolveProjectProviderInstanceEnabled,
+  ContextHandoffId,
+  PositiveInt,
+  ProviderThreadId,
   type ProviderSessionId,
   RunId,
   RuntimeMode,
@@ -6364,6 +6367,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         targetThreadId: command.targetThreadId,
         ...(command.title === undefined ? {} : { title: command.title }),
         ...(command.sideChat ? { sideChat: true } : {}),
+        ...(command.sideChat && command.reportOutcomeToParent
+          ? { reportOutcomeToParent: true }
+          : {}),
         createdBy: command.createdBy,
         creationSource: command.creationSource,
         createdAt: now,
@@ -17069,6 +17075,205 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : finalize,
     );
   });
+  const clampSideChatOutcomeText = (text: string, maxLength = 2_000): string => {
+    if (text.length <= maxLength) return text;
+    const end = maxLength - 1;
+    const last = text.charCodeAt(end - 1);
+    const safeEnd = last >= 0xd800 && last <= 0xdbff ? end - 1 : end;
+    return `${text.slice(0, safeEnd)}…`;
+  };
+
+  const fallbackSideChatOutcomeMessage = (
+    status: "completed" | "failed" | "interrupted" | "cancelled",
+  ): string => {
+    switch (status) {
+      case "completed":
+        return "Completed in background side chat.";
+      case "failed":
+        return "Background side chat failed.";
+      case "interrupted":
+      case "cancelled":
+        return "Background side chat stopped.";
+    }
+  };
+
+  const syncSideChatParentOutcome = Effect.fn("Orchestrator.syncSideChatParentOutcome")(function* (
+    childThreadId: ThreadId,
+    childRun: OrchestrationV2Run,
+  ) {
+    const isRunning = childRun.status === "starting" || childRun.status === "running";
+    const terminalStatus =
+      childRun.status === "completed" ||
+      childRun.status === "failed" ||
+      childRun.status === "interrupted" ||
+      childRun.status === "cancelled"
+        ? childRun.status
+        : null;
+    if (!isRunning && terminalStatus === null) {
+      return;
+    }
+
+    const childShell = yield* projectionStore.getThreadShell(childThreadId);
+    if (
+      childShell === null ||
+      childShell.lineage.sideChat !== true ||
+      childShell.lineage.reportOutcomeToParent !== true ||
+      childShell.lineage.parentThreadId === null
+    ) {
+      return;
+    }
+
+    const parentThreadId = childShell.lineage.parentThreadId;
+    const outcomeStatus = terminalStatus ?? ("running" as const);
+    const actionLabel = TrimmedNonEmptyString.make(childShell.title.trim() || "Background action");
+
+    const outcomeText =
+      terminalStatus !== null
+        ? yield* projectionStore
+            .getThreadRecords(childThreadId, ["runs", "messages", "turnItems", "providerTurns"], {
+              runIds: [childRun.id],
+              messageRoles: ["assistant"],
+              messageRunIds: [childRun.id],
+              turnItemRunIds: [childRun.id],
+              turnItemTypes: SUBAGENT_RESULT_TURN_ITEM_TYPES,
+              ...(childRun.activeAttemptId === null
+                ? {}
+                : { providerTurnAttemptIds: [childRun.activeAttemptId] }),
+            })
+            .pipe(
+              Effect.map((childRecords) => {
+                const extracted = subagentResultForRun(childRecords, childRun).text.trim();
+                return extracted.length > 0
+                  ? clampSideChatOutcomeText(extracted, 2_000)
+                  : fallbackSideChatOutcomeMessage(terminalStatus);
+              }),
+            )
+        : "Running in background…";
+
+    const noticeLevel =
+      outcomeStatus === "failed"
+        ? ("error" as const)
+        : outcomeStatus === "interrupted" || outcomeStatus === "cancelled"
+          ? ("warning" as const)
+          : ("info" as const);
+
+    // Read child records before locking the parent so two thread locks never nest.
+    yield* threadDispatch.withLock(
+      parentThreadId,
+      Effect.gen(function* () {
+        const parentProjection = yield* projectionStore.getThreadRecords(parentThreadId, [
+          "runs",
+          "turnItems",
+          "contextHandoffs",
+        ]);
+        if (parentProjection.thread.deletedAt !== null) {
+          return;
+        }
+
+        const turnItemId = TurnItemId.make(
+          `turn-item:side-chat-outcome:${childThreadId}:${childRun.id}`,
+        );
+        const handoffId = ContextHandoffId.make(
+          `handoff:side-chat-outcome:${childThreadId}:${childRun.id}`,
+        );
+        const existing = parentProjection.turnItems.find((item) => item.id === turnItemId);
+        const handoffExists = parentProjection.contextHandoffs.some(
+          (handoff) => handoff.id === handoffId,
+        );
+
+        if (terminalStatus === null && existing !== undefined) {
+          return;
+        }
+
+        const noticeUpToDate =
+          existing !== undefined &&
+          existing.type === "system_notice" &&
+          existing.status === outcomeStatus &&
+          existing.message === outcomeText &&
+          existing.sideChatOutcome?.status === outcomeStatus;
+
+        if (noticeUpToDate && (terminalStatus === null || handoffExists)) {
+          return;
+        }
+
+        const now = yield* DateTime.now;
+        const events: Array<Omit<OrchestrationV2DomainEvent, "id">> = [];
+
+        if (!noticeUpToDate) {
+          const ordinal = existing?.ordinal ?? (yield* nextTurnItemOrdinal(parentProjection));
+          events.push({
+            type: "turn-item.updated" as const,
+            threadId: parentThreadId,
+            providerInstanceId: childRun.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              id: turnItemId,
+              threadId: parentThreadId,
+              runId: null,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal,
+              type: "system_notice" as const,
+              status: outcomeStatus,
+              title: actionLabel,
+              message: outcomeText,
+              level: noticeLevel,
+              sideChatOutcome: {
+                sideChatThreadId: childThreadId,
+                sideChatRunId: childRun.id,
+                actionLabel,
+                status: outcomeStatus,
+              },
+              startedAt: existing?.startedAt ?? now,
+              completedAt: terminalStatus !== null ? now : null,
+              updatedAt: now,
+            },
+          });
+        }
+
+        if (terminalStatus !== null && !handoffExists) {
+          const toProviderThreadId =
+            parentProjection.thread.activeProviderThreadId ??
+            childRun.providerThreadId ??
+            ProviderThreadId.make(`provider-thread:side-chat:${childThreadId}`);
+          const targetRunId = parentProjection.runs.at(-1)?.id ?? childRun.id;
+          events.push({
+            type: "context-handoff.updated" as const,
+            threadId: parentThreadId,
+            providerInstanceId: childRun.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              id: handoffId,
+              transferId: null,
+              threadId: parentThreadId,
+              targetRunId,
+              fromProviderThreadIds: [],
+              toProviderThreadId,
+              coveredRunOrdinals: {
+                from: PositiveInt.make(1),
+                to: PositiveInt.make(1),
+              },
+              strategy: "side_chat_outcome" as const,
+              status: "ready" as const,
+              summaryMessageId: null,
+              summaryText: `- [${outcomeStatus}] ${actionLabel} (side chat ${childThreadId}): ${outcomeText}`,
+              createdByProviderInstanceId: null,
+              createdAt: now,
+              updatedAt: now,
+            },
+          });
+        }
+
+        if (events.length > 0) {
+          yield* writeSystemEvents(events);
+        }
+      }),
+    );
+  });
+
   // Only these reactions tell a parent about its child before a restart; a dropped one leaves its task running.
   const updateDelegatedParentTask = Effect.fn("Orchestrator.updateDelegatedParentTask")(function* (
     childThreadId: ThreadId,
@@ -17164,7 +17369,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ),
           );
       }
-      yield* updateDelegatedParentTask(threadId, run.id);
+      if (run.status !== "running") {
+        yield* updateDelegatedParentTask(threadId, run.id);
+      }
+      yield* syncSideChatParentOutcome(threadId, run).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Failed to sync side chat outcome to parent", {
+            threadId,
+            runId: run.id,
+            cause,
+          }),
+        ),
+      );
     },
     (effect, stored) =>
       effect.pipe(
@@ -17199,6 +17415,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (stored.event.payload.status === "queued" ||
               stored.event.payload.status === "starting" ||
               stored.event.payload.status === "waiting")) ||
+            stored.event.payload.status === "running" ||
             stored.event.payload.status === "completed" ||
             stored.event.payload.status === "interrupted" ||
             stored.event.payload.status === "failed" ||

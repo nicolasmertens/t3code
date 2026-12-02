@@ -9,6 +9,7 @@ import {
   ReplyIcon,
   SearchIcon,
   SquarePenIcon,
+  ZapIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -19,6 +20,7 @@ import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "~/compon
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
+import { useChatCanvas } from "../ChatCanvasContext";
 import {
   type BlockOverlayPlacement,
   captureBlockCitation,
@@ -56,6 +58,46 @@ function hasNonCollapsedSelectionInViewport(viewport: HTMLElement): boolean {
   );
 }
 
+function resolveRightObstacleLeft(
+  viewport: HTMLElement,
+  anchorRect: DOMRect,
+  visibleTop: number,
+  visibleBottom: number,
+): number | null {
+  const canvasRoot = viewport.closest<HTMLElement>("[data-chat-canvas]");
+  if (!canvasRoot) return null;
+
+  let nearestLeft: number | null = null;
+  const detailsPanel = canvasRoot.querySelector<HTMLElement>(
+    '[data-thread-details-panel="inline"]',
+  );
+  if (detailsPanel) {
+    const detailsRect = detailsPanel.getBoundingClientRect();
+    if (detailsRect.width > 0) {
+      nearestLeft = detailsRect.left;
+    }
+  }
+
+  const miniPlayer = canvasRoot.querySelector<HTMLElement>("[data-preview-mini-player]");
+  if (miniPlayer) {
+    const miniRect = miniPlayer.getBoundingClientRect();
+    const bandTop = Math.max(visibleTop, anchorRect.top - 8);
+    const bandBottom = Math.min(visibleBottom, anchorRect.top + 56);
+    if (
+      miniRect.width > 0 &&
+      miniRect.height > 0 &&
+      miniRect.left >= anchorRect.right - 8 &&
+      bandBottom > bandTop &&
+      miniRect.bottom > bandTop &&
+      miniRect.top < bandBottom
+    ) {
+      nearestLeft = nearestLeft === null ? miniRect.left : Math.min(nearestLeft, miniRect.left);
+    }
+  }
+
+  return nearestLeft;
+}
+
 function measureOverlayPlacement(
   viewport: HTMLElement,
   target: ResolvedBlockTarget,
@@ -79,11 +121,23 @@ function measureOverlayPlacement(
         }
       : viewportRect;
 
+  const anchorRect = target.anchorElement.getBoundingClientRect();
+  const visTop = Math.max(viewportRect.top, visibleRect.top);
+  const visBottom = Math.min(viewportRect.bottom, visibleRect.bottom);
+  const rightObstacleLeft = resolveRightObstacleLeft(viewport, anchorRect, visTop, visBottom);
+  const rawRootFontSize = Number.parseFloat(
+    window.getComputedStyle(viewport.ownerDocument.documentElement).fontSize,
+  );
+  const rootFontSizePx =
+    Number.isFinite(rawRootFontSize) && rawRootFontSize > 0 ? rawRootFontSize : 16;
+
   return computeBlockOverlayPlacement({
-    anchorRect: target.anchorElement.getBoundingClientRect(),
+    anchorRect,
     viewportRect,
     visibleRect,
     scrollClientRight: visibleRect.right,
+    rightObstacleLeft,
+    rootFontSizePx,
   });
 }
 
@@ -176,7 +230,7 @@ function OverlayIconButton({
 
 /**
  * Calm, event-delegated block action dock rendered next to completed assistant Markdown blocks.
- * Layout adapts smoothly from 1×7 (right gutter >= 165px) to 3+4 (92-164px) to 1×7 below (< 92px).
+ * Layout adapts smoothly from 1×8 (right gutter >= 187px at 16px root) to 4+4 (102-186px) to 1×8 below (< 102px).
  */
 export function BlockHoverOverlay({
   viewport,
@@ -185,13 +239,20 @@ export function BlockHoverOverlay({
   getMessageMeta,
 }: BlockHoverOverlayProps) {
   const gt = useGT();
+  const canvas = useChatCanvas();
   const [hovered, setHovered] = useState<HoveredBlockState | null>(null);
   const [copiedBlock, setCopiedBlock] = useState<HTMLElement | null>(null);
+  const [startedBlock, setStartedBlock] = useState<HTMLElement | null>(null);
 
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const hoveredRef = useRef<HoveredBlockState | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const startTimerRef = useRef<number | null>(null);
+  const remeasureActiveRef = useRef<(() => void) | null>(null);
   const readMessageMeta = useStableCallback((messageId: MessageId) => getMessageMeta?.(messageId));
+  const canvasLayoutKey = canvas
+    ? `${canvas.container.width}:${canvas.layout.chat.insetEnd}:${canvas.detailsCardPlacement?.x ?? "none"}:${canvas.detailsCardPlacement?.width ?? 0}:${canvas.layout.frame?.x ?? "none"}:${canvas.layout.frame?.y ?? "none"}`
+    : "";
 
   const clearHover = useStableCallback(() => {
     if (hoveredRef.current === null) return;
@@ -199,8 +260,35 @@ export function BlockHoverOverlay({
     setHovered(null);
   });
 
+  const triggerBlockFeedback = useStableCallback(
+    (
+      timerRef: React.RefObject<number | null>,
+      setBlock: React.Dispatch<React.SetStateAction<HTMLElement | null>>,
+      block: HTMLElement,
+    ) => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+      setBlock(block);
+      timerRef.current = window.setTimeout(() => {
+        setBlock((prev) => (prev === block ? null : prev));
+        timerRef.current = null;
+      }, COPY_SUCCESS_RESET_MS);
+    },
+  );
+
   const handleAction = useStableCallback(
-    (kind: "copy" | "fork" | "reply" | "fresh" | "sideChat" | "xResearch" | "voice") => {
+    (
+      kind:
+        | "copy"
+        | "fork"
+        | "reply"
+        | "runInBackground"
+        | "fresh"
+        | "sideChat"
+        | "xResearch"
+        | "voice",
+    ) => {
       const current = hoveredRef.current;
       if (!current || !viewport || !actions) return;
 
@@ -221,14 +309,7 @@ export function BlockHoverOverlay({
         case "copy": {
           void actions.onCopy(captured).then((ok) => {
             if (!ok) return;
-            if (copyTimerRef.current !== null) {
-              window.clearTimeout(copyTimerRef.current);
-            }
-            setCopiedBlock(captured.target.block);
-            copyTimerRef.current = window.setTimeout(() => {
-              setCopiedBlock((prev) => (prev === captured.target.block ? null : prev));
-              copyTimerRef.current = null;
-            }, COPY_SUCCESS_RESET_MS);
+            triggerBlockFeedback(copyTimerRef, setCopiedBlock, captured.target.block);
           });
           return;
         }
@@ -238,6 +319,13 @@ export function BlockHoverOverlay({
         case "reply":
           actions.onReply(captured);
           return;
+        case "runInBackground": {
+          void actions.onRunInBackground(captured).then((ok) => {
+            if (!ok) return;
+            triggerBlockFeedback(startTimerRef, setStartedBlock, captured.target.block);
+          });
+          return;
+        }
         case "fresh":
           void actions.onFreshThread(captured);
           return;
@@ -281,6 +369,8 @@ export function BlockHoverOverlay({
         prev.placement.layout === placement.layout &&
         prev.placement.left === placement.left &&
         prev.placement.top === placement.top &&
+        prev.placement.width === placement.width &&
+        prev.placement.height === placement.height &&
         prev.placement.anchorRight === placement.anchorRight &&
         prev.placement.anchorBottom === placement.anchorBottom
       ) {
@@ -312,6 +402,7 @@ export function BlockHoverOverlay({
       }
       commitHovered(current.target, placement);
     };
+    remeasureActiveRef.current = remeasureActive;
 
     const handlePointerMove = (event: PointerEvent) => {
       if (event.pointerType === "touch") return;
@@ -384,10 +475,13 @@ export function BlockHoverOverlay({
       }
     };
 
+    const canvasRoot = viewport.closest<HTMLElement>("[data-chat-canvas]");
     const scrollNode = viewport.querySelector<HTMLElement>(".messages-timeline-scroll");
     const stopViewportResize = observeResize(viewport, remeasureActive);
     const stopScrollResize =
       scrollNode && scrollNode !== viewport ? observeResize(scrollNode, remeasureActive) : null;
+    const stopCanvasResize =
+      canvasRoot && canvasRoot !== viewport ? observeResize(canvasRoot, remeasureActive) : null;
 
     viewport.addEventListener("pointermove", handlePointerMove);
     viewport.addEventListener("pointerleave", handlePointerLeave);
@@ -396,9 +490,11 @@ export function BlockHoverOverlay({
     window.addEventListener("keydown", handleKeyDown);
 
     return () => {
+      remeasureActiveRef.current = null;
       stopAnchorResize?.();
       stopViewportResize();
       stopScrollResize?.();
+      stopCanvasResize?.();
       viewport.removeEventListener("pointermove", handlePointerMove);
       viewport.removeEventListener("pointerleave", handlePointerLeave);
       viewport.removeEventListener("scroll", remeasureActive, { capture: true });
@@ -407,12 +503,24 @@ export function BlockHoverOverlay({
     };
   }, [viewport, threadRef, actions, clearHover, handleAction, readMessageMeta]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the copy morph timer on unmount
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remeasures active block placement when inline details panel or preview frame layout changes
+  useEffect(() => {
+    remeasureActiveRef.current?.();
+  }, [
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- layout key changes without necessarily resizing the viewport
+    canvasLayoutKey,
+  ]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the temporary feedback morph timers on unmount
   useEffect(() => {
     return () => {
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
         copyTimerRef.current = null;
+      }
+      if (startTimerRef.current !== null) {
+        window.clearTimeout(startTimerRef.current);
+        startTimerRef.current = null;
       }
     };
   }, []);
@@ -423,6 +531,7 @@ export function BlockHoverOverlay({
 
   const { target, placement } = hovered;
   const isCopied = copiedBlock === target.block;
+  const isStarted = startedBlock === target.block;
   const { availability } = actions;
 
   const forkAvailable =
@@ -431,6 +540,11 @@ export function BlockHoverOverlay({
   const forkLabel = forkAvailable
     ? gt("Fork from turn")
     : (availability.fork.disabledReason ?? gt("Fork from turn"));
+  const runInBackgroundLabel = isStarted
+    ? gt("Started in background")
+    : availability.runInBackground.available
+      ? gt("Run in background")
+      : (availability.runInBackground.disabledReason ?? gt("Run in background"));
   const freshLabel = availability.freshThread.available
     ? gt("Fresh thread")
     : (availability.freshThread.disabledReason ?? gt("Fresh thread"));
@@ -480,6 +594,19 @@ export function BlockHoverOverlay({
         onClick={() => handleAction("reply")}
       >
         <ReplyIcon className="size-3" aria-hidden="true" />
+      </OverlayIconButton>
+      <OverlayIconButton
+        testId="block-action-run-background"
+        label={runInBackgroundLabel}
+        available={availability.runInBackground.available}
+        tooltipSide={group1Side}
+        onClick={() => handleAction("runInBackground")}
+      >
+        {isStarted ? (
+          <CheckIcon className="size-3 text-primary" aria-hidden="true" />
+        ) : (
+          <ZapIcon className="size-3" aria-hidden="true" />
+        )}
       </OverlayIconButton>
     </>
   );

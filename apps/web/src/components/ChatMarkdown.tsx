@@ -1,7 +1,10 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
+import { parseBlockActionHref } from "@t3tools/shared/blockActions";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { BlockActionPill } from "./chat/blocks/BlockActionPill";
+import type { BlockInlineActionInput } from "./chat/blocks/useBlockActions";
 import { clientHostEnvironmentAtom } from "../state/clientHostEnvironment";
 import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/fileLinks";
 import {
@@ -12,6 +15,7 @@ import {
   extractInlineCodeSpans,
   extractMarkdownLinkHrefs,
   inlineCodeFilePathCandidate,
+  inlineCodeWebUrlCandidate,
 } from "@t3tools/shared/markdownLinks";
 import { taskListMarkerOffset } from "@t3tools/shared/markdownTaskEdits";
 import { isHostPath, resolveWorkspaceFilePath } from "@t3tools/shared/path";
@@ -46,6 +50,7 @@ import {
 import {
   AssetWorkspaceAssetNotFoundError,
   AuthPreviewOperateScope,
+  type DesktopOpenUrlInBrowserInput,
   type EditorId,
   type EnvironmentId,
   type ServerConfig,
@@ -112,6 +117,7 @@ import {
 } from "./preview/fileExplorerLabel";
 import {
   resolveExternalWebLinkHost,
+  resolveExternalWebLinkHref,
   showExternalLinkContextMenu,
 } from "./chat/externalLinkContextMenu";
 import { SharedTooltipProvider, SharedTooltipTrigger } from "./ui/shared-tooltip";
@@ -223,6 +229,7 @@ import {
   resolveChatMarkdownImageLayout,
 } from "./chat/ChatMarkdownMedia";
 import { MarkdownExternalLinkContent } from "./chat/MarkdownExternalLink";
+import { MarkdownCodeUrlLink, MarkdownUrlBrowserPicker } from "./chat/MarkdownUrlBrowserPicker";
 import { MarkdownFileLink } from "./chat/MarkdownFileLink";
 import { canUseMarkdownFileShellActions } from "./chat/MarkdownFileLink.logic";
 import { handleMarkdownFragmentClick } from "./chat/markdownFragments";
@@ -263,6 +270,7 @@ interface ChatMarkdownProps {
   parseRawHtml?: boolean;
   onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
   onRunShellCommand?: ((command: string) => void) | undefined;
+  onRunBlockAction?: ((action: BlockInlineActionInput) => Promise<boolean>) | undefined;
   imageBaseDir?: string | undefined;
   workspaceMutationId?: string | null | undefined;
   onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
@@ -449,6 +457,7 @@ function markdownUrlTransform(href: string) {
   if (parseAssistantCitationHref(href)) return href;
   if (parseComposerContextHref(href)) return href;
   if (parseThreadLinkHref(href)) return href;
+  if (parseBlockActionHref(href)) return href;
   if (isWindowsDrivePathHref(href)) return href;
   if (isLocalEditorFileHref(href)) return href;
   return rewriteMarkdownFileUriHref(href) ?? safeUrl(href);
@@ -592,6 +601,7 @@ function useChatMarkdownState(
     skills = EMPTY_MARKDOWN_SKILLS,
     onUseArtifactTemplate,
     onRunShellCommand,
+    onRunBlockAction,
     imageBaseDir,
     workspaceMutationId,
     onImageExpand,
@@ -825,6 +835,37 @@ function useChatMarkdownState(
     if (!readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)) return;
     await pullRequestLinking.changeLink(threadRef, href, linked);
   };
+  const openExternalLinkInBrowser = async (input: DesktopOpenUrlInBrowserInput) => {
+    const api = readLocalApi();
+    if (!api) return;
+    try {
+      if (api.shell.openUrlInBrowser) {
+        await api.shell.openUrlInBrowser(input);
+      } else {
+        await api.shell.openExternal(input.url);
+      }
+      if (threadRef) {
+        recordVisitForThread(threadRef, input.url);
+      }
+    } catch (cause) {
+      reportMarkdownActionFailure({ operation: "open-link-in-browser", target: input.url }, cause);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt("Unable to open link"),
+          description: thrownErrorMessage(cause, m) ?? gt("The request failed."),
+        }),
+      );
+    }
+  };
+  const copyExternalLink = (target: string) =>
+    writeTextToClipboard(target, {
+      target: "link",
+      unavailableMessage: msg("Clipboard API is unavailable while copying link."),
+      failureMessage: msg("Failed to copy link to the clipboard."),
+    });
+  const canOpenExternalInPreview =
+    canOperatePreview && Boolean(threadRef && isPreviewAvailableFor(threadRef.environmentId));
   const openExternalLinkInPreview = (url: string) => {
     if (!threadRef || !canOperatePreview) {
       return Promise.resolve(
@@ -1091,6 +1132,8 @@ function useChatMarkdownState(
   const componentState = {
     canOperateHost,
     canOperatePreview,
+    canOpenExternalInPreview,
+    copyExternalLink,
     cwd,
     diffThemeName,
     environmentId,
@@ -1111,9 +1154,11 @@ function useChatMarkdownState(
     onTaskListChange,
     onUseArtifactTemplate,
     onRunShellCommand,
+    onRunBlockAction,
     openChangeRequestLink,
     openIssueLink,
     openDeferredMarkdownLink,
+    openExternalLinkInBrowser,
     openExternalLinkInPreview,
     openMarkdownMedia,
     projects,
@@ -1166,6 +1211,175 @@ function markdownHeadingRenderer(level: 1 | 2 | 3 | 4 | 5 | 6) {
         aria-level={headingLevelOffset > 0 ? Math.min(level + headingLevelOffset, 6) : undefined}
       />
     );
+  };
+}
+
+function createExternalWebLinkActions({
+  href,
+  faviconHost,
+  isSameDocumentLink = false,
+  onClick,
+  state,
+}: {
+  href: string | undefined;
+  faviconHost: string | null;
+  isSameDocumentLink?: boolean;
+  onClick?: ComponentProps<"a">["onClick"];
+  state: ChatMarkdownComponentState;
+}) {
+  const {
+    canOperateHost,
+    canOpenExternalInPreview,
+    copyExternalLink,
+    environmentId,
+    issueTrackers,
+    linkTargetPreference,
+    linkedThreadPullRequestFor,
+    openChangeRequestLink,
+    openExternalLinkInPreview,
+    openIssueLink,
+    openMarkdownMedia,
+    resolveThreadPullRequest,
+    updateThreadPullRequestLink,
+  } = state;
+
+  const openInPreviewAction = async (target: string) => {
+    const result = await openExternalLinkInPreview(target);
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      reportMarkdownActionFailure({ operation: "open-link-in-preview", target }, result.cause);
+    }
+  };
+
+  const openExternalAction = async (target: string) => {
+    const api = readLocalApi();
+    if (!api) return;
+    await api.shell.openExternal(target);
+  };
+
+  const handleClick: NonNullable<ComponentProps<"a">["onClick"]> = (event) => {
+    onClick?.(event);
+    if (isSameDocumentLink && href) {
+      handleMarkdownFragmentClick(event, href);
+      return;
+    }
+    if (
+      href &&
+      faviconHost !== null &&
+      mediaKindFromPath(href) !== null &&
+      mediaKindFromPath(href) !== "audio" &&
+      !event.defaultPrevented &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.shiftKey &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      openMarkdownMedia(
+        href,
+        undefined,
+        event.target instanceof HTMLImageElement
+          ? event.target
+          : event.currentTarget.querySelector("img"),
+      );
+      return;
+    }
+    if (
+      !href ||
+      openChangeRequestLink(event, href, undefined, environmentId ?? undefined) ||
+      openIssueLink(event, href, environmentId ?? undefined, issueTrackers)
+    ) {
+      return;
+    }
+    if (event.defaultPrevented) return;
+    if (
+      resolveLinkTarget({
+        url: href,
+        event,
+        preference: linkTargetPreference,
+        canOpenInApp: canOpenExternalInPreview,
+      }) !== "app"
+    ) {
+      // Open desktop Alt-clicks before Chromium downloads them so link routers can read the held key.
+      if (isElectron && event.altKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        void readLocalApi()
+          ?.shell.openExternal(href)
+          .catch((cause) =>
+            reportMarkdownActionFailure({ operation: "open-link-external", target: href }, cause),
+          );
+      }
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    void openExternalLinkInPreview(href).then((result) => {
+      if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
+      reportMarkdownActionFailure(
+        { operation: "open-link-in-preview", target: href },
+        result.cause,
+      );
+      if (isBrowserSettingsReadError(squashAtomCommandFailure(result))) return;
+      void readLocalApi()?.shell.openExternal(href);
+    });
+  };
+
+  const handleKeyDown: NonNullable<ComponentProps<"a">["onKeyDown"]> = (event) => {
+    if (href && faviconHost) openContextMenuFromKeyboard(event);
+  };
+
+  const handleContextMenu: NonNullable<ComponentProps<"a">["onContextMenu"]> = (event) => {
+    if (!href || !faviconHost) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const api = readLocalApi();
+    if (!api) return;
+    const source = contextMenuSourceOf(event);
+    const threadLinkAction = !canOperateHost
+      ? undefined
+      : linkedThreadPullRequestFor(href) !== null
+        ? "unlink-from-thread"
+        : resolveThreadPullRequest(href) === null
+          ? undefined
+          : "link-to-thread";
+    void showExternalLinkContextMenu({
+      href,
+      canOpenInPreview: canOpenExternalInPreview,
+      threadLinkAction,
+      position: { x: event.clientX, y: event.clientY },
+      showContextMenu: (items, position) => api.contextMenu.show(items, position, source),
+      openInPreview: openInPreviewAction,
+      openExternal: (target) => api.shell.openExternal(target),
+      copyLink: copyExternalLink,
+      updateThreadLink: updateThreadPullRequestLink,
+      reportFailure: (operation, cause) => {
+        reportMarkdownActionFailure({ operation, target: href }, cause);
+        if (
+          operation === "link-pull-request-to-thread" ||
+          operation === "unlink-pull-request-from-thread"
+        ) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title:
+                operation === "link-pull-request-to-thread"
+                  ? m(msg("Unable to link pull request"))
+                  : m(msg("Unable to unlink pull request")),
+              description: thrownErrorMessage(cause, m) ?? m(msg("The request failed.")),
+            }),
+          );
+        }
+      },
+    });
+  };
+
+  return {
+    openInPreviewAction,
+    openExternalAction,
+    handleClick,
+    handleKeyDown,
+    handleContextMenu,
   };
 }
 
@@ -1302,31 +1516,29 @@ const CHAT_MARKDOWN_COMPONENTS = {
   },
   a: function MarkdownAnchor({ node, href, children, title: _title, ...props }) {
     const gt = useGT();
+    const state = use(ChatMarkdownRendererContext);
     const {
-      canOperateHost,
-      canOperatePreview,
+      canOpenExternalInPreview,
+      copyExternalLink,
       cwd,
       environmentId,
       imageBaseDir,
       markdownFileLinkMetaByHref,
       threadRef,
-      openMarkdownMedia,
       openChangeRequestLink,
+      openExternalLinkInBrowser,
       openIssueLink,
       openDeferredMarkdownLink,
-      linkTargetPreference,
-      openExternalLinkInPreview,
       projects,
       issueProjects,
       issueTrackers,
-      linkedThreadPullRequestFor,
-      resolveThreadPullRequest,
       pullRequestsEnabled,
       issuesEnabled,
-      updateThreadPullRequestLink,
       fileLinkChip,
       renderContextReference,
-    } = use(ChatMarkdownRendererContext);
+      isStreaming,
+      onRunBlockAction,
+    } = state;
     const text = use(ChatMarkdownTextContext);
     const citation = href ? parseAssistantCitationHref(href) : null;
     const before = node?.position?.start.offset;
@@ -1335,6 +1547,18 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const trailing = after !== undefined && CITATION_ENDS_BLOCK.test(text.slice(after));
     if (citation) {
       return <AssistantCitationEmbed citation={citation} leading={leading} trailing={trailing} />;
+    }
+    const blockAction = href ? parseBlockActionHref(href) : null;
+    if (blockAction) {
+      const label = hastPlainTextDeep(node).trim() || blockAction.prompt || gt("Run action");
+      return (
+        <BlockActionPill
+          label={label}
+          prompt={blockAction.prompt ?? undefined}
+          isStreaming={isStreaming}
+          onRunBlockAction={onRunBlockAction}
+        />
+      );
     }
     const threadLink = href ? parseThreadLinkHref(href) : null;
     if (threadLink) {
@@ -1405,9 +1629,13 @@ const CHAT_MARKDOWN_COMPONENTS = {
           ? null
           : { environmentId, input: issueTarget.ref };
       const isSameDocumentLink = href?.startsWith("#") ?? false;
-      const onClick = props.onClick;
-      const canOpenInPreview =
-        canOperatePreview && Boolean(threadRef && isPreviewAvailableFor(threadRef.environmentId));
+      const externalActions = createExternalWebLinkActions({
+        href,
+        faviconHost,
+        isSameDocumentLink,
+        onClick: props.onClick,
+        state,
+      });
       const linkChildren = <MarkdownLinkContext value>{children}</MarkdownLinkContext>;
       const link = (
         <a
@@ -1418,137 +1646,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
           href={href}
           target={isSameDocumentLink ? undefined : "_blank"}
           rel={isSameDocumentLink ? undefined : "noopener noreferrer"}
-          onClick={(event) => {
-            onClick?.(event);
-            if (isSameDocumentLink && href) {
-              handleMarkdownFragmentClick(event, href);
-              return;
-            }
-            if (
-              href &&
-              faviconHost !== null &&
-              mediaKindFromPath(href) !== null &&
-              mediaKindFromPath(href) !== "audio" &&
-              !event.defaultPrevented &&
-              !event.metaKey &&
-              !event.ctrlKey &&
-              !event.shiftKey &&
-              !event.altKey
-            ) {
-              event.preventDefault();
-              event.stopPropagation();
-              openMarkdownMedia(
-                href,
-                undefined,
-                event.target instanceof HTMLImageElement
-                  ? event.target
-                  : event.currentTarget.querySelector("img"),
-              );
-              return;
-            }
-            if (
-              !href ||
-              openChangeRequestLink(event, href, undefined, environmentId ?? undefined) ||
-              openIssueLink(event, href, environmentId ?? undefined, issueTrackers)
-            ) {
-              return;
-            }
-            if (event.defaultPrevented) return;
-            if (
-              resolveLinkTarget({
-                url: href,
-                event,
-                preference: linkTargetPreference,
-                canOpenInApp: canOpenInPreview,
-              }) !== "app"
-            ) {
-              // Open desktop Alt-clicks before Chromium downloads them so link routers can read the held key.
-              if (isElectron && event.altKey) {
-                event.preventDefault();
-                event.stopPropagation();
-                void readLocalApi()
-                  ?.shell.openExternal(href)
-                  .catch((cause) =>
-                    reportMarkdownActionFailure(
-                      { operation: "open-link-external", target: href },
-                      cause,
-                    ),
-                  );
-              }
-              return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            void openExternalLinkInPreview(href).then((result) => {
-              if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
-              reportMarkdownActionFailure(
-                { operation: "open-link-in-preview", target: href },
-                result.cause,
-              );
-              if (isBrowserSettingsReadError(squashAtomCommandFailure(result))) return;
-              void readLocalApi()?.shell.openExternal(href);
-            });
-          }}
-          onKeyDown={(event) => {
-            if (href && faviconHost) openContextMenuFromKeyboard(event);
-          }}
-          onContextMenu={(event) => {
-            if (!href || !faviconHost) return;
-            event.preventDefault();
-            event.stopPropagation();
-            const api = readLocalApi();
-            if (!api) return;
-            const source = contextMenuSourceOf(event);
-            const threadLinkAction = !canOperateHost
-              ? undefined
-              : linkedThreadPullRequestFor(href) !== null
-                ? "unlink-from-thread"
-                : resolveThreadPullRequest(href) === null
-                  ? undefined
-                  : "link-to-thread";
-            void showExternalLinkContextMenu({
-              href,
-              canOpenInPreview,
-              threadLinkAction,
-              position: { x: event.clientX, y: event.clientY },
-              showContextMenu: (items, position) => api.contextMenu.show(items, position, source),
-              openInPreview: async (target) => {
-                const result = await openExternalLinkInPreview(target);
-                if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-                  reportMarkdownActionFailure(
-                    { operation: "open-link-in-preview", target },
-                    result.cause,
-                  );
-                }
-              },
-              openExternal: (target) => api.shell.openExternal(target),
-              copyLink: (target) =>
-                writeTextToClipboard(target, {
-                  target: "link",
-                  unavailableMessage: msg("Clipboard API is unavailable while copying link."),
-                  failureMessage: msg("Failed to copy link to the clipboard."),
-                }),
-              updateThreadLink: updateThreadPullRequestLink,
-              reportFailure: (operation, cause) => {
-                reportMarkdownActionFailure({ operation, target: href }, cause);
-                if (
-                  operation === "link-pull-request-to-thread" ||
-                  operation === "unlink-pull-request-from-thread"
-                ) {
-                  toastManager.add(
-                    stackedThreadToast({
-                      type: "error",
-                      title:
-                        operation === "link-pull-request-to-thread"
-                          ? gt("Unable to link pull request")
-                          : gt("Unable to unlink pull request"),
-                      description: thrownErrorMessage(cause, m) ?? gt("The request failed."),
-                    }),
-                  );
-                }
-              },
-            });
-          }}
+          onClick={externalActions.handleClick}
+          onKeyDown={externalActions.handleKeyDown}
+          onContextMenu={externalActions.handleContextMenu}
         >
           {faviconHost && hasText && !isPullRequestAutolink ? (
             <MarkdownExternalLinkContent host={faviconHost} plainText={plainHastText(node)}>
@@ -1562,8 +1662,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
       if (!faviconHost || !href) {
         return link;
       }
-      if (pullRequestPreviewTarget !== null) {
-        return (
+      const wrappedLink =
+        pullRequestPreviewTarget !== null ? (
           <PullRequestLinkPreview
             link={link}
             originalUrl={href}
@@ -1603,12 +1703,28 @@ const CHAT_MARKDOWN_COMPONENTS = {
               )
             }
           />
+        ) : issuePreviewTarget !== null ? (
+          <IssueLinkPreview link={link} originalUrl={href} target={issuePreviewTarget} />
+        ) : (
+          <SharedTooltipTrigger render={link} label={href} />
         );
-      }
-      if (issuePreviewTarget !== null) {
-        return <IssueLinkPreview link={link} originalUrl={href} target={issuePreviewTarget} />;
-      }
-      return <SharedTooltipTrigger render={link} label={href} />;
+
+      return hasText && !isPullRequestAutolink ? (
+        <>
+          {wrappedLink}
+          <MarkdownUrlBrowserPicker
+            href={href}
+            variant="inline"
+            canOpenInPreview={canOpenExternalInPreview}
+            onOpenInPreview={externalActions.openInPreviewAction}
+            onOpenExternal={externalActions.openExternalAction}
+            onOpenInBrowser={openExternalLinkInBrowser}
+            onCopyLink={copyExternalLink}
+          />
+        </>
+      ) : (
+        wrappedLink
+      );
     }
 
     const label = nodeToPlainText(children);
@@ -1630,9 +1746,17 @@ const CHAT_MARKDOWN_COMPONENTS = {
     );
   },
   code: function MarkdownCode({ node, children, className, ...props }) {
-    const { cwd, imageBaseDir, inlineCodeFileLinkMetaByText, fileLinkChip } = use(
-      ChatMarkdownRendererContext,
-    );
+    const state = use(ChatMarkdownRendererContext);
+    const inLink = use(MarkdownLinkContext);
+    const {
+      canOpenExternalInPreview,
+      copyExternalLink,
+      cwd,
+      imageBaseDir,
+      inlineCodeFileLinkMetaByText,
+      fileLinkChip,
+      openExternalLinkInBrowser,
+    } = state;
     if (node?.properties?.dataInlineCode != null) {
       const codeText = nodeToPlainText(children);
       const fileLinkMeta =
@@ -1644,6 +1768,31 @@ const CHAT_MARKDOWN_COMPONENTS = {
           `\`${codeText}\``,
           inlineCodeFilePathCandidate(codeText) ?? codeText.trim(),
         );
+      }
+      if (!inLink) {
+        const webUrl = inlineCodeWebUrlCandidate(codeText);
+        const safeWebHref = webUrl ? resolveExternalWebLinkHref(webUrl) : null;
+        if (webUrl && safeWebHref) {
+          const actions = createExternalWebLinkActions({
+            href: safeWebHref,
+            faviconHost: resolveExternalWebLinkHost(safeWebHref),
+            state,
+          });
+          return (
+            <MarkdownCodeUrlLink
+              href={safeWebHref}
+              displayText={webUrl}
+              canOpenInPreview={canOpenExternalInPreview}
+              onClick={actions.handleClick}
+              onContextMenu={actions.handleContextMenu}
+              onKeyDown={actions.handleKeyDown}
+              onOpenInPreview={actions.openInPreviewAction}
+              onOpenExternal={actions.openExternalAction}
+              onOpenInBrowser={openExternalLinkInBrowser}
+              onCopyLink={copyExternalLink}
+            />
+          );
+        }
       }
       return (
         <code {...props} className={className}>
@@ -2074,7 +2223,8 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
           const codeText = hastPlainTextDeep(node);
           return (
             (inlineCodeFileLinkMetaByText.get(codeText.trim()) ??
-              resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd)) != null
+              resolveInlineCodeFileLinkMeta(codeText, cwd, imageBaseDir ?? cwd)) != null ||
+            inlineCodeWebUrlCandidate(codeText) !== null
           );
         }
         case "p":

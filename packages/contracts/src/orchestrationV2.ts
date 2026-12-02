@@ -190,6 +190,8 @@ export const OrchestrationV2AppThreadLineage = Schema.Struct({
   relationshipToParent: Schema.NullOr(Schema.Literals(["fork", "subagent"])),
   rootThreadId: ThreadId,
   sideChat: Schema.optional(Schema.Boolean),
+  /** Side chats started by block/inline actions report lifecycle and outcome back to parent. */
+  reportOutcomeToParent: Schema.optional(Schema.Boolean),
   /** An agent step of a workflow run, which the thread's `workflowRun` names. */
   workflowStep: Schema.optional(Schema.Boolean),
 });
@@ -1321,6 +1323,7 @@ export const OrchestrationV2ContextHandoff = Schema.Struct({
     "checkpoint_summary",
     "manual_context",
     "shackle_conclusion",
+    "side_chat_outcome",
   ]),
   status: Schema.Literals(["pending", "ready", "failed", "superseded"]),
   summaryMessageId: Schema.NullOr(MessageId),
@@ -1762,6 +1765,15 @@ const OrchestrationV2SystemNoticeLevel = Schema.Literals(["info", "warning", "er
 /** A notice about an MCP server that a sign-in from the thread would fix. */
 const OrchestrationV2McpSignIn = Schema.Struct({ server: Schema.String });
 
+/** Lifecycle and outcome metadata for a parent-injected background action side chat. */
+export const OrchestrationV2SideChatOutcome = Schema.Struct({
+  sideChatThreadId: ThreadId,
+  sideChatRunId: RunId,
+  actionLabel: TrimmedNonEmptyString,
+  status: Schema.Literals(["running", "completed", "failed", "interrupted", "cancelled"]),
+});
+export type OrchestrationV2SideChatOutcome = typeof OrchestrationV2SideChatOutcome.Type;
+
 /** A same-harness model or effort change that took effect with this message. */
 export const OrchestrationV2ModelSwitch = Schema.Struct({
   from: ModelSelection,
@@ -2037,6 +2049,7 @@ export const OrchestrationV2TurnItem = Schema.Union([
     message: Schema.String,
     level: Schema.optional(OrchestrationV2SystemNoticeLevel),
     mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
+    sideChatOutcome: Schema.optional(OrchestrationV2SideChatOutcome),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -2936,6 +2949,7 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     message: Schema.String,
     level: Schema.optional(OrchestrationV2SystemNoticeLevel),
     mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
+    sideChatOutcome: Schema.optional(OrchestrationV2SideChatOutcome),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
@@ -3766,6 +3780,7 @@ export const OrchestrationV2Command = Schema.Union([
     sourcePoint: OrchestrationV2ThreadForkSourcePoint,
     title: Schema.optional(TrimmedNonEmptyString),
     sideChat: Schema.optional(Schema.Boolean),
+    reportOutcomeToParent: Schema.optional(Schema.Boolean),
     createdAt: Schema.optional(Schema.DateTimeUtc),
   }),
   Schema.Struct({

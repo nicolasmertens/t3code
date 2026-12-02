@@ -2113,7 +2113,12 @@ code {
 }
 
 /* File links and context chips own their color and focus ring. */
-.chat-markdown a:not(.chat-markdown-file-link, :has([data-slot="context-chip-label"])) {
+.chat-markdown
+  a:not(
+    .chat-markdown-file-link,
+    .chat-markdown-code-url-link,
+    :has([data-slot="context-chip-label"])
+  ) {
   color: var(--info-foreground);
 }
 
@@ -2133,6 +2138,71 @@ code {
   background-position: left bottom;
   background-repeat: repeat-x;
   background-size: 4px 2px;
+}
+
+.chat-markdown-url-globe-btn {
+  display: inline-block;
+  user-select: text;
+  margin-inline-start: 0.15em;
+  padding: 0.1em 0.22em;
+  border-radius: 0.25rem;
+  color: color-mix(in srgb, var(--contrast-foreground) 55%, transparent);
+  cursor: pointer;
+  vertical-align: -0.05em;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.chat-markdown-url-globe-btn:hover,
+.chat-markdown-url-globe-btn:focus-visible,
+.chat-markdown-url-globe-btn[data-popup-open] {
+  background: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
+  color: var(--contrast-foreground);
+  outline: none;
+}
+
+.chat-markdown-code-url-pill {
+  display: inline-block;
+  user-select: text;
+  max-width: 100%;
+  border: 1px solid color-mix(in srgb, var(--contrast-foreground) 14%, transparent);
+  border-radius: 0.35rem;
+  background: color-mix(in srgb, var(--contrast-foreground) 8%, transparent);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  line-height: 1.4;
+  vertical-align: baseline;
+  transition: border-color 120ms ease;
+}
+
+.chat-markdown-code-url-pill:hover {
+  border-color: color-mix(in srgb, var(--contrast-foreground) 28%, transparent);
+}
+
+.chat-markdown a.chat-markdown-code-url-link {
+  padding: 0.1em 0.45em;
+  color: var(--contrast-foreground);
+  overflow-wrap: anywhere;
+}
+
+.chat-markdown a.chat-markdown-code-url-link:hover,
+.chat-markdown a.chat-markdown-code-url-link:focus-visible {
+  color: var(--info-foreground);
+}
+
+.chat-markdown-code-url-sep {
+  display: inline-block;
+  width: 1px;
+  height: 1em;
+  background: color-mix(in srgb, var(--contrast-foreground) 16%, transparent);
+  vertical-align: -0.15em;
+}
+
+.chat-markdown-url-globe-btn-pill {
+  margin-inline-start: 0;
+  padding: 0.12em 0.4em;
+  border-radius: 0 0.3rem 0.3rem 0;
 }
 
 :is(.chat-markdown, .composer-tiptap) blockquote {

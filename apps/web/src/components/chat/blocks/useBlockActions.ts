@@ -1,8 +1,10 @@
+import { useNavigate } from "@tanstack/react-router";
 import { msg, useGT } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   isAtomCommandInterrupted,
+  settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type {
@@ -11,30 +13,29 @@ import type {
   ModelSelection,
   OrchestrationV2Run,
   RunId,
-  RuntimeMode,
+  ScopedProjectRef,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useRef } from "react";
 import { formatAssistantCitationForComposer } from "~/composer-logic";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import type { NewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { m } from "~/i18n/messages";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { newThreadId } from "~/lib/utils";
-import { useRightPanelStore } from "~/rightPanelStore";
 import { waitForThreadShell } from "~/state/entities";
-import { projectEnvironment } from "~/state/projects";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { buildThreadRouteParams } from "~/threadRoutes";
 import type { SideChatMessage, SideChatOpenOptions } from "../useSideChat";
 import type { CapturedBlockCitation } from "./blockTargeting";
-import {
-  clearUnusedThreadCloseCleanup,
-  markThreadForUnusedCloseCleanup,
-} from "./unusedThreadCleanup";
-
-const FRESH_THREAD_TITLE_MAX_CHARS = 48;
+export interface BlockInlineActionInput {
+  readonly label: string;
+  readonly prompt?: string | undefined;
+  readonly captured?: CapturedBlockCitation | null | undefined;
+}
 
 export interface BlockHoverActionState {
   readonly available: boolean;
@@ -45,6 +46,7 @@ export interface BlockHoverActionAvailability {
   readonly copy: BlockHoverActionState;
   readonly fork: BlockHoverActionState & { readonly fallbackRunAvailable?: boolean };
   readonly reply: BlockHoverActionState;
+  readonly runInBackground: BlockHoverActionState;
   readonly freshThread: BlockHoverActionState;
   readonly sideChat: BlockHoverActionState;
   readonly xResearch: BlockHoverActionState;
@@ -56,6 +58,8 @@ export interface BlockHoverActions {
   readonly onCopy: (captured: CapturedBlockCitation) => Promise<boolean>;
   readonly onFork: (captured: CapturedBlockCitation) => Promise<boolean>;
   readonly onReply: (captured: CapturedBlockCitation) => void;
+  readonly onRunInBackground: (captured: CapturedBlockCitation) => Promise<boolean>;
+  readonly onRunInlineAction: (action: BlockInlineActionInput) => Promise<boolean>;
   readonly onFreshThread: (captured: CapturedBlockCitation) => Promise<boolean>;
   readonly onSideChat: (captured: CapturedBlockCitation) => Promise<boolean>;
   readonly onXResearch: (captured: CapturedBlockCitation) => Promise<boolean>;
@@ -65,17 +69,12 @@ export interface BlockHoverActions {
 export interface UseBlockActionsInput {
   readonly environmentId: EnvironmentId;
   readonly activeThreadRef: ScopedThreadRef | null;
+  readonly activeProjectRef: ScopedProjectRef | null;
   readonly activeThreadTitle: string | null;
   readonly isServerThread: boolean;
   readonly canOperateThread: boolean;
   readonly embedded: boolean;
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
-  readonly fallbackModelSelection: ModelSelection | undefined;
-  readonly readSettings: () => {
-    readonly runtimeMode: RuntimeMode;
-    readonly modelSelection: ModelSelection | undefined;
-  };
-  readonly scratchAvailable: boolean;
   readonly sideChatAvailable: boolean;
   readonly sideChatDisabledReason: string | null;
   readonly grokXResearchModelSelection: ModelSelection | null;
@@ -85,32 +84,13 @@ export interface UseBlockActionsInput {
   readonly onReplyCitation:
     | ((citation: AssistantCitation, sourceAnchor: AssistantCitationSourceAnchor) => boolean | void)
     | undefined;
+  readonly onCreateFreshThread: NewThreadHandler;
   readonly onOpenSideChat: (
     message?: SideChatMessage,
     options?: SideChatOpenOptions,
   ) => Promise<boolean>;
   readonly onOpenVoice: () => void;
   readonly onError: (message: string) => void;
-}
-
-function clampStringWithoutSplittingSurrogate(value: string, maxLength: number): string {
-  if (value.length <= maxLength) return value;
-  const code = value.charCodeAt(maxLength - 1);
-  const safeEnd = code >= 0xd800 && code <= 0xdbff ? maxLength - 1 : maxLength;
-  return `${value.slice(0, safeEnd).trimEnd()}…`;
-}
-
-function deriveFreshThreadTitle(citedText: string): string {
-  const firstLine = citedText
-    .split(/\r?\n/)
-    .map((line) => line.replace(/^[#>*\-\d.)\s]+/, "").trim())
-    .find((line) => line.length > 0);
-  if (!firstLine) {
-    // oxlint-disable-next-line t3code/no-untranslated-copy -- stored on the server as the thread title, shared by every viewer
-    return "New thread";
-  }
-  const normalized = firstLine.replace(/\s+/g, " ");
-  return clampStringWithoutSplittingSurrogate(normalized, FRESH_THREAD_TITLE_MAX_CHARS);
 }
 
 /** Resolves the most recent stable run ID to fork from when a block's exact runId is unavailable. */
@@ -131,18 +111,30 @@ function resolveLatestStableForkRunId(runs: ReadonlyArray<OrchestrationV2Run>): 
   return latestCompleted?.id ?? latestInterrupted?.id ?? null;
 }
 
+function deriveActionTitle(text: string, fallback = "Background action"): string {
+  const firstLine =
+    text
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line.length > 0) ?? "";
+  const cleaned = firstLine.replace(/^#+\s*/, "").trim();
+  const base = cleaned || fallback;
+  if (base.length <= 60) return base;
+  const end = 59;
+  const last = base.charCodeAt(end - 1);
+  return `${base.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end)}…`;
+}
+
 export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions {
   const {
     environmentId,
     activeThreadRef,
+    activeProjectRef,
     activeThreadTitle,
     isServerThread,
     canOperateThread,
     embedded,
     runs,
-    fallbackModelSelection,
-    readSettings,
-    scratchAvailable,
     sideChatAvailable,
     sideChatDisabledReason,
     grokXResearchModelSelection,
@@ -150,30 +142,27 @@ export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions 
     voiceAvailable,
     voiceDisabledReason,
     onReplyCitation,
+    onCreateFreshThread,
     onOpenSideChat,
     onOpenVoice,
     onError,
   } = input;
 
   const gt = useGT();
+  const navigate = useNavigate();
   const forkThreadFromRun = useAtomCommand(threadEnvironment.forkFromRun, {
-    reportFailure: false,
-  });
-  const createThread = useAtomCommand(threadEnvironment.create, {
-    reportFailure: false,
-  });
-  const openScratchProject = useAtomCommand(projectEnvironment.openScratch, {
     reportFailure: false,
   });
 
   const pendingForkRef = useRef(false);
   const pendingFreshRef = useRef(false);
 
-  const canOpenRightPanelThread =
-    !embedded && activeThreadRef !== null && isServerThread && canOperateThread;
+  const canForkThread = !embedded && activeThreadRef !== null && isServerThread && canOperateThread;
 
-  const rightPanelDisabledReason = embedded
-    ? gt("Open in the main view to start threads in the side panel.")
+  const canCreateFreshThread = activeProjectRef !== null && isServerThread && canOperateThread;
+
+  const forkBaseDisabledReason = embedded
+    ? gt("Open in the main view to fork this thread.")
     : !canOperateThread
       ? gt("Agent access is required in this environment.")
       : !isServerThread
@@ -193,7 +182,7 @@ export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions 
   });
 
   const onFork = useStableCallback(async (captured: CapturedBlockCitation) => {
-    if (!canOpenRightPanelThread || !activeThreadRef || pendingForkRef.current) {
+    if (!canForkThread || !activeThreadRef || pendingForkRef.current) {
       return false;
     }
     const runId = captured.target.runId ?? resolveLatestStableForkRunId(runs);
@@ -239,79 +228,43 @@ export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions 
     useComposerDraftStore
       .getState()
       .setPrompt(targetThreadRef, formatAssistantCitationForComposer(captured.citation));
-    useRightPanelStore.getState().openThread(activeThreadRef, targetThreadId);
+    const navResult = await settlePromise(() =>
+      navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(targetThreadRef),
+      }),
+    );
+    if (navResult._tag === "Failure") {
+      if (!isAtomCommandInterrupted(navResult)) {
+        const error = squashAtomCommandFailure(navResult);
+        onError(thrownErrorMessage(error, m) ?? m(msg("Could not fork thread.")));
+      }
+      return false;
+    }
     return true;
   });
 
   const onFreshThread = useStableCallback(async (captured: CapturedBlockCitation) => {
-    if (
-      !canOpenRightPanelThread ||
-      !activeThreadRef ||
-      !scratchAvailable ||
-      pendingFreshRef.current
-    ) {
+    if (!canCreateFreshThread || activeProjectRef === null || pendingFreshRef.current) {
       return false;
     }
-    const settings = readSettings();
-    const modelSelection = settings.modelSelection ?? fallbackModelSelection;
-    if (modelSelection === undefined) {
-      onError(m(msg("Select a model before starting a fresh thread.")));
-      return false;
-    }
-
     pendingFreshRef.current = true;
-    const scratchResult = await openScratchProject({ environmentId, input: {} });
-    if (scratchResult._tag === "Failure") {
-      pendingFreshRef.current = false;
-      if (!isAtomCommandInterrupted(scratchResult)) {
-        const error = squashAtomCommandFailure(scratchResult);
-        onError(thrownErrorMessage(error, m) ?? m(msg("Could not start without a project.")));
-      }
-      return false;
-    }
-
-    const targetThreadId = newThreadId();
-    const targetThreadRef = scopeThreadRef(environmentId, targetThreadId);
-    markThreadForUnusedCloseCleanup(targetThreadRef);
-
-    const createResult = await createThread({
-      environmentId,
-      input: {
-        threadId: targetThreadId,
-        projectId: scratchResult.value.id,
-        title: deriveFreshThreadTitle(captured.citation.text),
-        modelSelection,
-        runtimeMode: settings.runtimeMode,
-        interactionMode: "default",
-        branch: null,
-        worktreePath: null,
-      },
-    }).finally(() => {
+    const result = await settlePromise(() =>
+      onCreateFreshThread(activeProjectRef, {
+        prompt: formatAssistantCitationForComposer(captured.citation),
+      }),
+    ).finally(() => {
       pendingFreshRef.current = false;
     });
 
-    if (createResult._tag === "Failure") {
-      clearUnusedThreadCloseCleanup(targetThreadRef);
-      if (!isAtomCommandInterrupted(createResult)) {
-        const error = squashAtomCommandFailure(createResult);
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
         onError(thrownErrorMessage(error, m) ?? m(msg("Could not create a fresh thread.")));
       }
       return false;
     }
-
-    const ready = await waitForThreadShell(targetThreadRef);
-    if (!ready) {
-      clearUnusedThreadCloseCleanup(targetThreadRef);
-      onError(m(msg("The fresh thread was created, but its data did not reach this client.")));
-      return false;
-    }
-
-    const draftStore = useComposerDraftStore.getState();
-    draftStore.setModelSelection(targetThreadRef, modelSelection);
-    draftStore.setRuntimeMode(targetThreadRef, settings.runtimeMode);
-    draftStore.setPrompt(targetThreadRef, formatAssistantCitationForComposer(captured.citation));
-    useRightPanelStore.getState().openThread(activeThreadRef, targetThreadId);
-    return true;
+    return result.value !== null;
   });
 
   const onSideChat = useStableCallback((captured: CapturedBlockCitation) =>
@@ -334,25 +287,63 @@ export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions 
     onOpenVoice();
   });
 
+  const onRunInBackground = useStableCallback((captured: CapturedBlockCitation) => {
+    if (!sideChatAvailable || sideChatDisabledReason !== null) {
+      return Promise.resolve(false);
+    }
+    const titleSeed = deriveActionTitle(captured.copyText);
+    const citationText = formatAssistantCitationForComposer(captured.citation);
+    const text = `${citationText}\n\nCarry out the action proposed in this block and report the outcome concisely.`;
+    return onOpenSideChat(
+      { text, attachments: [], titleSeed },
+      { openPanel: false, reportOutcomeToParent: true, titleOverride: titleSeed },
+    );
+  });
+
+  const onRunInlineAction = useStableCallback((action: BlockInlineActionInput) => {
+    if (!sideChatAvailable || sideChatDisabledReason !== null) {
+      return Promise.resolve(false);
+    }
+    const label = action.label.trim() || "Background action";
+    const titleOverride = deriveActionTitle(label);
+    const trimmedPrompt = action.prompt?.trim();
+    const instruction =
+      trimmedPrompt ||
+      `Carry out "${label}" based on the context above and report the outcome concisely.`;
+    const text = action.captured
+      ? `${formatAssistantCitationForComposer(action.captured.citation)}\n\n${instruction}`
+      : instruction;
+    return onOpenSideChat(
+      { text, attachments: [], titleSeed: titleOverride },
+      { openPanel: false, reportOutcomeToParent: true, titleOverride },
+    );
+  });
+
   const fallbackForkRunAvailable = resolveLatestStableForkRunId(runs) !== null;
-  const freshDisabledReason =
-    rightPanelDisabledReason ??
-    (!scratchAvailable ? gt("Starting threads without a project is unavailable here.") : null);
+  const freshDisabledReason = !canOperateThread
+    ? gt("Agent access is required in this environment.")
+    : !isServerThread || activeProjectRef === null
+      ? gt("Save or start the thread before branching from it.")
+      : null;
 
   const availability: BlockHoverActionAvailability = {
     copy: { available: true },
     fork: {
-      available: canOpenRightPanelThread,
+      available: canForkThread,
       fallbackRunAvailable: fallbackForkRunAvailable,
       disabledReason:
-        rightPanelDisabledReason ??
+        forkBaseDisabledReason ??
         (!fallbackForkRunAvailable ? gt("No completed turn is available to fork yet.") : null),
     },
     reply: {
       available: onReplyCitation !== undefined,
     },
+    runInBackground: {
+      available: sideChatAvailable && sideChatDisabledReason === null,
+      disabledReason: sideChatDisabledReason,
+    },
     freshThread: {
-      available: canOpenRightPanelThread && scratchAvailable,
+      available: canCreateFreshThread,
       disabledReason: freshDisabledReason,
     },
     sideChat: {
@@ -377,6 +368,8 @@ export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions 
     onCopy,
     onFork,
     onReply,
+    onRunInBackground,
+    onRunInlineAction,
     onFreshThread,
     onSideChat,
     onXResearch,

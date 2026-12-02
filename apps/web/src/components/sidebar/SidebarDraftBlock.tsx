@@ -221,12 +221,16 @@ export function useSidebarDrafts(
   terminalLabels: ReadonlyMap<string, string>,
   options?: {
     readonly scopedThreadTags?: ReadonlySet<string> | null | undefined;
+    readonly excludedProjectKeys?: ReadonlySet<string> | null | undefined;
+    readonly excludedThreadTags?: ReadonlySet<string> | null | undefined;
     readonly scratchProjectKeys?: ReadonlySet<string> | undefined;
     readonly threadTagFilter?: string | null | undefined;
     readonly effectiveTagsByProjectRefKey?: ReadonlyMap<string, readonly string[]> | undefined;
   },
 ): { draftIds: readonly DraftId[]; routeDraftComposer: ComposerThreadDraftState | null } {
   const scopedThreadTags = options?.scopedThreadTags;
+  const excludedProjectKeys = options?.excludedProjectKeys;
+  const excludedThreadTags = options?.excludedThreadTags;
   const scratchProjectKeys = options?.scratchProjectKeys;
   const threadTagFilter = options?.threadTagFilter;
   const effectiveTagsByProjectRefKey = options?.effectiveTagsByProjectRefKey;
@@ -251,6 +255,8 @@ export function useSidebarDrafts(
             tags: session.tags,
             scopedProjectKeys,
             scopedThreadTags,
+            excludedProjectKeys,
+            excludedThreadTags,
             scratchProjectKeys,
           })
         ) {

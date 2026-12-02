@@ -1099,6 +1099,30 @@ export const DesktopRevealMediaResultSchema = Schema.Struct({
 });
 export type DesktopRevealMediaResult = typeof DesktopRevealMediaResultSchema.Type;
 
+export const DesktopBrowserProfileSchema = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+});
+export type DesktopBrowserProfile = typeof DesktopBrowserProfileSchema.Type;
+
+export const DesktopBrowserAppSchema = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  isDefault: Schema.Boolean,
+  supportsPrivate: Schema.Boolean,
+  privateModeLabel: Schema.Literals(["incognito", "inprivate", "private"]),
+  profiles: Schema.Array(DesktopBrowserProfileSchema),
+});
+export type DesktopBrowserApp = typeof DesktopBrowserAppSchema.Type;
+
+export const DesktopOpenUrlInBrowserInputSchema = Schema.Struct({
+  url: Schema.String,
+  browserId: Schema.optionalKey(Schema.String),
+  profileId: Schema.optionalKey(Schema.String),
+  privateMode: Schema.optionalKey(Schema.Boolean),
+});
+export type DesktopOpenUrlInBrowserInput = typeof DesktopOpenUrlInBrowserInputSchema.Type;
+
 /** `value` is the resolved locale from `prepare` and the transcript from `transcribe`. */
 export const DesktopAppleSpeechResultSchema = Schema.Union([
   Schema.Struct({ ok: Schema.Literal(true), value: Schema.String }),
@@ -1216,6 +1240,8 @@ export interface DesktopBridge {
   cancelProviderAuthCallback: (authorizationUrl: string) => Promise<void>;
   startFileDrag: (input: { environmentId: EnvironmentId; path: string }) => Promise<boolean>;
   openExternal: (url: string) => Promise<boolean>;
+  listBrowsers?: () => Promise<readonly DesktopBrowserApp[]>;
+  openUrlInBrowser?: (input: DesktopOpenUrlInBrowserInput) => Promise<boolean>;
   /** Reads http(s) media in the main process, outside renderer CORS and CSP; null on network failure. */
   readMedia: (url: string) => Promise<DesktopMediaRead | null>;
   /** Downloads or writes a remote/inline file into the local Downloads/<app> folder and reveals it in the OS file manager; null on failure. */
@@ -1451,6 +1477,8 @@ export interface LocalApi {
   };
   shell: {
     openExternal: (url: string) => Promise<void>;
+    listBrowsers?: () => Promise<readonly DesktopBrowserApp[]>;
+    openUrlInBrowser?: (input: DesktopOpenUrlInBrowserInput) => Promise<void>;
     openSystemSettings: (pane: SystemSettingsPane) => Promise<void>;
   };
   contextMenu: {

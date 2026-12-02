@@ -5222,3 +5222,175 @@ describe("workEntryReadOutput", () => {
     ).toBe("/workspace/t3code/src/app.ts\n~/.claude/CLAUDE.md\n~/.gitconfig");
   });
 });
+
+describe("substantial unphased earlier replies", () => {
+  const threadId = ThreadId.make("thread-substantial");
+  const runId = RunId.make("run-substantial");
+  const at = (second: number) =>
+    DateTime.makeUnsafe(`2026-10-09T10:00:${String(second).padStart(2, "0")}Z`);
+  const substantialText = "Detailed audit finding with verified timestamps. ".repeat(16);
+  const shortPostscript = "Closed background task; awaiting confirmation.";
+
+  const base = (id: string, ordinal: number, second: number) => ({
+    id: TurnItemId.make(id),
+    threadId,
+    runId,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal,
+    status: "completed" as const,
+    title: null,
+    startedAt: at(second),
+    completedAt: at(second),
+    updatedAt: at(second),
+  });
+  const userItem = (id: string, ordinal: number, second: number): OrchestrationV2TurnItem => ({
+    ...base(id, ordinal, second),
+    type: "user_message",
+    messageId: MessageId.make(id),
+    createdBy: "user",
+    creationSource: "web",
+    inputIntent: "turn_start",
+    text: "Check status",
+    attachments: [],
+  });
+  const assistantItem = (
+    id: string,
+    ordinal: number,
+    second: number,
+    text: string,
+    options?: {
+      readonly phase?: "commentary" | "partial_answer" | "final_answer";
+      readonly streaming?: boolean;
+    },
+  ): OrchestrationV2TurnItem => ({
+    ...base(id, ordinal, second),
+    status: options?.streaming ? "running" : "completed",
+    completedAt: options?.streaming ? null : at(second),
+    type: "assistant_message",
+    messageId: MessageId.make(id),
+    text,
+    streaming: options?.streaming ?? false,
+    ...(options?.phase === undefined ? {} : { phase: options.phase }),
+  });
+  const commandItem = (id: string, ordinal: number, second: number): OrchestrationV2TurnItem => ({
+    ...base(id, ordinal, second),
+    type: "command_execution",
+    input: "manage_task",
+    output: "ok",
+    exitCode: 0,
+  });
+  const reasoningItem = (id: string, ordinal: number, second: number): OrchestrationV2TurnItem => ({
+    ...base(id, ordinal, second),
+    type: "reasoning",
+    text: "Checking background task",
+    streaming: false,
+  });
+  const rowsFor = (
+    items: ReadonlyArray<OrchestrationV2TurnItem>,
+    toolCallVisibility: "showAll" | "hideAll" | "zen",
+    isWorking = false,
+  ) =>
+    deriveMessagesTimelineRows({
+      toolCallVisibility,
+      timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: items.map((item) => ({
+          position: item.ordinal,
+          visibility: "local" as const,
+          sourceThreadId: threadId,
+          sourceItemId: item.id,
+          item,
+        })),
+        optimisticMessages: [],
+      }),
+      latestRun: {
+        runId,
+        status: isWorking ? "running" : "completed",
+        startedAt: DateTime.formatIso(at(0)),
+        completedAt: isWorking ? null : DateTime.formatIso(at(20)),
+      },
+      isWorking,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    });
+
+  it.each(["showAll", "hideAll", "zen"] as const)(
+    "retains a substantial unphased earlier reply followed by <= 5 trailing tools in %s mode",
+    (visibility) => {
+      const items: OrchestrationV2TurnItem[] = [
+        userItem("user-1", 1, 0),
+        assistantItem("main-answer", 2, 5, substantialText),
+        reasoningItem("reason-1", 3, 18),
+        commandItem("cleanup-1", 4, 19),
+        commandItem("cleanup-2", 5, 19),
+        assistantItem("postscript", 6, 20, shortPostscript),
+      ];
+      const rows = rowsFor(items, visibility);
+      const ids = rows.map((row) => row.id);
+      expect(ids).toContain("main-answer");
+      expect(ids).toContain("postscript");
+      if (visibility === "showAll") {
+        expect(ids).toEqual(["user-1", `turn-fold:${runId}`, "main-answer", "postscript"]);
+      }
+    },
+  );
+
+  it("folds short progress notes, explicit commentary/partial phases, > 5 trailing tools (even under hideAll), and unsettled zen runs", () => {
+    const shortIds = rowsFor(
+      [
+        userItem("user-1", 1, 0),
+        assistantItem("short-note", 2, 5, "Progress check: halfway done."),
+        commandItem("cleanup-1", 3, 10),
+        assistantItem("postscript", 4, 20, shortPostscript),
+      ],
+      "showAll",
+    ).map((row) => row.id);
+    expect(shortIds).not.toContain("short-note");
+
+    for (const phase of ["commentary", "partial_answer"] as const) {
+      for (const visibility of ["showAll", "zen"] as const) {
+        const ids = rowsFor(
+          [
+            userItem("user-1", 1, 0),
+            assistantItem("phased-msg", 2, 5, substantialText, { phase }),
+            commandItem("cleanup-1", 3, 10),
+            assistantItem("postscript", 4, 20, shortPostscript),
+          ],
+          visibility,
+        ).map((row) => row.id);
+        expect(ids).not.toContain("phased-msg");
+      }
+    }
+
+    const manyTools = Array.from({ length: 6 }, (_, index) =>
+      commandItem(`tool-${index + 1}`, index + 3, 10 + index),
+    );
+    for (const visibility of ["showAll", "hideAll", "zen"] as const) {
+      const ids = rowsFor(
+        [
+          userItem("user-1", 1, 0),
+          assistantItem("pre-work-note", 2, 5, substantialText),
+          ...manyTools,
+          assistantItem("postscript", 10, 20, shortPostscript),
+        ],
+        visibility,
+      ).map((row) => row.id);
+      expect(ids).not.toContain("pre-work-note");
+    }
+
+    const activeZenIds = rowsFor(
+      [
+        userItem("user-1", 1, 0),
+        assistantItem("main-answer", 2, 5, substantialText),
+        commandItem("cleanup-1", 3, 10),
+        assistantItem("postscript", 4, 20, shortPostscript),
+      ],
+      "zen",
+      true,
+    ).map((row) => row.id);
+    expect(activeZenIds).not.toContain("main-answer");
+  });
+});

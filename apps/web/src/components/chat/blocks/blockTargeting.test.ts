@@ -561,40 +561,65 @@ describe("blockTargeting", () => {
     expect(roundTripped).toStrictEqual(captured!.citation);
   });
 
-  it("selects wide (1x7), medium (3+4), and under (below block) placements at exact gutter thresholds", () => {
+  it("selects wide (1x8), medium (4+4), and under (below block) placements at exact gutter thresholds and respects right obstacles and root font scale", () => {
     const viewportRect = { left: 0, top: 0, right: 1000, bottom: 800 };
 
     const wide = computeBlockOverlayPlacement({
-      anchorRect: { left: 100, top: 120, right: 835, bottom: 160 },
+      anchorRect: { left: 100, top: 120, right: 813, bottom: 160 },
       viewportRect,
     });
     expect(wide?.layout).toBe("wide");
-    expect(wide?.gutter).toBe(165);
-    expect(wide?.left).toBe(843);
+    expect(wide?.gutter).toBe(187);
+    expect(wide?.left).toBe(821);
     expect(wide?.top).toBe(120);
 
     const mediumMax = computeBlockOverlayPlacement({
-      anchorRect: { left: 100, top: 120, right: 836, bottom: 160 },
+      anchorRect: { left: 100, top: 120, right: 814, bottom: 160 },
       viewportRect,
     });
     expect(mediumMax?.layout).toBe("medium");
-    expect(mediumMax?.gutter).toBe(164);
+    expect(mediumMax?.gutter).toBe(186);
 
     const mediumMin = computeBlockOverlayPlacement({
-      anchorRect: { left: 100, top: 120, right: 908, bottom: 160 },
+      anchorRect: { left: 100, top: 120, right: 898, bottom: 160 },
       viewportRect,
     });
     expect(mediumMin?.layout).toBe("medium");
-    expect(mediumMin?.gutter).toBe(92);
+    expect(mediumMin?.gutter).toBe(102);
 
     const under = computeBlockOverlayPlacement({
-      anchorRect: { left: 40, top: 120, right: 909, bottom: 160 },
+      anchorRect: { left: 40, top: 120, right: 899, bottom: 160 },
       viewportRect,
     });
     expect(under?.layout).toBe("under");
-    expect(under?.gutter).toBe(91);
+    expect(under?.gutter).toBe(101);
     expect(under?.left).toBe(40);
     expect(under?.top).toBe(164);
+
+    // Inline details panel or right-side obstacle folds 1x8 into 4+4 before clipping
+    const obstacleConstrained = computeBlockOverlayPlacement({
+      anchorRect: { left: 40, top: 120, right: 763, bottom: 160 },
+      viewportRect: { left: 0, top: 0, right: 1200, bottom: 800 },
+      rightObstacleLeft: 915,
+    });
+    expect(obstacleConstrained?.layout).toBe("medium");
+    expect(obstacleConstrained?.gutter).toBe(152);
+    expect(obstacleConstrained!.left + obstacleConstrained!.width).toBeLessThanOrEqual(915);
+
+    // Larger root font size scales thresholds proportionally
+    const scaledMedium = computeBlockOverlayPlacement({
+      anchorRect: { left: 100, top: 120, right: 772, bottom: 160 },
+      viewportRect,
+      rootFontSizePx: 20,
+    });
+    expect(scaledMedium?.layout).toBe("medium");
+
+    const scaledWide = computeBlockOverlayPlacement({
+      anchorRect: { left: 100, top: 120, right: 771, bottom: 160 },
+      viewportRect,
+      rootFontSizePx: 20,
+    });
+    expect(scaledWide?.layout).toBe("wide");
 
     // Off-screen block hides overlay
     expect(

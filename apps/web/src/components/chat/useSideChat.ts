@@ -29,6 +29,8 @@ export interface SideChatOpenOptions {
   readonly modelSelectionOverride?: ModelSelection | undefined;
   readonly titleOverride?: string | undefined;
   readonly initialDraftPrompt?: string | undefined;
+  readonly openPanel?: boolean | undefined;
+  readonly reportOutcomeToParent?: boolean | undefined;
 }
 
 /**
@@ -77,6 +79,7 @@ export function useSideChat(input: {
         targetThreadId,
         // oxlint-disable-next-line t3code/no-untranslated-copy -- stored on the server as the thread title, shared by every viewer
         title: options?.titleOverride ?? "Side chat",
+        ...(options?.reportOutcomeToParent ? { reportOutcomeToParent: true } : {}),
       },
     });
     if (fork._tag === "Failure") {
@@ -140,12 +143,18 @@ export function useSideChat(input: {
         useComposerDraftStore.getState().setPrompt(targetRef, options.initialDraftPrompt);
       }
     }
-    useRightPanelStore.getState().openThread(threadRef, targetThreadId);
+    if (options?.openPanel !== false) {
+      useRightPanelStore.getState().openThread(threadRef, targetThreadId);
+    }
     return true;
   };
   const open = async (message?: SideChatMessage, options?: SideChatOpenOptions) => {
     const { threadRef } = input;
-    if (!threadRef || pendingRef.current) return false;
+    if (!threadRef) return false;
+    if (options?.openPanel === false) {
+      return start(threadRef, message, options);
+    }
+    if (pendingRef.current) return false;
     pendingRef.current = true;
     return start(threadRef, message, options).finally(() => {
       pendingRef.current = false;
