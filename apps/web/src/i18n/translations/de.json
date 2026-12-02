@@ -12371,6 +12371,8 @@
   "7a792a204c221c57": "Zurückstell-Uhrzeit",
   "c888a5879ac19710": "Wecken wenn...",
   "2e82b42b7bc895e2": "Weckbedingung",
+  "293c99f925bceb19": "Zurückgestellt, aber die Bedingungsprüfung wurde nicht aktiviert",
+  "2a33fbe6f12dc3c5": "Der Thread wacht nach der max. Wartezeit auf. Versuche die Überwachung später erneut.",
   "3addcee0970a5ff1": "Wecken um",
   "91d42588363760cf": "Übernehmen",
   "55185718c8d1ca37": "Bei Ereignis wecken",
@@ -12378,9 +12380,19 @@
   "38c413e729772e13": "läuft",
   "fbbaeeeeca9d4d6a": "Keine weiteren aktiven Threads in dieser Umgebung.",
   "3dc30d1d74ceb0af": "Erscheint wieder, sobald ein neues Browne-Fenster oder eine Sitzung aktiv wird.",
+  "4eaccfc01079132e": "Prüft alle 5 Minuten neue Mails, WhatsApp, iMessage, Anrufe und den Kalender. Weckt nur bei einer echten Neuigkeit.",
   "ae46a8ee5c5bcd2a": "Prüft regelmäßig und weckt bei Erfüllung.",
   "9716f5e181ec2398": "Max. Wartezeit",
   "3a85b30ec784492b": "Max. Wartezeit zum Zurückstellen wählen",
+  "4012c86887c686a1": [
+    "Überwachen & zurückstellen (max. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ")"
+  ],
   "32e2338286fc3d18": [
     "Zurückstellen (max. ",
     {
@@ -12390,6 +12402,7 @@
     },
     ")"
   ],
+  "fb586c5332c71bcc": "Meldungen, die nur besagen, dass noch daran gearbeitet wird, bleiben zurückgestellt und werden am Thread aufgelistet.",
   "b91fa337c0c23014": "Ereignis-Auslöser sind eine Vorschau. Max. Wartezeit setzt einen echten Timer.",
   "80571e67e2c03c1f": [
     "Hover · ",
@@ -13020,6 +13033,15 @@
   "791795fced886358": "Ask Opus CLI",
   "f7e3d431f7007be1": "Ask Fable CLI",
   "4473c7577c2788d0": "Receipts: {count}",
+  "372d3e17e40806eb": "Bedingungsprüfung beenden",
+  "b5230027fd6d41fa": "Thread geweckt",
+  "9ee7545d2c30283e": "Max. Wartezeit erreicht",
+  "fef5addc4115d06a": "Beendet",
+  "382f019bd55b5954": "Bewertet durch Frontier-Modell (Finanzen)",
+  "aac51ef9aa785645": "Bewertet durch Sonnet",
+  "cabd02fa04abe292": "Wacht spätestens um {time} auf.",
+  "5910c832cd9dbcc2": "Auslöser",
+  "3b04bbe5e3fdd37e": "{count, plural, =1 {1 Aktualisierung zurückgehalten} other {{count} Aktualisierungen zurückgehalten}}",
   "663932df9c914a26": "Pull latest Screen Observer still from maxbook",
   "67d69661837edcad": "Screen",
   "425be7ecd878142d": "Live",

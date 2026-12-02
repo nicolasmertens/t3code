@@ -25,6 +25,7 @@ import { ThreadDetailsCard } from "./ThreadDetailsCard";
 import { OpenInPicker } from "./OpenInPicker";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
+import { ConditionWatchSection } from "./fleet/ConditionWatchSection";
 import { ThreadFleetPanels } from "./fleet/ThreadFleetPanels";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 import { ThreadRepositorySections } from "./ThreadRepositorySections";
@@ -350,6 +351,11 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               {visible.context && props.usage.contextWindow ? (
                 <ThreadDetailsContext usage={props.usage.contextWindow} />
               ) : null}
+
+              <ConditionWatchSection
+                environmentId={props.environmentId}
+                threadId={props.threadId}
+              />
 
               {density === "full" ? (
                 <ThreadFleetPanels
