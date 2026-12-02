@@ -2725,6 +2725,10 @@ describe("MessagesTimeline latest-turn opening", () => {
     const onCopy = vi.fn<(captured: CapturedBlockCitation) => Promise<boolean>>(async () => true);
     const onFork = vi.fn<(captured: CapturedBlockCitation) => Promise<boolean>>(async () => true);
     const onReply = vi.fn<(captured: CapturedBlockCitation) => void>();
+    const onRunInBackground = vi.fn<(captured: CapturedBlockCitation) => Promise<boolean>>(
+      async () => true,
+    );
+    const onRunInlineAction = vi.fn<BlockHoverActions["onRunInlineAction"]>(async () => true);
     const onFreshThread = vi.fn<(captured: CapturedBlockCitation) => Promise<boolean>>(
       async () => true,
     );
@@ -2740,6 +2744,7 @@ describe("MessagesTimeline latest-turn opening", () => {
         copy: { available: true },
         fork: { available: true, fallbackRunAvailable: true, disabledReason: null },
         reply: { available: true },
+        runInBackground: { available: true, disabledReason: null },
         freshThread: { available: true, disabledReason: null },
         sideChat: { available: true, disabledReason: null },
         xResearch: { available: true, disabledReason: null },
@@ -2748,6 +2753,8 @@ describe("MessagesTimeline latest-turn opening", () => {
       onCopy,
       onFork,
       onReply,
+      onRunInBackground,
+      onRunInlineAction,
       onFreshThread,
       onSideChat,
       onXResearch,
@@ -2791,5 +2798,81 @@ describe("MessagesTimeline latest-turn opening", () => {
     expect(forkedPayload).toBeDefined();
     expect(forkedPayload?.target.runId).toBe(exactRunId);
     expect(forkedPayload?.citation.text).toBe("Finalized answer block.");
+  });
+
+  it("renders sideChatOutcome notices with expandable output and opens the side chat on click", async () => {
+    const onOpenThread = vi.fn();
+    const sideChatThreadId = ThreadId.make("thread-side-outcome-1");
+    const sideChatRunId = RunId.make("run-side-outcome-1");
+
+    const runningEntry = work("work-side-running", {
+      itemType: "system_notice",
+      tone: "info",
+      label: "Deploy check",
+      detail: "Running in background…",
+      projectedItem: v2Item("system_notice", {
+        id: "turn-item:side-chat-outcome:side-running:run-1",
+        runId: null,
+        status: "running",
+        title: "Deploy check",
+        message: "Running in background…",
+        sideChatOutcome: {
+          sideChatThreadId,
+          sideChatRunId,
+          actionLabel: "Deploy check",
+          status: "running",
+        },
+      }),
+    });
+
+    const completedEntry = work("work-side-completed", {
+      itemType: "system_notice",
+      tone: "info",
+      label: "Send to Noel",
+      detail: "Sent update.\nSlack #ops",
+      projectedItem: v2Item("system_notice", {
+        id: "turn-item:side-chat-outcome:side-done:run-2",
+        runId: null,
+        status: "completed",
+        title: "Send to Noel",
+        message: "Sent update.\nSlack #ops",
+        sideChatOutcome: {
+          sideChatThreadId,
+          sideChatRunId,
+          actionLabel: "Send to Noel",
+          status: "completed",
+        },
+      }),
+    });
+
+    await using screen = await renderTimeline([runningEntry, completedEntry], {
+      onOpenThread,
+    });
+
+    await vi.waitFor(() => {
+      const rows = [
+        ...screen.container.querySelectorAll<HTMLElement>('[data-testid="side-chat-outcome-row"]'),
+      ];
+      expect(rows).toHaveLength(2);
+      expect(rows[0]?.getAttribute("data-side-chat-status")).toBe("running");
+      expect(rows[1]?.getAttribute("data-side-chat-status")).toBe("completed");
+      expect(screen.text()).toContain("Deploy check");
+      expect(screen.text()).toContain("Running in background…");
+      expect(screen.text()).toContain("Send to Noel");
+      expect(screen.text()).toContain("Sent update.");
+      expect(screen.text()).not.toContain("Slack #ops");
+    });
+
+    // Expand details on the completed row
+    const disclosure = screen.button(/^Send to Noel/);
+    await click(disclosure);
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.text()).toContain("Slack #ops");
+
+    // Open side chat button opens the child thread without requiring navigation in parent
+    const openButtons = screen.buttons("Open side chat");
+    expect(openButtons).toHaveLength(2);
+    await click(openButtons[1]!);
+    expect(onOpenThread).toHaveBeenCalledWith(sideChatThreadId, undefined, "primary");
   });
 });

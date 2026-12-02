@@ -256,6 +256,7 @@ export interface ForkSideChatInput extends CommandMetadata {
   readonly sourceThreadId: ThreadId;
   readonly targetThreadId: ThreadId;
   readonly title?: string;
+  readonly reportOutcomeToParent?: boolean;
 }
 
 export interface MergeThreadBackInput extends CommandMetadata {
@@ -1161,6 +1162,7 @@ export const forkSideChat = Effect.fn("EnvironmentCommands.forkSideChat")(functi
     targetThreadId: input.targetThreadId,
     sourcePoint: { type: "latest_stable" },
     sideChat: true,
+    ...(input.reportOutcomeToParent ? { reportOutcomeToParent: true } : {}),
     ...(input.title === undefined ? {} : { title: input.title }),
   });
 });

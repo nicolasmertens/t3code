@@ -1,7 +1,10 @@
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
+import { parseBlockActionHref } from "@t3tools/shared/blockActions";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { BlockActionPill } from "./chat/blocks/BlockActionPill";
+import type { BlockInlineActionInput } from "./chat/blocks/useBlockActions";
 import { clientHostEnvironmentAtom } from "../state/clientHostEnvironment";
 import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/fileLinks";
 import {
@@ -267,6 +270,7 @@ interface ChatMarkdownProps {
   parseRawHtml?: boolean;
   onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
   onRunShellCommand?: ((command: string) => void) | undefined;
+  onRunBlockAction?: ((action: BlockInlineActionInput) => Promise<boolean>) | undefined;
   imageBaseDir?: string | undefined;
   workspaceMutationId?: string | null | undefined;
   onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
@@ -453,6 +457,7 @@ function markdownUrlTransform(href: string) {
   if (parseAssistantCitationHref(href)) return href;
   if (parseComposerContextHref(href)) return href;
   if (parseThreadLinkHref(href)) return href;
+  if (parseBlockActionHref(href)) return href;
   if (isWindowsDrivePathHref(href)) return href;
   if (isLocalEditorFileHref(href)) return href;
   return rewriteMarkdownFileUriHref(href) ?? safeUrl(href);
@@ -596,6 +601,7 @@ function useChatMarkdownState(
     skills = EMPTY_MARKDOWN_SKILLS,
     onUseArtifactTemplate,
     onRunShellCommand,
+    onRunBlockAction,
     imageBaseDir,
     workspaceMutationId,
     onImageExpand,
@@ -1148,6 +1154,7 @@ function useChatMarkdownState(
     onTaskListChange,
     onUseArtifactTemplate,
     onRunShellCommand,
+    onRunBlockAction,
     openChangeRequestLink,
     openIssueLink,
     openDeferredMarkdownLink,
@@ -1529,6 +1536,8 @@ const CHAT_MARKDOWN_COMPONENTS = {
       issuesEnabled,
       fileLinkChip,
       renderContextReference,
+      isStreaming,
+      onRunBlockAction,
     } = state;
     const text = use(ChatMarkdownTextContext);
     const citation = href ? parseAssistantCitationHref(href) : null;
@@ -1538,6 +1547,18 @@ const CHAT_MARKDOWN_COMPONENTS = {
     const trailing = after !== undefined && CITATION_ENDS_BLOCK.test(text.slice(after));
     if (citation) {
       return <AssistantCitationEmbed citation={citation} leading={leading} trailing={trailing} />;
+    }
+    const blockAction = href ? parseBlockActionHref(href) : null;
+    if (blockAction) {
+      const label = hastPlainTextDeep(node).trim() || blockAction.prompt || gt("Run action");
+      return (
+        <BlockActionPill
+          label={label}
+          prompt={blockAction.prompt ?? undefined}
+          isStreaming={isStreaming}
+          onRunBlockAction={onRunBlockAction}
+        />
+      );
     }
     const threadLink = href ? parseThreadLinkHref(href) : null;
     if (threadLink) {

@@ -623,9 +623,12 @@ export const layer: Layer.Layer<
       const isSideChatHandoff = (handoff: OrchestrationV2ContextHandoff) =>
         projection.thread.lineage.sideChat === true &&
         ContextHandoffService.isSideChatContextHandoff(handoff);
+      const isSideChatOutcomeHandoff = (handoff: OrchestrationV2ContextHandoff) =>
+        handoff.strategy === "side_chat_outcome";
       const handoffs = projection.contextHandoffs.filter(
         (handoff) =>
           !isSideChatHandoff(handoff) &&
+          !isSideChatOutcomeHandoff(handoff) &&
           (handoff.transferId == null || !subagentResultTransfers.has(handoff.transferId)) &&
           isPendingForRun(handoff),
       );
@@ -638,7 +641,15 @@ export const layer: Layer.Layer<
           handoff.delivery === undefined &&
           isPendingForRun(handoff, true),
       );
+      const pendingSideChatOutcomeHandoffs = projection.contextHandoffs.filter(
+        (handoff) =>
+          isSideChatOutcomeHandoff(handoff) &&
+          handoff.status === "ready" &&
+          handoff.delivery === undefined,
+      );
       const sideChatHandoff = run.freshContext === true ? undefined : carriedSideChatHandoffs[0];
+      const activeSideChatOutcomeHandoffs =
+        run.freshContext === true ? [] : pendingSideChatOutcomeHandoffs;
       const nativeForkTransfer = projection.contextTransfers.find(
         (transfer) =>
           transfer.type === "fork" &&
@@ -660,8 +671,12 @@ export const layer: Layer.Layer<
           cause: `Run ${runId} is missing its execution projection state.`,
         });
       }
+      const retiredSideChatHandoffs = [
+        ...carriedSideChatHandoffs,
+        ...pendingSideChatOutcomeHandoffs,
+      ];
       if (
-        carriedSideChatHandoffs.length > 0 &&
+        retiredSideChatHandoffs.length > 0 &&
         run.freshContext === true &&
         !isScheduledFreshRun(run, projection.turnItems)
       ) {
@@ -671,7 +686,7 @@ export const layer: Layer.Layer<
           runId,
           activeAttemptId: attempt.id,
           expectedStatus: "starting",
-          events: yield* Effect.forEach(carriedSideChatHandoffs, (handoff) =>
+          events: yield* Effect.forEach(retiredSideChatHandoffs, (handoff) =>
             Effect.map(idAllocator.allocate.event({ threadId: projection.thread.id }), (id) => ({
               id,
               type: "context-handoff.updated" as const,
@@ -1988,6 +2003,7 @@ export const layer: Layer.Layer<
         retryHandoff.handoffs.length > 0 ||
         retryHandoff.attachments.length > 0 ||
         sideChatHandoff !== undefined ||
+        activeSideChatOutcomeHandoffs.length > 0 ||
         restartNote !== "" ||
         noteContinuation;
       // Pending context turns the resume into a prompted turn, which needs no native resume.
@@ -2210,6 +2226,15 @@ export const layer: Layer.Layer<
             sideChatHandoff === undefined || compact || slashCommand
               ? ""
               : sideChatHandoff.summaryText;
+          const sideChatOutcomesContext =
+            activeSideChatOutcomeHandoffs.length === 0 || compact || slashCommand
+              ? ""
+              : [
+                  "<background_side_chat_outcomes>",
+                  "Completed background side chats launched from this thread since your last turn:",
+                  ...activeSideChatOutcomeHandoffs.map((handoff) => handoff.summaryText),
+                  "</background_side_chat_outcomes>",
+                ].join("\n");
           // Record inline handoffs before startTurn so an immediate dropped terminal can restore them.
           inlineDeliveredHandoffs = [
             ...delivery.inlineHandoffs.map((handoff) =>
@@ -2218,8 +2243,9 @@ export const layer: Layer.Layer<
                 : handoff,
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
+            ...(sideChatOutcomesContext === "" ? [] : activeSideChatOutcomeHandoffs),
           ];
-          const context = [delivery.context, sideChatContext, restartNote]
+          const context = [delivery.context, sideChatContext, sideChatOutcomesContext, restartNote]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -2281,6 +2307,7 @@ export const layer: Layer.Layer<
               if (promptDroppedOnTerminal) return;
               // After provider acceptance, failed delivery bookkeeping must not stop live ingestion.
               const nativeThreadId = runningProviderThread.nativeThreadRef?.nativeId;
+              const outcomeDeliveryThreadId = nativeThreadId ?? runningProviderThread.id;
               yield* Effect.forEach(
                 [
                   delivery.delivered,
@@ -2295,6 +2322,19 @@ export const layer: Layer.Layer<
                           delivery: { nativeThreadId, status: "inline" as const, itemIds: [] },
                         }),
                       ]),
+                  ...(sideChatOutcomesContext === ""
+                    ? []
+                    : activeSideChatOutcomeHandoffs.map((handoff) =>
+                        persistHandoff({
+                          ...handoff,
+                          toProviderThreadId: runningProviderThread.id,
+                          delivery: {
+                            nativeThreadId: outcomeDeliveryThreadId,
+                            status: "inline" as const,
+                            itemIds: [],
+                          },
+                        }),
+                      )),
                 ],
                 (record) =>
                   record.pipe(

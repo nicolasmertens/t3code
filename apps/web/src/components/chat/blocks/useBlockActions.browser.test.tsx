@@ -269,4 +269,63 @@ describe("useBlockActions", () => {
       disabledReason: "Save or start the thread before branching from it.",
     });
   });
+  it("launches background side chats with reportOutcomeToParent and without opening the right panel", async () => {
+    const onOpenSideChat = vi.fn(async () => true);
+    const { screen, getActions } = await mountActions({ onOpenSideChat });
+    await using _screen = screen;
+
+    const captured = makeCapturedBlock();
+    const okBlock = await getActions().onRunInBackground(captured);
+    expect(okBlock).toBe(true);
+    expect(onOpenSideChat).toHaveBeenNthCalledWith(
+      1,
+      {
+        text: `${formatAssistantCitationForComposer(captured.citation)}\n\nCarry out the action proposed in this block and report the outcome concisely.`,
+        attachments: [],
+        titleSeed: "Spare iPhone 13 mini needs relink",
+      },
+      {
+        openPanel: false,
+        reportOutcomeToParent: true,
+        titleOverride: "Spare iPhone 13 mini needs relink",
+      },
+    );
+
+    const okInline = await getActions().onRunInlineAction({
+      label: "Send to Noel",
+      prompt: "Send the status update to Noel",
+      captured,
+    });
+    expect(okInline).toBe(true);
+    expect(onOpenSideChat).toHaveBeenNthCalledWith(
+      2,
+      {
+        text: `${formatAssistantCitationForComposer(captured.citation)}\n\nSend the status update to Noel`,
+        attachments: [],
+        titleSeed: "Send to Noel",
+      },
+      {
+        openPanel: false,
+        reportOutcomeToParent: true,
+        titleOverride: "Send to Noel",
+      },
+    );
+
+    const okPromptless = await getActions().onRunInlineAction({ label: "Yes, apply it" });
+    expect(okPromptless).toBe(true);
+    expect(onOpenSideChat).toHaveBeenNthCalledWith(
+      3,
+      {
+        text: 'Carry out "Yes, apply it" based on the context above and report the outcome concisely.',
+        attachments: [],
+        titleSeed: "Yes, apply it",
+      },
+      {
+        openPanel: false,
+        reportOutcomeToParent: true,
+        titleOverride: "Yes, apply it",
+      },
+    );
+    expect(useRightPanelStore.getState().byThreadKey).toEqual({});
+  });
 });

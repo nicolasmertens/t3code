@@ -24,6 +24,7 @@ function makeActions(overrides: Partial<BlockHoverActions> = {}): BlockHoverActi
       copy: { available: true },
       fork: { available: true, fallbackRunAvailable: true, disabledReason: null },
       reply: { available: true },
+      runInBackground: { available: true, disabledReason: null },
       freshThread: { available: true, disabledReason: null },
       sideChat: { available: true, disabledReason: null },
       xResearch: { available: true, disabledReason: null },
@@ -32,6 +33,8 @@ function makeActions(overrides: Partial<BlockHoverActions> = {}): BlockHoverActi
     onCopy: vi.fn(async () => true),
     onFork: vi.fn(async () => true),
     onReply: vi.fn(),
+    onRunInBackground: vi.fn(async () => true),
+    onRunInlineAction: vi.fn(async () => true),
     onFreshThread: vi.fn(async () => true),
     onSideChat: vi.fn(async () => true),
     onXResearch: vi.fn(async () => true),
@@ -106,7 +109,7 @@ function OverlayHarness({
 }
 
 describe("BlockHoverOverlay", () => {
-  it("stays calm at rest, adapts 1x7 / 3+4 / under on resize, and hides during streaming or non-assistant blocks", async () => {
+  it("stays calm at rest, adapts 1x8 / 4+4 / under on resize, and hides during streaming or non-assistant blocks", async () => {
     const actions = makeActions();
     await using screen = await render(
       <OverlayHarness actions={actions} viewportWidth={1000} laneWidth={600} />,
@@ -119,14 +122,14 @@ describe("BlockHoverOverlay", () => {
     await userEvent.hover(screen.getByTestId("user-paragraph"));
     expect(screen.container.querySelector('[data-testid="block-hover-overlay"]')).toBeNull();
 
-    // Right gutter = 1000 - (40 + 600) = 360px (>= 167px) -> 1x7 ("wide")
+    // Right gutter = 1000 - (40 + 600) = 360px (>= 187px) -> 1x8 ("wide")
     await userEvent.hover(screen.getByTestId("first-paragraph"));
     await expect
       .element(screen.getByTestId("block-hover-overlay"))
       .toHaveAttribute("data-layout", "wide");
 
     const buttons = screen.container.querySelectorAll('[data-testid="block-hover-overlay"] button');
-    expect(buttons).toHaveLength(7);
+    expect(buttons).toHaveLength(8);
     for (const btn of buttons) {
       expect(btn.textContent).toBe("");
       const rect = btn.getBoundingClientRect();
@@ -134,7 +137,7 @@ describe("BlockHoverOverlay", () => {
       expect(Math.round(rect.height)).toBe(20);
     }
 
-    // Resize so gutter = 760 - (40 + 600) = 120px (102..166px) -> 3+4 ("medium")
+    // Resize so gutter = 760 - (40 + 600) = 120px (102..186px) -> 4+4 ("medium")
     await screen.rerender(<OverlayHarness actions={actions} viewportWidth={760} laneWidth={600} />);
     await expect
       .element(screen.getByTestId("block-hover-overlay"))
@@ -154,7 +157,7 @@ describe("BlockHoverOverlay", () => {
     expect(screen.container.querySelector('[data-testid="block-hover-overlay"]')).toBeNull();
   });
 
-  it("shows tooltips and dispatches all 7 block actions, copy morph, and S/X/V shortcuts cleanly", async () => {
+  it("shows tooltips and dispatches all 8 block actions, feedback morphs, and S/X/V shortcuts cleanly", async () => {
     const actions = makeActions();
     await using screen = await render(
       <OverlayHarness actions={actions} viewportWidth={1000} laneWidth={600} />,
@@ -177,7 +180,7 @@ describe("BlockHoverOverlay", () => {
       .element(screen.getByTestId("block-action-copy"))
       .toHaveAttribute("aria-label", "Copied");
 
-    // Fork / Reply / Fresh thread / Side chat / X research / Voice
+    // Fork / Reply / Run in background / Fresh thread / Side chat / X research / Voice
     await userEvent.hover(screen.getByTestId("block-action-fork"));
     await expect.element(page.getByText("Fork from turn")).toBeVisible();
     await userEvent.click(screen.getByTestId("block-action-fork"));
@@ -188,6 +191,11 @@ describe("BlockHoverOverlay", () => {
 
     await userEvent.click(screen.getByTestId("block-action-reply"));
     expect(actions.onReply).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByTestId("block-action-run-background"));
+    expect(actions.onRunInBackground).toHaveBeenCalledTimes(1);
+    await expect
+      .element(screen.getByTestId("block-action-run-background"))
+      .toHaveAttribute("aria-label", "Started in background");
     await userEvent.click(screen.getByTestId("block-action-fresh-thread"));
     expect(actions.onFreshThread).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByTestId("block-action-side-chat"));
@@ -275,7 +283,7 @@ describe("BlockHoverOverlay", () => {
     useComposerDraftStore.getState().clearDraftThread(THREAD_REF);
   });
 
-  it("folds to 3+4 before an inline thread details panel instead of clipping at the right edge", async () => {
+  it("folds to 4+4 before an inline thread details panel instead of clipping at the right edge", async () => {
     const actions = makeActions();
     function CanvasObstacleHarness({ showInlineDetails }: { readonly showInlineDetails: boolean }) {
       return (

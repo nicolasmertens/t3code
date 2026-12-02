@@ -112,7 +112,7 @@ function makeSourceProjection(sourceRun: OrchestrationV2Run): OrchestrationV2Thr
 const planFork = (
   sourceRun: OrchestrationV2Run,
   sourceProjection = makeSourceProjection(sourceRun),
-  options: { readonly sideChat?: boolean } = {},
+  options: { readonly sideChat?: boolean; readonly reportOutcomeToParent?: boolean } = {},
 ) =>
   Effect.gen(function* () {
     const service = yield* ThreadForkService.ThreadForkServiceV2;
@@ -367,5 +367,29 @@ it.effect("marks only requested forks as side chats and inherits parent permissi
       { sideChat: true },
     ).pipe(Effect.flip);
     assert.equal(fromDelegated.cause, "A subagent cannot start a side chat.");
+  }),
+);
+
+it.effect("persists reportOutcomeToParent only when starting a reporting side chat", () =>
+  Effect.gen(function* () {
+    const sourceRun = makeSourceRun("completed");
+    const reportingSideChat = yield* planFork(sourceRun, makeSourceProjection(sourceRun), {
+      sideChat: true,
+      reportOutcomeToParent: true,
+    });
+    assert.isTrue(reportingSideChat.targetThread.lineage.sideChat);
+    assert.isTrue(reportingSideChat.targetThread.lineage.reportOutcomeToParent);
+
+    const plainSideChat = yield* planFork(sourceRun, makeSourceProjection(sourceRun), {
+      sideChat: true,
+    });
+    assert.isTrue(plainSideChat.targetThread.lineage.sideChat);
+    assert.isUndefined(plainSideChat.targetThread.lineage.reportOutcomeToParent);
+
+    const regularFork = yield* planFork(sourceRun, makeSourceProjection(sourceRun), {
+      reportOutcomeToParent: true,
+    });
+    assert.isUndefined(regularFork.targetThread.lineage.sideChat);
+    assert.isUndefined(regularFork.targetThread.lineage.reportOutcomeToParent);
   }),
 );

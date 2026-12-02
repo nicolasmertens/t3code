@@ -1267,6 +1267,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
     activeThreadEnvironmentId,
     onRevertToTurnCount,
     onRunShellCommand,
+    onRunBlockAction: blockHoverActions?.availability.runInBackground.available
+      ? blockHoverActions.onRunInlineAction
+      : undefined,
     findActive,
     onImageExpand,
     onFileOpen,
