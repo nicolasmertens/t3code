@@ -1201,9 +1201,47 @@ function feedEntryFoldRunId(entry: ThreadFeedEntry, runlessKey: RunId | null): R
     : null;
 }
 
-function finalAnswerIds(feed: ReadonlyArray<ThreadFeedEntry>): ReadonlySet<MessageId> {
+const SUBSTANTIAL_UNPHASED_REPLY_MIN_CHARS = 600;
+const SUBSTANTIAL_UNPHASED_REPLY_LENGTH_RATIO = 2;
+const SUBSTANTIAL_UNPHASED_REPLY_MAX_TRAILING_TOOLS = 5;
+
+function substantiveTrailingActivityCount(entry: ThreadFeedEntry): number {
+  if (entry.type !== "activity-group" || isContextCompactionActivityGroup(entry)) {
+    return 0;
+  }
+  let count = 0;
+  for (const activity of entry.activities) {
+    const itemType = activity.workEntry.itemType;
+    const projectedType = activity.projectedItem.item.type;
+    if (
+      itemType === "reasoning" ||
+      itemType === "notification" ||
+      itemType === "system_notice" ||
+      projectedType === "compaction" ||
+      projectedType === "checkpoint"
+    ) {
+      continue;
+    }
+    count += 1;
+  }
+  return count;
+}
+
+function finalAnswerIds(
+  feed: ReadonlyArray<ThreadFeedEntry>,
+  unsettledRunId: RunId | null = null,
+): ReadonlySet<MessageId> {
   const ids = new Set<MessageId>();
-  for (const entry of feed) {
+  const promptIndexByRunId = new Map<RunId, number>();
+  for (const [index, entry] of feed.entries()) {
+    if (
+      entry.type === "message" &&
+      entry.message.role === "user" &&
+      !isSteerMessage(entry.message)
+    ) {
+      const runId = entry.message.runId;
+      if (runId != null && !promptIndexByRunId.has(runId)) promptIndexByRunId.set(runId, index);
+    }
     if (
       entry.type === "message" &&
       entry.message.role === "assistant" &&
@@ -1211,6 +1249,73 @@ function finalAnswerIds(feed: ReadonlyArray<ThreadFeedEntry>): ReadonlySet<Messa
       entry.message.projectedItem.item.phase === "final_answer"
     ) {
       ids.add(entry.message.id);
+    }
+  }
+
+  const segmentsByRunId = new Map<RunId, Array<Array<ThreadFeedEntry>>>();
+  let runlessKey: RunId | null = null;
+  let responseKey: RunId | null = null;
+  for (const [index, entry] of feed.entries()) {
+    if (entry.type === "message" && entry.message.role === "user") {
+      if (isSteerMessage(entry.message) && entry.message.runId != null) {
+        const segments = segmentsByRunId.get(entry.message.runId);
+        if (segments !== undefined && (segments.at(-1)?.length ?? 0) > 0) {
+          segments.push([]);
+        }
+      }
+      runlessKey = entry.message.runId == null ? RunId.make(`runless:${entry.id}`) : null;
+      responseKey = entry.message.runId ?? runlessKey;
+      continue;
+    }
+    const ownRunId = feedEntryFoldRunId(entry, runlessKey);
+    if (!ownRunId) continue;
+    const runId =
+      responseKey !== null && (promptIndexByRunId.get(ownRunId) ?? -1) > index
+        ? responseKey
+        : ownRunId;
+    let segments = segmentsByRunId.get(runId);
+    if (!segments) {
+      segments = [[]];
+      segmentsByRunId.set(runId, segments);
+    }
+    segments.at(-1)!.push(entry);
+  }
+
+  for (const [runId, segments] of segmentsByRunId) {
+    if (unsettledRunId !== null && runId === unsettledRunId) continue;
+    for (const segment of segments) {
+      const assistantIndices: number[] = [];
+      for (const [index, entry] of segment.entries()) {
+        if (entry.type === "message" && entry.message.role === "assistant") {
+          assistantIndices.push(index);
+        }
+      }
+      if (assistantIndices.length < 2) continue;
+      const terminalIndex = assistantIndices.at(-1)!;
+      const terminal = segment[terminalIndex]!;
+      if (terminal.type !== "message" || terminal.message.streaming) continue;
+      const terminalLen = terminal.message.text.trim().length;
+      for (let k = 0; k < assistantIndices.length - 1; k += 1) {
+        const candidateIndex = assistantIndices[k]!;
+        const candidate = segment[candidateIndex]!;
+        if (candidate.type !== "message" || candidate.message.streaming) continue;
+        const item = candidate.message.projectedItem?.item;
+        if (item?.type === "assistant_message" && item.phase !== undefined) continue;
+        const candidateLen = candidate.message.text.trim().length;
+        if (
+          candidateLen < SUBSTANTIAL_UNPHASED_REPLY_MIN_CHARS ||
+          candidateLen < terminalLen * SUBSTANTIAL_UNPHASED_REPLY_LENGTH_RATIO
+        ) {
+          continue;
+        }
+        let toolCount = 0;
+        for (let j = candidateIndex + 1; j < terminalIndex; j += 1) {
+          toolCount += substantiveTrailingActivityCount(segment[j]!);
+        }
+        if (toolCount <= SUBSTANTIAL_UNPHASED_REPLY_MAX_TRAILING_TOOLS) {
+          ids.add(candidate.message.id);
+        }
+      }
     }
   }
   return ids;
@@ -1222,9 +1327,11 @@ function deriveThreadFeedRunFolds(
   runlessWorkActive: boolean,
   feedFailedRunIds: ReadonlySet<RunId>,
   resolve: MessageResolver,
+  unfilteredFeed: ReadonlyArray<ThreadFeedEntry> = feed,
 ): ReadonlyMap<string, ThreadFeedRunFold> {
   const terminalAssistantMessageIdByRun = new Map<RunId, string>();
-  const retainedAnswerIds = finalAnswerIds(feed);
+  const activeRunId = unsettledRunId(latestRun);
+  const retainedAnswerIds = finalAnswerIds(unfilteredFeed, activeRunId);
   const interruptedRunIds = new Set<RunId>();
   const failedRunIds = new Set(feedFailedRunIds);
   const promptIndexByRunId = new Map<RunId, number>();
@@ -1302,7 +1409,6 @@ function deriveThreadFeedRunFolds(
     }
   }
 
-  const activeRunId = unsettledRunId(latestRun);
   const foldsByAnchorId = new Map<string, ThreadFeedRunFold>();
   for (const [runId, group] of groupsByRunId) {
     if (
@@ -1638,7 +1744,9 @@ function zenAnswerMessageIds(
 ): ReadonlySet<MessageId> {
   const replies: Array<{ readonly message: ThreadFeedMessage; readonly index: number }> = [];
   const lastReplyByResponse = new Map<string, MessageId>();
-  const keptAnswers = new Set(finalAnswerIds(feed));
+  const keptAnswers = new Set(
+    finalAnswerIds(start === 0 ? feed : feed.slice(start), answering ? answeringRunId : null),
+  );
   let userMessages = 0;
   let awaitingReply = false;
   let candidate: MessageId | null = null;
@@ -1829,6 +1937,7 @@ export function deriveThreadFeedPresentation(
         isWorking && runlessWorkActive,
         failedRunIds,
         resolve,
+        start === 0 ? feed : feed.slice(start),
       );
   const collapsedEntryIds = new Set<string>();
   for (const fold of foldsByAnchorId.values()) {
