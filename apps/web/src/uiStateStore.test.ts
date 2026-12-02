@@ -12,7 +12,9 @@ import {
   reorderProjects,
   resolveProjectExpanded,
   setProjectExpanded,
+  setSidebarProjectTagExclusion,
   setSidebarThreadTagFilter,
+  toggleSidebarExcludedProjectTag,
   toggleSidebarThreadTagFilter,
   type UiState,
   useUiStateStore,
@@ -23,6 +25,7 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     projectExpandedById: {},
     projectOrder: [],
     sidebarProjectScopeKeys: [],
+    sidebarProjectTagExclusion: null,
     sidebarGroupMode: null,
     sidebarUrgencyOrder: true,
     sidebarAutoCollapseDone: false,
@@ -152,6 +155,7 @@ describe("parsePersistedState", () => {
       },
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
+      sidebarProjectTagExclusion: null,
       sidebarGroupMode: null,
       sidebarUrgencyOrder: true,
       sidebarAutoCollapseDone: false,
@@ -250,6 +254,7 @@ describe("uiStateStore persistence", () => {
       defaultAdvertisedEndpointKey: "desktop-core:lan:http",
       sidebarProjectScopeKeys: [],
       sidebarProjectScopeKey: null,
+      sidebarProjectTagExclusion: null,
       sidebarGroupMode: null,
       sidebarUrgencyOrder: true,
       sidebarAutoCollapseDone: false,
@@ -377,6 +382,99 @@ describe("uiStateStore persistence", () => {
       expect(parsePersistedState(syncedPersisted).sidebarQueuePreferencesSyncedAt).toBe(
         "2026-11-26T12:00:00.000Z",
       );
+    } finally {
+      useUiStateStore.setState(prev, true);
+    }
+  });
+
+  it("manages and persists sidebarProjectTagExclusion across modes and mutual exclusivity", () => {
+    // Pure reducer transitions
+    const scoped = makeUiState({ sidebarProjectScopeKeys: ["env:fleet"] });
+    const untagged = setSidebarProjectTagExclusion(scoped, { mode: "untagged" });
+    expect(untagged.sidebarProjectScopeKeys).toEqual([]);
+    expect(untagged.sidebarProjectTagExclusion).toEqual({ mode: "untagged" });
+    expect(setSidebarProjectTagExclusion(untagged, { mode: "untagged" })).toBe(untagged);
+
+    // Clearing exclusion preserves sidebarProjectScopeKeys
+    expect(setSidebarProjectTagExclusion(scoped, null)).toBe(scoped);
+    expect(setSidebarProjectTagExclusion(untagged, null).sidebarProjectTagExclusion).toBeNull();
+
+    // Toggling excluded tags from null -> tags -> add -> remove -> null
+    const step1 = toggleSidebarExcludedProjectTag(scoped, " #Fleet ");
+    expect(step1.sidebarProjectScopeKeys).toEqual([]);
+    expect(step1.sidebarProjectTagExclusion).toEqual({ mode: "tags", tags: ["Fleet"] });
+
+    const step2 = toggleSidebarExcludedProjectTag(step1, "MRTNS");
+    expect(step2.sidebarProjectTagExclusion).toEqual({
+      mode: "tags",
+      tags: ["Fleet", "MRTNS"],
+    });
+
+    const step3 = toggleSidebarExcludedProjectTag(step2, "fleet");
+    expect(step3.sidebarProjectTagExclusion).toEqual({ mode: "tags", tags: ["MRTNS"] });
+
+    const step4 = toggleSidebarExcludedProjectTag(step3, "mrtns");
+    expect(step4.sidebarProjectTagExclusion).toBeNull();
+    expect(toggleSidebarExcludedProjectTag(scoped, "   ")).toBe(scoped);
+
+    // Toggling a tag off while in untagged mode excludes all remaining known tags
+    const unexcludedFromUntagged = toggleSidebarExcludedProjectTag(untagged, "step48", [
+      "Fleet",
+      "MRTNS",
+      "Mubo",
+      "Step48",
+    ]);
+    expect(unexcludedFromUntagged.sidebarProjectTagExclusion).toEqual({
+      mode: "tags",
+      tags: ["Fleet", "MRTNS", "Mubo"],
+    });
+    expect(
+      toggleSidebarExcludedProjectTag(untagged, "OnlyTag", ["OnlyTag"]).sidebarProjectTagExclusion,
+    ).toBeNull();
+
+    // Persistence roundtrip and legacy/invalid fallback
+    expect(parsePersistedState({}).sidebarProjectTagExclusion).toBeNull();
+    expect(
+      parsePersistedState({ sidebarProjectTagExclusion: "bogus" as unknown as null })
+        .sidebarProjectTagExclusion,
+    ).toBeNull();
+    expect(
+      parsePersistedState({ sidebarProjectTagExclusion: { mode: "tags", tags: [] } })
+        .sidebarProjectTagExclusion,
+    ).toBeNull();
+    expect(
+      parsePersistedState({
+        sidebarProjectScopeKeys: ["env:fleet"],
+        sidebarProjectTagExclusion: { mode: "tags", tags: ["#Fleet", "fleet", "MRTNS"] },
+      }),
+    ).toMatchObject({
+      sidebarProjectScopeKeys: [],
+      sidebarProjectTagExclusion: { mode: "tags", tags: ["Fleet", "MRTNS"] },
+    });
+
+    const prev = useUiStateStore.getState();
+    try {
+      useUiStateStore.setState({
+        ...prev,
+        sidebarProjectScopeKeys: ["env:fleet"],
+        sidebarProjectTagExclusion: null,
+      });
+      useUiStateStore.getState().setSidebarProjectTagExclusion({ mode: "untagged" });
+      expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([]);
+      expect(useUiStateStore.getState().sidebarProjectTagExclusion).toEqual({ mode: "untagged" });
+
+      persistState(useUiStateStore.getState());
+      const persisted = JSON.parse(
+        localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}",
+      ) as PersistedUiState;
+      expect(parsePersistedState(persisted).sidebarProjectTagExclusion).toEqual({
+        mode: "untagged",
+      });
+
+      // Calling setSidebarProjectScopeKeys([]) while sidebarProjectScopeKeys is already [] must still clear exclusion
+      useUiStateStore.getState().setSidebarProjectScopeKeys([]);
+      expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([]);
+      expect(useUiStateStore.getState().sidebarProjectTagExclusion).toBeNull();
     } finally {
       useUiStateStore.setState(prev, true);
     }
