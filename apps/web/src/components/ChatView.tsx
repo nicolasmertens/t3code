@@ -317,7 +317,6 @@ import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
 import { type SideChatMessage, useSideChat } from "./chat/useSideChat";
-import { availableScratchWorkspaceRoot } from "@t3tools/client-runtime/operations/projects";
 import { BlockOriginBanner } from "./chat/blocks/BlockOriginBanner";
 import { useBlockActions } from "./chat/blocks/useBlockActions";
 import { resolveGrokXResearchModelSelection } from "../lib/xResearchSideChat";
@@ -3080,21 +3079,12 @@ export default function ChatView(props: ChatViewProps) {
   const blockHoverActions = useBlockActions({
     environmentId,
     activeThreadRef: isServerThread ? activeThreadRef : null,
+    activeProjectRef,
     activeThreadTitle: activeThread?.title ?? null,
     isServerThread,
     canOperateThread,
     embedded: Boolean(embedded),
     runs: serverProjection?.runs ?? [],
-    fallbackModelSelection: activeThread?.modelSelection,
-    readSettings: () => ({
-      runtimeMode,
-      modelSelection: composerRef.current?.getSendContext().selectedModelSelection,
-    }),
-    scratchAvailable:
-      availableScratchWorkspaceRoot(
-        activeEnvironment?.connection.phase,
-        activeEnvironment?.serverConfig,
-      ) !== null,
     sideChatAvailable: sideChat.available,
     sideChatDisabledReason,
     grokXResearchModelSelection,
@@ -3102,6 +3092,7 @@ export default function ChatView(props: ChatViewProps) {
     voiceAvailable: voiceSidechatAvailable,
     voiceDisabledReason: voiceSidechatDisabledReason,
     onReplyCitation: citeAssistantTextStable,
+    onCreateFreshThread: handleNewThread,
     onOpenSideChat: sideChat.open,
     onOpenVoice: openVoiceSidechatStable,
     onError: (message) => {
