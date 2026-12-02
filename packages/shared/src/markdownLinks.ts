@@ -199,6 +199,31 @@ function looksLikeHostname(segment: string, hasPosition: boolean): boolean {
   return !hasPosition && COUNTRY_HOSTNAME_TLDS.has(lastLabel);
 }
 
+export function inlineCodeWebUrlCandidate(codeText: string): string | null {
+  const trimmed = codeText.trim();
+  if (
+    trimmed.length === 0 ||
+    trimmed.includes("`") ||
+    INLINE_CODE_WHITESPACE_PATTERN.test(trimmed)
+  ) {
+    return null;
+  }
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  if (/[{}<>"']|\.{3}|…/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      parsed.hostname.length === 0
+    ) {
+      return null;
+    }
+    return trimmed;
+  } catch {
+    return null;
+  }
+}
+
 export function inlineCodeFilePathCandidate(codeText: string): string | null {
   const trimmed = codeText.trim();
   if (trimmed.length === 0 || trimmed.includes("`")) return null;

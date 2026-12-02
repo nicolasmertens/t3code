@@ -2,8 +2,10 @@ import {
   ContextMenuItemSchema,
   ContextMenuSource,
   DesktopAppBrandingSchema,
+  DesktopBrowserAppSchema,
   DesktopEnvironmentBootstrapSchema,
   DesktopMediaReadSchema,
+  DesktopOpenUrlInBrowserInputSchema,
   DesktopRevealMediaInputSchema,
   DesktopRevealMediaResultSchema,
   DesktopThemeSchema,
@@ -36,6 +38,7 @@ import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopManagedPolicy from "../../app/DesktopManagedPolicy.ts";
 import * as DesktopPrimaryPaste from "../../app/DesktopPrimaryPaste.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
+import * as DesktopBrowsers from "../../shell/DesktopBrowsers.ts";
 import * as DesktopShellEnvironment from "../../shell/DesktopShellEnvironment.ts";
 import * as DesktopWslBackend from "../../wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "../../wsl/DesktopWslEnvironment.ts";
@@ -371,6 +374,24 @@ export const openExternal = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.window.openExternal")(function* (url) {
     const shell = yield* ElectronShell.ElectronShell;
     return yield* shell.openExternal(url);
+  }),
+});
+
+export const listBrowsers = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.LIST_BROWSERS_CHANNEL,
+  payload: Schema.Undefined,
+  result: Schema.Array(DesktopBrowserAppSchema),
+  handler: Effect.fn("desktop.ipc.window.listBrowsers")(function* () {
+    return yield* DesktopBrowsers.listInstalledBrowsers();
+  }),
+});
+
+export const openUrlInBrowser = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.OPEN_URL_IN_BROWSER_CHANNEL,
+  payload: DesktopOpenUrlInBrowserInputSchema,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.openUrlInBrowser")(function* (input) {
+    return yield* DesktopBrowsers.openUrlInBrowser(input);
   }),
 });
 

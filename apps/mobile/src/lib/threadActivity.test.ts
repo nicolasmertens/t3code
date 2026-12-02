@@ -2211,3 +2211,131 @@ it("caps live thought previews while preserving reasoning detail", () => {
   expect(JSON.parse(activity.getFullDetail()!).item).toMatchObject({ text });
   expect(activity.getCopyText()).toContain(text);
 });
+
+describe("substantial unphased earlier replies", () => {
+  const at = (second: number) => `2026-06-20T00:00:${String(second).padStart(2, "0")}.000Z`;
+  const substantialText = "Detailed audit finding with verified timestamps. ".repeat(16);
+  const shortPostscript = "Closed background task; awaiting confirmation.";
+  const assistant = (
+    name: string,
+    second: number,
+    ordinal: number,
+    text: string,
+    phase?: "commentary" | "partial_answer" | "final_answer",
+  ): OrchestrationV2TurnItem => ({
+    ...assistantMessage(at(second)),
+    id: TurnItemId.make(name),
+    messageId: MessageId.make(name),
+    ordinal,
+    text,
+    ...(phase === undefined ? {} : { phase }),
+  });
+  const ran = (name: string, second: number, ordinal: number): OrchestrationV2TurnItem => ({
+    ...command(at(second)),
+    id: TurnItemId.make(name),
+    ordinal,
+  });
+  const thought = (name: string, second: number, ordinal: number): OrchestrationV2TurnItem => ({
+    ...base(name, at(second), ordinal),
+    type: "reasoning",
+    text: "Checking background task",
+    streaming: false,
+  });
+  const rowsFor = (
+    items: ReadonlyArray<OrchestrationV2TurnItem>,
+    toolCallVisibility: "showAll" | "hideAll" | "zen",
+    isWorking = false,
+  ) => {
+    const latestRun: ThreadFeedLatestRun = {
+      runId,
+      status: isWorking ? "running" : "completed",
+      startedAt: at(1),
+      completedAt: isWorking ? null : at(25),
+    };
+    return deriveThreadFeedPresentation(
+      buildThreadFeed(items.map((item, index) => projected(item, index))),
+      latestRun,
+      new Set(),
+      new Set(),
+      isWorking ? at(1) : null,
+      false,
+      undefined,
+      { toolCallVisibility, revealedMessageId: null },
+    ).map((row) => row.id);
+  };
+
+  it.each(["showAll", "hideAll", "zen"] as const)(
+    "retains a substantial unphased earlier reply followed by <= 5 trailing tools in %s mode",
+    (visibility) => {
+      const ids = rowsFor(
+        [
+          userMessage(at(1)),
+          assistant("main-answer", 5, 1, substantialText),
+          thought("reason-1", 18, 2),
+          ran("cleanup-1", 19, 3),
+          ran("cleanup-2", 20, 4),
+          assistant("postscript", 25, 5, shortPostscript),
+        ],
+        visibility,
+      );
+      expect(ids).toContain("main-answer");
+      expect(ids).toContain("postscript");
+    },
+  );
+
+  it("folds short progress notes, explicit commentary/partial phases, > 5 trailing tools (even under hideAll), and unsettled zen runs", () => {
+    const shortIds = rowsFor(
+      [
+        userMessage(at(1)),
+        assistant("short-note", 5, 1, "Progress check: halfway done."),
+        ran("cleanup-1", 10, 2),
+        assistant("postscript", 25, 3, shortPostscript),
+      ],
+      "showAll",
+    );
+    expect(shortIds).not.toContain("short-note");
+
+    for (const phase of ["commentary", "partial_answer"] as const) {
+      for (const visibility of ["showAll", "zen"] as const) {
+        const ids = rowsFor(
+          [
+            userMessage(at(1)),
+            assistant("phased-msg", 5, 1, substantialText, phase),
+            ran("cleanup-1", 10, 2),
+            assistant("postscript", 25, 3, shortPostscript),
+          ],
+          visibility,
+        );
+        expect(ids).not.toContain("phased-msg");
+      }
+    }
+
+    const manyTools = Array.from({ length: 6 }, (_, index) =>
+      ran(`tool-${index + 1}`, 10 + index, index + 2),
+    );
+    for (const visibility of ["showAll", "hideAll", "zen"] as const) {
+      const ids = rowsFor(
+        [
+          userMessage(at(1)),
+          assistant("pre-work-note", 5, 1, substantialText),
+          ...manyTools,
+          assistant("postscript", 25, 10, shortPostscript),
+        ],
+        visibility,
+      );
+      expect(ids).not.toContain("pre-work-note");
+    }
+
+    const activeZenIds = rowsFor(
+      [
+        userMessage(at(1)),
+        assistant("main-answer", 5, 1, substantialText),
+        ran("cleanup-1", 10, 2),
+        assistant("postscript", 25, 3, shortPostscript),
+      ],
+      "zen",
+      true,
+    );
+    expect(activeZenIds).not.toContain("main-answer");
+  });
+});

@@ -269,7 +269,6 @@ describe("useBlockActions", () => {
       disabledReason: "Save or start the thread before branching from it.",
     });
   });
-
   it("launches background side chats with reportOutcomeToParent and without opening the right panel", async () => {
     const onOpenSideChat = vi.fn(async () => true);
     const { screen, getActions } = await mountActions({ onOpenSideChat });

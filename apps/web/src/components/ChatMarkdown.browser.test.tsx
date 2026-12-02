@@ -158,6 +158,7 @@ vi.mock(import("../hooks/useSettings"), async (original) => {
 });
 
 import ChatMarkdown from "./ChatMarkdown";
+import { resetDesktopBrowsersCacheForTests } from "../browser/useDesktopBrowsers";
 import {
   chatMarkdownClipboardPayload,
   serializeRenderedMarkdownFragment,
@@ -1415,5 +1416,138 @@ describe("ChatMarkdown inline image grid and aspect sizing", () => {
     });
     await expect.element(pill).toHaveAttribute("data-action-status", "started");
     await expect.element(pill).toBeDisabled();
+  });
+});
+
+describe("ChatMarkdown URL clickability and browser picker", () => {
+  it("upgrades standalone backticked web URLs into clickable pills while leaving fenced blocks and template URLs as code", async () => {
+    setup();
+    resetDesktopBrowsersCacheForTests();
+    const url = "https://voicelab.nicolasmertens.com/record/lhbBqySQskxLdPSjnKqb9is66ogJs79g";
+    await using screen = await renderText(
+      [
+        `Open \`${url}\` now.`,
+        "",
+        "Keep `https://api.example.com/users/{id}` and `curl https://example.com` as plain code.",
+        "",
+        "```txt",
+        "https://fenced.example.com/path",
+        "```",
+      ].join("\n"),
+    );
+
+    const pillLink = screen.container.querySelector<HTMLAnchorElement>(
+      `a.chat-markdown-code-url-link[href="${url}"]`,
+    );
+    expect(pillLink).not.toBeNull();
+    expect(pillLink?.textContent).toBe(url);
+
+    const pillGlobe = pillLink
+      ?.closest(".chat-markdown-code-url-pill")
+      ?.querySelector<HTMLButtonElement>("button[data-markdown-url-picker='pill']");
+    expect(pillGlobe).not.toBeNull();
+
+    expect(screen.container.querySelector("a[href*='api.example.com']")).toBeNull();
+    expect(screen.container.querySelector("a[href*='fenced.example.com']")).toBeNull();
+    expect(screen.container.querySelector("pre code")?.textContent).toContain(
+      "https://fenced.example.com/path",
+    );
+  });
+
+  it("opens the browser picker from the trailing globe and launches a browser profile or private window", async () => {
+    setup();
+    resetDesktopBrowsersCacheForTests();
+    const openUrlInBrowser = vi.fn(async () => true);
+    const openExternal = vi.fn(async () => true);
+    const listBrowsers = vi.fn(async () => [
+      {
+        id: "safari",
+        name: "Safari",
+        isDefault: true,
+        supportsPrivate: false,
+        privateModeLabel: "private" as const,
+        profiles: [],
+      },
+      {
+        id: "chrome",
+        name: "Google Chrome",
+        isDefault: false,
+        supportsPrivate: true,
+        privateModeLabel: "incognito" as const,
+        profiles: [
+          { id: "Default", name: "Personal" },
+          { id: "Profile 1", name: "Work" },
+        ],
+      },
+    ]);
+    vi.stubGlobal("desktopBridge", {
+      listBrowsers,
+      openUrlInBrowser,
+      openExternal,
+    });
+    try {
+      const targetUrl = "https://example.com/walkthrough";
+      await using screen = await renderText(`Open \`${targetUrl}\`.`);
+      expect(listBrowsers).not.toHaveBeenCalled();
+
+      const globeBtn = screen.container.querySelector<HTMLButtonElement>(
+        "button[data-markdown-url-picker='pill']",
+      )!;
+      await userEvent.click(globeBtn);
+
+      await expect.element(page.getByText("Google Chrome")).toBeVisible();
+      expect(listBrowsers).toHaveBeenCalledTimes(1);
+
+      await userEvent.hover(page.getByText("Google Chrome"));
+      await expect.element(page.getByText("Incognito window")).toBeVisible();
+      await expect.element(page.getByText("Work")).toBeVisible();
+
+      await userEvent.click(page.getByText("Work"));
+      await vi.waitFor(() => {
+        expect(openUrlInBrowser).toHaveBeenCalledWith({
+          url: targetUrl,
+          browserId: "chrome",
+          profileId: "Profile 1",
+        });
+      });
+
+      await userEvent.click(globeBtn);
+      await userEvent.hover(page.getByText("Google Chrome"));
+      await expect.element(page.getByText("Incognito window")).toBeVisible();
+      await userEvent.click(page.getByText("Incognito window"));
+      await vi.waitFor(() => {
+        expect(openUrlInBrowser).toHaveBeenCalledWith({
+          url: targetUrl,
+          browserId: "chrome",
+          privateMode: true,
+        });
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      resetDesktopBrowsersCacheForTests();
+    }
+  });
+
+  it("selects the whole line on triple-click across backticked URL pills and omits the globe button on copy", async () => {
+    setup();
+    resetDesktopBrowsersCacheForTests();
+    const url = "https://example.com/walkthrough";
+    await using screen = await renderText(`Before \`${url}\` after words`);
+    const paragraph = screen.container.querySelector("p")!;
+    const text = [...paragraph.childNodes].find((node) => node.textContent?.includes("Before"))!;
+    const range = document.createRange();
+    range.setStart(text, 0);
+    range.setEnd(text, "Before".length);
+    const wordBox = range.getBoundingClientRect();
+    const paragraphBox = paragraph.getBoundingClientRect();
+    window.getSelection()?.removeAllRanges();
+    await userEvent.tripleClick(paragraph, {
+      position: {
+        x: wordBox.left - paragraphBox.left + wordBox.width / 2,
+        y: wordBox.top - paragraphBox.top + wordBox.height / 2,
+      },
+    });
+    expect(window.getSelection()?.toString().trim()).toBe(`Before ${url} after words`);
+    expect(serializeRenderedMarkdownFragment(paragraph)).toBe(`Before ${url} after words`);
   });
 });

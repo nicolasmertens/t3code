@@ -788,13 +788,35 @@ interface SupersededAttemptFold {
   readonly hiddenEntryIds: ReadonlySet<string>;
 }
 
-// Only an explicit final phase proves a reply cut short by steering was an answer.
+const SUBSTANTIAL_UNPHASED_REPLY_MIN_CHARS = 600;
+const SUBSTANTIAL_UNPHASED_REPLY_LENGTH_RATIO = 2;
+const SUBSTANTIAL_UNPHASED_REPLY_MAX_TRAILING_TOOLS = 5;
+
+function isSubstantiveTrailingWorkEntry(entry: TimelineEntry): boolean {
+  return (
+    (entry.kind === "work" &&
+      entry.entry.itemType !== "reasoning" &&
+      entry.entry.itemType !== "notification" &&
+      entry.entry.itemType !== "system_notice" &&
+      !timelineEntryIsCompaction(entry)) ||
+    (entry.kind === "event" && entry.projectedItem.item.type === "subagent")
+  );
+}
+
+// Only an explicit final phase proves a reply cut short by steering was an answer,
+// except in settled runs where a substantial unphased answer precedes a short postscript.
 function retainedAssistantReplyEntryIds(
   timelineEntries: ReadonlyArray<TimelineEntry>,
+  unsettledRunId: RunId | null = null,
 ): ReadonlySet<string> {
   const replyEntryIds = new Set<string>();
   const lastOutputByAttemptId = new Map<RunAttemptId, TimelineEntry>();
-  for (const entry of timelineEntries) {
+  const promptIndexByRunId = new Map<RunId, number>();
+  for (const [index, entry] of timelineEntries.entries()) {
+    if (timelineEntryStartsResponse(entry)) {
+      const runId = responseBoundaryRunId(entry);
+      if (runId !== null && !promptIndexByRunId.has(runId)) promptIndexByRunId.set(runId, index);
+    }
     if (
       entry.kind === "message" &&
       entry.projectedItem?.item.type === "assistant_message" &&
@@ -839,6 +861,82 @@ function retainedAssistantReplyEntryIds(
       DateTime.isLessThan(item.completedAt, supersededAt)
     ) {
       replyEntryIds.add(entry.id);
+    }
+  }
+
+  const segmentsByRunId = new Map<RunId, Array<Array<TimelineEntry>>>();
+  let runlessKey: RunId | null = null;
+  let responseKey: RunId | null = null;
+  for (const [index, entry] of timelineEntries.entries()) {
+    if (timelineEntryStartsResponse(entry)) {
+      const boundaryRunId = responseBoundaryRunId(entry);
+      runlessKey = boundaryRunId == null ? RunId.make(`runless:${entry.id}`) : null;
+      responseKey = boundaryRunId ?? runlessKey;
+      continue;
+    }
+    if (entry.kind === "message" && timelineEntryIsSteer(entry)) {
+      const steerRunId = entry.message.runId ?? responseKey;
+      const segments = steerRunId === null ? undefined : segmentsByRunId.get(steerRunId);
+      if (segments !== undefined && (segments.at(-1)?.length ?? 0) > 0) {
+        segments.push([]);
+      }
+      continue;
+    }
+    const ownRunId = timelineEntryFoldRunId(entry, runlessKey);
+    if (!ownRunId) {
+      continue;
+    }
+    const runId =
+      responseKey !== null && (promptIndexByRunId.get(ownRunId) ?? -1) > index
+        ? responseKey
+        : ownRunId;
+    let segments = segmentsByRunId.get(runId);
+    if (!segments) {
+      segments = [[]];
+      segmentsByRunId.set(runId, segments);
+    }
+    segments.at(-1)!.push(entry);
+  }
+
+  for (const [runId, segments] of segmentsByRunId) {
+    if (unsettledRunId !== null && runId === unsettledRunId) {
+      continue;
+    }
+    for (const segment of segments) {
+      const assistantIndices: number[] = [];
+      for (const [index, entry] of segment.entries()) {
+        if (entry.kind === "message" && entry.message.role === "assistant") {
+          assistantIndices.push(index);
+        }
+      }
+      if (assistantIndices.length < 2) continue;
+      const terminalIndex = assistantIndices.at(-1)!;
+      const terminal = segment[terminalIndex]!;
+      if (terminal.kind !== "message" || terminal.message.streaming) continue;
+      const terminalLen = terminal.message.text.trim().length;
+      for (let k = 0; k < assistantIndices.length - 1; k += 1) {
+        const candidateIndex = assistantIndices[k]!;
+        const candidate = segment[candidateIndex]!;
+        if (candidate.kind !== "message" || candidate.message.streaming) continue;
+        const item = candidate.projectedItem?.item;
+        if (item?.type === "assistant_message" && item.phase !== undefined) continue;
+        const candidateLen = candidate.message.text.trim().length;
+        if (
+          candidateLen < SUBSTANTIAL_UNPHASED_REPLY_MIN_CHARS ||
+          candidateLen < terminalLen * SUBSTANTIAL_UNPHASED_REPLY_LENGTH_RATIO
+        ) {
+          continue;
+        }
+        let toolCount = 0;
+        for (let j = candidateIndex + 1; j < terminalIndex; j += 1) {
+          if (isSubstantiveTrailingWorkEntry(segment[j]!)) {
+            toolCount += 1;
+          }
+        }
+        if (toolCount <= SUBSTANTIAL_UNPHASED_REPLY_MAX_TRAILING_TOOLS) {
+          replyEntryIds.add(candidate.id);
+        }
+      }
     }
   }
   return replyEntryIds;
@@ -1549,7 +1647,7 @@ function timelineRowEntries(
     const answeringFrom = answering ? lastResponseBoundaryIndex(entries) + 1 : entries.length;
     const terminalIds = deriveTerminalAssistantMessageIds(entries);
     const steerAnswerIds = deriveInFlightSteerAnswerIds(entries);
-    const retainedReplyIds = retainedAssistantReplyEntryIds(entries);
+    const retainedReplyIds = retainedAssistantReplyEntryIds(entries, answeringRunId);
     shown = entries.filter((entry, index) => {
       if (entry.kind !== "message") {
         return workShownAsFinalAnswerOnly(entry, input.pendingApprovalRequestIds);
@@ -1602,7 +1700,10 @@ function deriveTimelineTurnFolds(
     unfoldedRunIds: new Set([...activeVisualResponseRunIds, ...failedRunIds]),
     runlessWorkActive: input.isWorking && input.runlessWorkActive === true,
     liveSubagentEntryIds: liveSubagentCardEntryIds(timelineEntries),
-    retainedAssistantReplyEntryIds: retainedAssistantReplyEntryIds(timelineEntries),
+    retainedAssistantReplyEntryIds: retainedAssistantReplyEntryIds(
+      input.timelineEntries,
+      unsettledRunId,
+    ),
     resolve: m,
   });
 }
@@ -1665,7 +1766,10 @@ export function deriveMessagesTimelineRows(
     input.usageLimitRunId ?? null,
   );
   const liveSubagentEntryIds = liveSubagentCardEntryIds(timelineEntries);
-  const retainedAssistantReplyIds = retainedAssistantReplyEntryIds(timelineEntries);
+  const retainedAssistantReplyIds = retainedAssistantReplyEntryIds(
+    input.timelineEntries,
+    unsettledRunId,
+  );
   const supersededFoldsByAnchorEntryId = deriveSupersededAttemptFolds(
     timelineEntries,
     failedRunIds,

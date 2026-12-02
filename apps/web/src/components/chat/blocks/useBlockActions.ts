@@ -31,7 +31,6 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import type { SideChatMessage, SideChatOpenOptions } from "../useSideChat";
 import type { CapturedBlockCitation } from "./blockTargeting";
-
 export interface BlockInlineActionInput {
   readonly label: string;
   readonly prompt?: string | undefined;

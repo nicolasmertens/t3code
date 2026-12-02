@@ -1677,6 +1677,7 @@ function selectAutoApprovedPermissionOption(
 interface ActiveTextSegment {
   readonly nativeItemId: string;
   readonly startedAt: DateTime.Utc;
+  completedAt?: DateTime.Utc | null;
   sourceMessageId: string | null;
   text: string;
   // The running node and first text have been emitted.
@@ -1791,6 +1792,7 @@ interface ActiveAcpTurn {
   backgroundFinalizeGeneration: number;
   /** `replyEndsWithUsageUpdate`: output arrived and its closing `usage_update` has not. */
   replyOpen: boolean;
+  lastCompletedAssistantSegment: ActiveTextSegment | null;
   /** The agent's own id for this turn's prompt, from `forkFromTurn.nativeTurnId`. */
   nativePromptId: string | undefined;
   /** Clock millis of the prompt's last progress, for `promptInactivityTimeout`. */
@@ -3250,6 +3252,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           // dirty again and reaches the next flush or the close.
           const text = segment.text;
           const now = yield* DateTime.now;
+          if (completed) {
+            segment.completedAt = now;
+          }
           const ordinal = yield* resolveItemOrdinal(context, segment.nativeItemId);
           const nodeId = providerNodeId(segment.nativeItemId);
           const turnItemId = providerTurnItemId(segment.nativeItemId);
@@ -3381,6 +3386,47 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           });
         }, textEmissionPermit.withPermit);
 
+        const emitClosedAssistantFinalAnswer = Effect.fnUntraced(function* (
+          context: ActiveAcpTurn,
+          segment: ActiveTextSegment,
+        ) {
+          const completedAt = segment.completedAt ?? (yield* DateTime.now);
+          const ordinal = yield* resolveItemOrdinal(context, segment.nativeItemId);
+          const nodeId = providerNodeId(segment.nativeItemId);
+          const turnItemId = providerTurnItemId(segment.nativeItemId);
+          const messageId = providerMessageId(segment.nativeItemId);
+          const nativeItemRef = {
+            driver,
+            nativeId: segment.nativeItemId,
+            strength: "weak" as const,
+          };
+          yield* emitProviderEvent({
+            type: "turn_item.updated",
+            driver,
+            turnItem: {
+              id: turnItemId,
+              threadId: context.input.threadId,
+              runId: context.input.runId,
+              nodeId,
+              providerThreadId: context.input.providerThread.id,
+              providerTurnId: context.providerTurnId,
+              nativeItemRef,
+              parentItemId: null,
+              ordinal,
+              status: "completed",
+              title: null,
+              startedAt: segment.startedAt,
+              completedAt,
+              updatedAt: completedAt,
+              type: "assistant_message",
+              phase: "final_answer",
+              messageId,
+              text: segment.text,
+              streaming: false,
+            },
+          });
+        }, textEmissionPermit.withPermit);
+
         /**
          * Publishes a text change. A segment's first text emits at once so
          * live output starts immediately; later changes coalesce into one
@@ -3427,6 +3473,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           kind: "user" | "assistant" | "reasoning",
           sourceMessageId: string | null,
         ) {
+          if (kind === "assistant") {
+            context.lastCompletedAssistantSegment = null;
+          }
           const stream = textStreamFor(context, kind);
           const closed =
             sourceMessageId === null ? undefined : stream.closedNamedSegments.get(sourceMessageId);
@@ -4504,12 +4553,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           projectedStatus?: ProjectedToolStatus,
           rawPayload?: unknown,
         ) {
-          if (context.assistant.current?.sourceMessageId == null)
-            yield* closeTextStream(context, "assistant");
-          if (context.reasoning.current?.sourceMessageId == null)
-            yield* closeTextStream(context, "reasoning");
-          yield* closeTextStream(context, "user");
           const previous = context.tools.get(incoming.toolCallId);
+          if (previous === undefined) {
+            context.lastCompletedAssistantSegment = null;
+            if (context.assistant.current?.sourceMessageId == null)
+              yield* closeTextStream(context, "assistant");
+            if (context.reasoning.current?.sourceMessageId == null)
+              yield* closeTextStream(context, "reasoning");
+            yield* closeTextStream(context, "user");
+          }
           const merged = mergeToolCallState(previous, incoming);
           const normalized = flavor.normalizeToolCall?.(merged) ?? merged;
           const backgroundTaskId = flavor.extractBackgroundTaskId?.(normalized);
@@ -5951,7 +6003,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               }
             } else if (context.nativeThreadId === notification.sessionId) {
               if (update.sessionUpdate === "usage_update") {
+                const completedAssistant = context.assistant.current;
                 context.replyOpen = false;
+                yield* closeTextStream(context, "reasoning");
+                yield* closeTextStream(context, "assistant");
+                if (completedAssistant !== null && completedAssistant.text.trim().length > 0) {
+                  context.lastCompletedAssistantSegment = completedAssistant;
+                }
                 if (context.promptSettled) yield* idleReportedSubagents(context);
                 yield* rearmDeferredFinalize(context);
               } else if (acpRootSessionUpdateIngestsOutput(notification)) {
@@ -9867,6 +9925,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               promptUsage: undefined,
               backgroundFinalizeGeneration: 0,
               replyOpen: false,
+              lastCompletedAssistantSegment: null,
               nativePromptId: undefined,
               lastProgressAt: 0,
               inactivityWatchdog: undefined,
@@ -10091,6 +10150,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
 
         const steerWithPrompt = Effect.fn("AcpAdapterV2.steerWithPrompt")(function* (
           turnInput: ProviderAdapter.ProviderAdapterV2SteerInput,
+          options?: { readonly markPreviousReplyFinal?: boolean },
         ) {
           const isNativeSlashCommand = turnInput.message.text.trimStart().startsWith("/");
           const text = yield* providerMessageTextWithAttachmentPaths({
@@ -10127,6 +10187,16 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 generation,
                 Effect.gen(function* () {
                   if (context.finalized || context.interrupted) return false;
+                  if (
+                    options?.markPreviousReplyFinal === true &&
+                    context.lastCompletedAssistantSegment !== null
+                  ) {
+                    yield* emitClosedAssistantFinalAnswer(
+                      context,
+                      context.lastCompletedAssistantSegment,
+                    );
+                    context.lastCompletedAssistantSegment = null;
+                  }
                   const compactionMarker = (yield* Ref.get(compactionMarkers)).get(
                     context.nativeThreadId,
                   );
@@ -10501,7 +10571,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             : {}),
           steerTurn: Effect.fn("AcpAdapterV2.steerTurn")(
             function* (turnInput) {
-              if (steersWithPrompt) return yield* steerWithPrompt(turnInput);
+              if (steersWithPrompt)
+                return yield* steerWithPrompt(turnInput, { markPreviousReplyFinal: true });
               const steering = flavor.steering;
               // A text-only steer leaves attachments to the orchestrator's restart.
               if (
