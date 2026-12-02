@@ -12,14 +12,39 @@ import {
 } from "~/lib/assistantTextSelection";
 import { serializeRenderedMarkdownFragment } from "~/markdown-clipboard";
 
-const BLOCK_HOVER_WIDE_GUTTER_MIN_PX = 165;
-const BLOCK_HOVER_MEDIUM_GUTTER_MIN_PX = 92;
+const BLOCK_HOVER_BASE_FONT_SIZE_PX = 16;
 const BLOCK_HOVER_GUTTER_GAP_PX = 8;
+const BLOCK_HOVER_RIGHT_CLEARANCE_PX = 8;
 const BLOCK_HOVER_UNDER_GAP_PX = 4;
-const BLOCK_HOVER_WIDE_WIDTH_PX = 149;
-const BLOCK_HOVER_WIDE_HEIGHT_PX = 24;
-const BLOCK_HOVER_MEDIUM_WIDTH_PX = 84;
-const BLOCK_HOVER_MEDIUM_HEIGHT_PX = 44;
+
+interface BlockOverlayMetrics {
+  readonly wideWidth: number;
+  readonly wideHeight: number;
+  readonly mediumWidth: number;
+  readonly mediumHeight: number;
+  readonly wideGutterMin: number;
+  readonly mediumGutterMin: number;
+}
+
+function resolveOverlayMetrics(rootFontSizePx?: number): BlockOverlayMetrics {
+  const scale =
+    typeof rootFontSizePx === "number" && Number.isFinite(rootFontSizePx) && rootFontSizePx > 0
+      ? rootFontSizePx / BLOCK_HOVER_BASE_FONT_SIZE_PX
+      : 1;
+  const wideWidth = Math.ceil(148 * scale + 3);
+  const wideHeight = Math.ceil(24 * scale + 2);
+  const mediumWidth = Math.ceil(84 * scale + 2);
+  const mediumHeight = Math.ceil(44 * scale + 2);
+  const gutterAllowance = BLOCK_HOVER_GUTTER_GAP_PX + BLOCK_HOVER_RIGHT_CLEARANCE_PX;
+  return {
+    wideWidth,
+    wideHeight,
+    mediumWidth,
+    mediumHeight,
+    wideGutterMin: wideWidth + gutterAllowance,
+    mediumGutterMin: mediumWidth + gutterAllowance,
+  };
+}
 
 const LEAF_BLOCK_TAGS = new Set(["P", "H1", "H2", "H3", "H4", "H5", "H6"]);
 const CONTAINER_BLOCK_TAGS = new Set(["LI", "BLOCKQUOTE"]);
@@ -64,6 +89,8 @@ export interface BlockOverlayGeometryInput {
   readonly viewportRect: BlockRectLike;
   readonly visibleRect?: BlockRectLike;
   readonly scrollClientRight?: number;
+  readonly rightObstacleLeft?: number | null;
+  readonly rootFontSizePx?: number;
 }
 
 export interface BlockOverlayPlacement {
@@ -398,11 +425,22 @@ function clampNumber(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-/** Computes wide (>= 165px), medium (92-164px), or under (< 92px) placement inside the viewport. */
+/**
+ * Computes wide (1×7 right gutter), medium (3+4 right gutter), or under (below block)
+ * placement inside the visible viewport, respecting right-side canvas obstacles and root font scale.
+ */
 export function computeBlockOverlayPlacement(
   input: BlockOverlayGeometryInput,
 ): BlockOverlayPlacement | null {
-  const { anchorRect, viewportRect, visibleRect, scrollClientRight } = input;
+  const {
+    anchorRect,
+    viewportRect,
+    visibleRect,
+    scrollClientRight,
+    rightObstacleLeft,
+    rootFontSizePx,
+  } = input;
+  const metrics = resolveOverlayMetrics(rootFontSizePx);
   const visible = visibleRect ?? viewportRect;
   const visTop = Math.max(viewportRect.top, visible.top);
   const visBottom = Math.min(viewportRect.bottom, visible.bottom);
@@ -412,11 +450,18 @@ export function computeBlockOverlayPlacement(
     return null;
   }
 
-  const rightBound = Math.min(
+  let rightBound = Math.min(
     viewportRect.right,
     visible.right,
     scrollClientRight ?? viewportRect.right,
   );
+  if (
+    typeof rightObstacleLeft === "number" &&
+    Number.isFinite(rightObstacleLeft) &&
+    rightObstacleLeft > visLeft
+  ) {
+    rightBound = Math.min(rightBound, rightObstacleLeft);
+  }
   const gutter = Math.max(0, rightBound - anchorRect.right);
 
   let layout: BlockOverlayLayout;
@@ -425,22 +470,22 @@ export function computeBlockOverlayPlacement(
   let absLeft: number;
   let absTop: number;
 
-  if (gutter >= BLOCK_HOVER_WIDE_GUTTER_MIN_PX) {
+  if (gutter >= metrics.wideGutterMin) {
     layout = "wide";
-    width = BLOCK_HOVER_WIDE_WIDTH_PX;
-    height = BLOCK_HOVER_WIDE_HEIGHT_PX;
+    width = metrics.wideWidth;
+    height = metrics.wideHeight;
     absLeft = anchorRect.right + BLOCK_HOVER_GUTTER_GAP_PX;
     absTop = clampNumber(anchorRect.top, visTop + 4, Math.max(visTop + 4, visBottom - height - 4));
-  } else if (gutter >= BLOCK_HOVER_MEDIUM_GUTTER_MIN_PX) {
+  } else if (gutter >= metrics.mediumGutterMin) {
     layout = "medium";
-    width = BLOCK_HOVER_MEDIUM_WIDTH_PX;
-    height = BLOCK_HOVER_MEDIUM_HEIGHT_PX;
+    width = metrics.mediumWidth;
+    height = metrics.mediumHeight;
     absLeft = anchorRect.right + BLOCK_HOVER_GUTTER_GAP_PX;
     absTop = clampNumber(anchorRect.top, visTop + 4, Math.max(visTop + 4, visBottom - height - 4));
   } else {
     layout = "under";
-    width = BLOCK_HOVER_WIDE_WIDTH_PX;
-    height = BLOCK_HOVER_WIDE_HEIGHT_PX;
+    width = metrics.wideWidth;
+    height = metrics.wideHeight;
     absLeft = clampNumber(
       anchorRect.left,
       visLeft + 8,

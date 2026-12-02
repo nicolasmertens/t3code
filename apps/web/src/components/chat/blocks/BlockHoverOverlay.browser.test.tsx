@@ -118,7 +118,7 @@ describe("BlockHoverOverlay", () => {
     await userEvent.hover(screen.getByTestId("user-paragraph"));
     expect(screen.container.querySelector('[data-testid="block-hover-overlay"]')).toBeNull();
 
-    // Right gutter = 1000 - (40 + 600) = 360px (>= 165px) -> 1x7 ("wide")
+    // Right gutter = 1000 - (40 + 600) = 360px (>= 167px) -> 1x7 ("wide")
     await userEvent.hover(screen.getByTestId("first-paragraph"));
     await expect
       .element(screen.getByTestId("block-hover-overlay"))
@@ -133,13 +133,13 @@ describe("BlockHoverOverlay", () => {
       expect(Math.round(rect.height)).toBe(20);
     }
 
-    // Resize so gutter = 760 - (40 + 600) = 120px (92..164px) -> 3+4 ("medium")
+    // Resize so gutter = 760 - (40 + 600) = 120px (102..166px) -> 3+4 ("medium")
     await screen.rerender(<OverlayHarness actions={actions} viewportWidth={760} laneWidth={600} />);
     await expect
       .element(screen.getByTestId("block-hover-overlay"))
       .toHaveAttribute("data-layout", "medium");
 
-    // Resize so gutter = 700 - (40 + 600) = 60px (< 92px) -> below block ("under")
+    // Resize so gutter = 700 - (40 + 600) = 60px (< 102px) -> below block ("under")
     await screen.rerender(<OverlayHarness actions={actions} viewportWidth={700} laneWidth={600} />);
     await expect
       .element(screen.getByTestId("block-hover-overlay"))
@@ -272,5 +272,47 @@ describe("BlockHoverOverlay", () => {
     await screen.rerender(<BlockOriginBanner threadRef={THREAD_REF} messages={[]} />);
     expect(screen.container.querySelector('[data-testid="block-origin-banner"]')).toBeNull();
     useComposerDraftStore.getState().clearDraftThread(THREAD_REF);
+  });
+
+  it("folds to 3+4 before an inline thread details panel instead of clipping at the right edge", async () => {
+    const actions = makeActions();
+    function CanvasObstacleHarness({ showInlineDetails }: { readonly showInlineDetails: boolean }) {
+      return (
+        <div data-chat-canvas="" style={{ position: "relative", width: 1200, height: 420 }}>
+          <OverlayHarness actions={actions} viewportWidth={1200} laneWidth={723} />
+          {showInlineDetails ? (
+            <aside
+              data-thread-details-panel="inline"
+              style={{ position: "absolute", left: 915, top: 12, width: 273, height: 380 }}
+            >
+              Details
+            </aside>
+          ) : null}
+        </div>
+      );
+    }
+
+    await using screen = await render(<CanvasObstacleHarness showInlineDetails />);
+
+    await userEvent.hover(screen.getByTestId("first-paragraph"));
+    const overlayEl = screen.getByTestId("block-hover-overlay");
+    await expect.element(overlayEl).toHaveAttribute("data-layout", "medium");
+
+    const overlayNode = screen.container.querySelector<HTMLElement>(
+      '[data-testid="block-hover-overlay"]',
+    )!;
+    const inlineDetailsNode = screen.container.querySelector<HTMLElement>(
+      '[data-thread-details-panel="inline"]',
+    )!;
+    expect(overlayNode.getBoundingClientRect().right).toBeLessThanOrEqual(
+      inlineDetailsNode.getBoundingClientRect().left,
+    );
+
+    await screen.rerender(<CanvasObstacleHarness showInlineDetails={false} />);
+    await userEvent.hover(screen.getByTestId("user-paragraph"));
+    await userEvent.hover(screen.getByTestId("first-paragraph"));
+    await expect
+      .element(screen.getByTestId("block-hover-overlay"))
+      .toHaveAttribute("data-layout", "wide");
   });
 });
