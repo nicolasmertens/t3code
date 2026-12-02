@@ -2,7 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { DesktopRevealMediaResult, ManagedPolicyLimits } from "@t3tools/contracts";
-import { EDITORS, REMOTE_CAPABLE_EDITOR_IDS } from "@t3tools/contracts";
+import { DesktopBrowserAppSchema, EDITORS, REMOTE_CAPABLE_EDITOR_IDS } from "@t3tools/contracts";
 import { resolveEditorCommand } from "@t3tools/shared/editor";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makePathDirectoryListings, PathDirectoryListings } from "@t3tools/shared/shell";
@@ -12,6 +12,7 @@ import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { vi } from "vite-plus/test";
@@ -39,9 +40,12 @@ import * as ElectronShell from "../../electron/ElectronShell.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
+import * as DesktopBrowsers from "../../shell/DesktopBrowsers.ts";
 import {
   getLocalEnvironmentBootstraps,
   installRelayTelemetryEnabled,
+  listBrowsers,
+  openUrlInBrowser,
   pickProjectFavicon,
   probeRemoteEditors,
   readMedia,
@@ -825,6 +829,56 @@ describe("probeRemoteEditors PATH scan", () => {
         .filter((entry) => entry.length > 0)
         .map((entry) => reads.get(entry) ?? 0);
       assert.strictEqual(Math.max(...pathReads), platform === "win32" ? 1 : 0);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+});
+
+const decodeDesktopBrowsers = Schema.decodeUnknownEffect(Schema.Array(DesktopBrowserAppSchema));
+
+describe("listBrowsers and openUrlInBrowser", () => {
+  it.effect("lists browsers from the desktop host and rejects unsafe URLs", () =>
+    Effect.gen(function* () {
+      DesktopBrowsers.clearBrowserDiscoveryCacheForTests();
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-window-browsers-" });
+      const binDir = path.join(root, "bin");
+      yield* fs.makeDirectory(binDir, { recursive: true });
+      const chromeBin = path.join(binDir, "google-chrome");
+      yield* fs.writeFileString(chromeBin, "#!/bin/sh\n");
+      yield* fs.chmod(chromeBin, 0o755);
+
+      const openedExternal: string[] = [];
+      const envLayer = Layer.mergeAll(
+        Layer.succeed(HostProcess.Platform, "linux"),
+        Layer.succeed(HostProcess.HomeDirectory, root),
+        Layer.succeed(HostProcess.Environment, { HOME: root, PATH: binDir }),
+        Layer.succeed(ElectronShell.ElectronShell, {
+          openExternal: (url) => {
+            openedExternal.push(String(url));
+            return Effect.succeed(true);
+          },
+          openSystemSettings: () => Effect.succeed(true),
+          copyText: () => Effect.void,
+          showItemInFolder: () => Effect.void,
+        }),
+      );
+
+      const rawBrowsers = yield* listBrowsers.handler(undefined).pipe(Effect.provide(envLayer));
+      const browsers = yield* decodeDesktopBrowsers(rawBrowsers);
+      assert.isTrue(browsers.some((browser) => browser.id === "chrome"));
+
+      const rejected = yield* openUrlInBrowser
+        .handler({ url: "file:///etc/passwd" })
+        .pipe(Effect.provide(envLayer));
+      assert.isFalse(rejected);
+      assert.deepEqual(openedExternal, []);
+
+      const delegated = yield* openUrlInBrowser
+        .handler({ url: "https://example.com" })
+        .pipe(Effect.provide(envLayer));
+      assert.isTrue(delegated);
+      assert.deepEqual(openedExternal, ["https://example.com/"]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

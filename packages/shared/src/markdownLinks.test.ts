@@ -5,6 +5,7 @@ import { extractMarkdownLinkHrefs, resolveMarkdownFileLinkTarget } from "./markd
 
 import {
   inlineCodeFilePathCandidate,
+  inlineCodeWebUrlCandidate,
   isMarkdownFileLinkLabel,
   parseMarkdownFileLink,
 } from "./markdownLinks.ts";
@@ -65,6 +66,31 @@ describe("inlineCodeFilePathCandidate", () => {
     ["/Users/me/notes with spaces.md", "/Users/me/notes with spaces.md"],
   ])("distinguishes file paths from code and hostnames in %s", (source, candidate) => {
     expect(inlineCodeFilePathCandidate(source)).toBe(candidate);
+  });
+});
+
+describe("inlineCodeWebUrlCandidate", () => {
+  it.each([
+    [
+      "https://voicelab.nicolasmertens.com/record/lhbBqySQskxLdPSjnKqb9is66ogJs79g",
+      "https://voicelab.nicolasmertens.com/record/lhbBqySQskxLdPSjnKqb9is66ogJs79g",
+    ],
+    ["http://localhost:3000/api?a=1#hash", "http://localhost:3000/api?a=1#hash"],
+    ["  https://example.com/a  ", "https://example.com/a"],
+    ["https://en.wikipedia.org/wiki/Foo_(bar)", "https://en.wikipedia.org/wiki/Foo_(bar)"],
+    ["curl https://example.com", null],
+    ["https://api.example.com/users/{id}", null],
+    ["https://<host>/path", null],
+    ["https://example.com/...", null],
+    ["https://example.com/…", null],
+    ["javascript:alert(1)", null],
+    ["file:///etc/passwd", null],
+    ["mailto:a@b.com", null],
+    ["example.com/foo", null],
+    ["https://", null],
+    ["src/foo.ts", null],
+  ])("classifies %s as %s", (source, candidate) => {
+    expect(inlineCodeWebUrlCandidate(source)).toBe(candidate);
   });
 });
 
