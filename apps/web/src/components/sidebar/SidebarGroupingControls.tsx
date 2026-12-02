@@ -2,6 +2,7 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import {
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
+  FilterXIcon,
   FolderKanbanIcon,
   LayersIcon,
   ListIcon,
@@ -197,12 +198,15 @@ export function SidebarTriageFilterBar(props: {
   };
   showTriageChips?: boolean | undefined;
   activeTagFilter?: string | null | undefined;
+  excludedTagScopeLabel?: string | null | undefined;
   onFilterChange: (filter: SidebarTriageFilter) => void;
   onClearTagFilter?: (() => void) | undefined;
+  onClearExcludedTagScope?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const showTriageChips = props.showTriageChips ?? true;
   const activeTagFilter = props.activeTagFilter?.trim() || null;
+  const excludedTagScopeLabel = props.excludedTagScopeLabel?.trim() || null;
   const chips: Array<{
     readonly id: SidebarTriageFilter;
     readonly label: string;
@@ -245,8 +249,9 @@ export function SidebarTriageFilterBar(props: {
       : []),
   ];
 
-  // If only "All" would show (no attention, done, no-project items, or tag filter), keep the header quiet.
-  if (chips.length <= 1 && activeTagFilter === null) return null;
+  // If only "All" would show (no attention, done, no-project items, tag filter, or excluded tags), keep the header quiet.
+  const showTriageRow = chips.length > 1 || activeTagFilter !== null;
+  if (!showTriageRow && excludedTagScopeLabel === null) return null;
 
   return (
     <div
@@ -255,44 +260,46 @@ export function SidebarTriageFilterBar(props: {
       aria-label={gt("Filter queue")}
       className="mt-1.5 flex flex-wrap items-center gap-1"
     >
-      {chips.map((chip) => {
-        const active =
-          chip.id === "all"
-            ? props.filter === "all" && activeTagFilter === null
-            : props.filter === chip.id;
-        return (
-          <button
-            key={chip.id}
-            type="button"
-            data-testid={`sidebar-triage-chip-${chip.id}`}
-            aria-pressed={active}
-            onClick={() => {
-              if (chip.id === "all") {
-                props.onFilterChange("all");
-                props.onClearTagFilter?.();
-                return;
-              }
-              props.onFilterChange(active ? "all" : chip.id);
-            }}
-            className={cn(
-              "inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-2xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-              active
-                ? "border-sidebar-foreground bg-sidebar-foreground text-sidebar"
-                : "border-sidebar-border/80 bg-transparent text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
-            )}
-          >
-            {!active && chip.tone === "warning" ? (
-              <span className="size-1.5 rounded-full bg-warning" aria-hidden />
-            ) : !active && chip.tone === "success" ? (
-              <span className="size-1.5 rounded-full bg-success" aria-hidden />
-            ) : null}
-            <span>{chip.label}</span>
-            <span className={cn("text-3xs tabular-nums", active ? "opacity-80" : "opacity-70")}>
-              {chip.count}
-            </span>
-          </button>
-        );
-      })}
+      {showTriageRow
+        ? chips.map((chip) => {
+            const active =
+              chip.id === "all"
+                ? props.filter === "all" && activeTagFilter === null
+                : props.filter === chip.id;
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                data-testid={`sidebar-triage-chip-${chip.id}`}
+                aria-pressed={active}
+                onClick={() => {
+                  if (chip.id === "all") {
+                    props.onFilterChange("all");
+                    props.onClearTagFilter?.();
+                    return;
+                  }
+                  props.onFilterChange(active ? "all" : chip.id);
+                }}
+                className={cn(
+                  "inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-2xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                  active
+                    ? "border-sidebar-foreground bg-sidebar-foreground text-sidebar"
+                    : "border-sidebar-border/80 bg-transparent text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
+                )}
+              >
+                {!active && chip.tone === "warning" ? (
+                  <span className="size-1.5 rounded-full bg-warning" aria-hidden />
+                ) : !active && chip.tone === "success" ? (
+                  <span className="size-1.5 rounded-full bg-success" aria-hidden />
+                ) : null}
+                <span>{chip.label}</span>
+                <span className={cn("text-3xs tabular-nums", active ? "opacity-80" : "opacity-70")}>
+                  {chip.count}
+                </span>
+              </button>
+            );
+          })
+        : null}
       {activeTagFilter !== null ? (
         <button
           type="button"
@@ -304,6 +311,20 @@ export function SidebarTriageFilterBar(props: {
         >
           <TagIcon className="size-2.5 shrink-0" aria-hidden />
           <span className="max-w-28 truncate">{activeTagFilter}</span>
+          <XIcon className="size-2.5 shrink-0 opacity-75" aria-hidden />
+        </button>
+      ) : null}
+      {excludedTagScopeLabel !== null ? (
+        <button
+          type="button"
+          data-testid="sidebar-triage-chip-excluded-tags"
+          aria-pressed
+          aria-label={gt("Clear excluded tag filter: {label}", { label: excludedTagScopeLabel })}
+          onClick={() => props.onClearExcludedTagScope?.()}
+          className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border border-sidebar-foreground bg-sidebar-foreground px-2 py-0.5 text-2xs font-medium text-sidebar transition-colors outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          <FilterXIcon className="size-2.5 shrink-0" aria-hidden />
+          <span className="max-w-36 truncate">{excludedTagScopeLabel}</span>
           <XIcon className="size-2.5 shrink-0 opacity-75" aria-hidden />
         </button>
       ) : null}

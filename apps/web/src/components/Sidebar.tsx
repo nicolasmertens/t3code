@@ -77,6 +77,7 @@ import {
   ChevronDownIcon,
   FolderIcon,
   FolderPlusIcon,
+  MinusIcon,
   PlusIcon,
   SettingsIcon,
   TagIcon,
@@ -193,12 +194,16 @@ import { ProjectRowActions } from "./ProjectComboboxRow";
 import { ProjectTagInlineEditor } from "./sidebar/ProjectTagInlineEditor";
 import {
   collectProjectTagSummaries,
+  collectUntaggedProjectKeys,
   normalizeProjectTags,
   projectMatchesScopeSearchQuery,
   resolveActiveProjectTag,
   resolveActiveProjectTags,
   resolveEffectiveProjectTags,
+  resolveExcludedProjectKeys,
+  resolveExcludedProjectTags,
   suggestProjectTagBundles,
+  type ProjectTagExclusion,
 } from "@t3tools/client-runtime/state/project-tags";
 import {
   buildDraftActionMenuItems,
@@ -404,6 +409,7 @@ const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Ma
 const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
 const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 const EMPTY_PROJECT_TAGS: readonly string[] = Object.freeze([]);
+const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
 
 const SETTLED_TAIL_INITIAL_COUNT = 10;
 const SETTLED_TAIL_PAGE_COUNT = 25;
@@ -428,6 +434,8 @@ interface SidebarThreadPartitionInput {
   readonly threads: readonly EnvironmentThreadShell[];
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly scopedThreadTags: ReadonlySet<string> | null;
+  readonly excludedProjectKeys: ReadonlySet<string> | null;
+  readonly excludedThreadTags: ReadonlySet<string> | null;
   readonly threadTagFilter: string | null;
   readonly effectiveTagsByProjectRefKey: ReadonlyMap<string, readonly string[]>;
   readonly scratchProjectKeys: ReadonlySet<string>;
@@ -499,6 +507,9 @@ function useSidebarThreads(input: {
   readonly projectScopeKey: string | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly scopedThreadTags: ReadonlySet<string> | null;
+  readonly excludedProjectKeys: ReadonlySet<string> | null;
+  readonly excludedThreadTags: ReadonlySet<string> | null;
+  readonly includedProjectKeysForSettled: ReadonlySet<string> | null;
   readonly threadTagFilter: string | null;
   readonly effectiveTagsByProjectRefKey: ReadonlyMap<string, readonly string[]>;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
@@ -523,6 +534,9 @@ function useSidebarThreads(input: {
     projectScopeKey,
     scopedProjectKeys,
     scopedThreadTags,
+    excludedProjectKeys,
+    excludedThreadTags,
+    includedProjectKeysForSettled,
     threadTagFilter,
     effectiveTagsByProjectRefKey,
     serverConfigs,
@@ -587,6 +601,8 @@ function useSidebarThreads(input: {
     threads,
     scopedProjectKeys,
     scopedThreadTags,
+    excludedProjectKeys,
+    excludedThreadTags,
     threadTagFilter,
     effectiveTagsByProjectRefKey,
     scratchProjectKeys,
@@ -618,9 +634,11 @@ function useSidebarThreads(input: {
           localLastVisitedAtById,
         );
   const olderSettledProjectKeys =
-    scopedProjectKeys !== null && scopedThreadTags !== null && scopedThreadTags.size > 0
-      ? new Set([...scopedProjectKeys, ...scratchProjectKeys])
-      : scopedProjectKeys;
+    scopedProjectKeys !== null
+      ? scopedThreadTags !== null && scopedThreadTags.size > 0
+        ? new Set([...scopedProjectKeys, ...scratchProjectKeys])
+        : scopedProjectKeys
+      : includedProjectKeysForSettled;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: olderSettledScopes([...serverConfigs.keys()], olderSettledProjectKeys),
@@ -630,7 +648,7 @@ function useSidebarThreads(input: {
   const listedSettledThreads = settledThreads.filter(olderSettledShelf.isListed);
   useOlderSettledShelfGrowth(olderSettledShelf, listedSettledThreads);
   const settledCount =
-    threadTagFilter !== null
+    threadTagFilter !== null || (excludedThreadTags !== null && excludedThreadTags.size > 0)
       ? settledThreads.length
       : settledThreads.length + olderSettledShelf.unloadedCount(partition.visibleThreads);
   const visibleSettledThreads = (() => {
@@ -902,6 +920,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     threads,
     scopedProjectKeys,
     scopedThreadTags,
+    excludedProjectKeys,
+    excludedThreadTags,
     scratchProjectKeys,
     delegatedUnderParent,
     serverConfigs,
@@ -912,6 +932,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   const preciseNow = new Date().toISOString();
   const visible = filterSidebarV2VisibleThreads(threads, scopedProjectKeys, delegatedUnderParent, {
     scopedThreadTags,
+    excludedProjectKeys,
+    excludedThreadTags,
     scratchProjectKeys,
     threadTagFilter: input.threadTagFilter,
     effectiveTagsByProjectRefKey: input.effectiveTagsByProjectRefKey,
@@ -1332,6 +1354,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const projectGroupsRef = useRef(projectGroups);
   const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
+  const persistedProjectTagExclusion = useUiStateStore((store) => store.sidebarProjectTagExclusion);
+  const setPersistedProjectTagExclusion = useUiStateStore(
+    (store) => store.setSidebarProjectTagExclusion,
+  );
+  const togglePersistedExcludedProjectTag = useUiStateStore(
+    (store) => store.toggleSidebarExcludedProjectTag,
+  );
   const sidebarProjectScopeActiveOnly = useUiStateStore(
     (store) => store.sidebarProjectScopeActiveOnly,
   );
@@ -1424,6 +1453,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setPersistedProjectScopeKeys(keys);
     scrollSidebarToTop(sidebarContentRef.current);
   };
+  const setProjectTagExclusion = (exclusion: ProjectTagExclusion | null) => {
+    clearSelection();
+    setPersistedProjectTagExclusion(exclusion);
+    scrollSidebarToTop(sidebarContentRef.current);
+  };
   // A scope whose project is gone reads as all projects once every snapshot has
   // loaded. The stored keys are left alone, so the scope returns with its project.
   // An archived project's scope reads as all projects, matching the menu.
@@ -1510,6 +1544,38 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     chosenActiveScopeTags.length > 0
       ? new Set(chosenActiveScopeTags.map((tag) => tag.toLowerCase()))
       : null;
+  const untaggedProjectKeys = collectUntaggedProjectKeys(
+    tagCandidates,
+    tagsByProjectKey,
+    projectTagAutoRules,
+  );
+  const chosenExcludedProjectTags = resolveExcludedProjectTags(
+    persistedProjectTagExclusion,
+    tagSummaries,
+  );
+  const allProjectTagCandidates = projectGroups.map(projectSnapshotToTagCandidate);
+  const chosenExcludedProjectGroupKeySet = resolveExcludedProjectKeys(
+    allProjectTagCandidates,
+    tagsByProjectKey,
+    projectTagAutoRules,
+    chosenExcludedProjectTags,
+  );
+  const chosenExcludedProjectRefKeys =
+    chosenExcludedProjectGroupKeySet.size > 0
+      ? new Set(
+          projectGroups
+            .filter((project) => chosenExcludedProjectGroupKeySet.has(project.projectKey))
+            .flatMap((project) =>
+              project.memberProjectRefs.map(
+                (projectRef) => `${projectRef.environmentId}:${projectRef.projectId}`,
+              ),
+            ),
+        )
+      : null;
+  const chosenExcludedThreadTags =
+    chosenExcludedProjectTags.length > 0
+      ? new Set(chosenExcludedProjectTags.map((tag) => tag.toLowerCase()))
+      : null;
   const nonSettledProjectRefKeys = new Set<string>();
   for (const thread of listedThreadsWithPendingTags) {
     if (thread.archivedAt !== null) continue;
@@ -1549,6 +1615,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     isSearching: isSearchingThreads,
     scopedProjectKeys: chosenScopeProjectKeys,
     scopedThreadTags: chosenScopedThreadTags,
+    excludedProjectKeys: chosenExcludedProjectRefKeys,
+    excludedThreadTags: chosenExcludedThreadTags,
     scratchProjectKeys,
     delegatedUnderParent,
     findThread: (key) =>
@@ -1557,13 +1625,44 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const projectScopeKeys = revealWidensScope ? [] : chosenProjectScopeKeys;
   const activeScopeTags = revealWidensScope ? [] : chosenActiveScopeTags;
   const scopedThreadTags = revealWidensScope ? null : chosenScopedThreadTags;
-  const projectScopeKey = projectScopeKeys.length === 0 ? null : projectScopeKeys.join("\n");
-  const toggleProjectScopeKey = (key: string) =>
+  const projectTagExclusion = revealWidensScope ? null : persistedProjectTagExclusion;
+  const excludedProjectTags = revealWidensScope ? [] : chosenExcludedProjectTags;
+  const isUntaggedExclusion =
+    projectTagExclusion?.mode === "untagged" && excludedProjectTags.length > 0;
+  const isExplicitTagsExclusion =
+    projectTagExclusion?.mode === "tags" && excludedProjectTags.length > 0;
+  const hasActiveProjectTagExclusion = isUntaggedExclusion || isExplicitTagsExclusion;
+  const excludedProjectGroupKeySet = revealWidensScope
+    ? EMPTY_STRING_SET
+    : chosenExcludedProjectGroupKeySet;
+  const excludedProjectRefKeys = revealWidensScope ? null : chosenExcludedProjectRefKeys;
+  const excludedThreadTags = revealWidensScope ? null : chosenExcludedThreadTags;
+  const excludedTagLowerSet = new Set(excludedProjectTags.map((tag) => tag.toLowerCase()));
+  const projectScopeKey =
+    projectScopeKeys.length > 0
+      ? projectScopeKeys.join("\n")
+      : isUntaggedExclusion
+        ? "exclude:__untagged__"
+        : isExplicitTagsExclusion
+          ? `exclude:${excludedProjectTags.map((tag) => tag.toLowerCase()).join("\n")}`
+          : null;
+  const toggleProjectScopeKey = (key: string) => {
+    const baseKeys = hasActiveProjectTagExclusion
+      ? scopeGroups
+          .filter((group) => !group.isScratch && !excludedProjectGroupKeySet.has(group.projectKey))
+          .map((group) => group.projectKey)
+      : projectScopeKeys;
     setProjectScopeKeys(
-      projectScopeKeys.includes(key)
-        ? projectScopeKeys.filter((candidate) => candidate !== key)
-        : [...projectScopeKeys, key],
+      baseKeys.includes(key)
+        ? baseKeys.filter((candidate) => candidate !== key)
+        : [...baseKeys, key],
     );
+  };
+  const toggleExcludedProjectTag = (tag: string) => {
+    clearSelection();
+    togglePersistedExcludedProjectTag(tag, allKnownProjectTags);
+    scrollSidebarToTop(sidebarContentRef.current);
+  };
   // The widened scope outlives the reveal, so it is written back to the persisted
   // scope. Route changes arrive from history, links and the palette, and only this
   // component holds the project groups that decide a widening, so no single
@@ -1611,11 +1710,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             projectScopeFilter.contains({ label: text }, q, (candidate) => candidate.label),
           ),
         );
+  const untaggedLabel = gt("Untagged");
+  const showUntaggedPill =
+    tagSummaries.length > 0 &&
+    (trimmedScopeQuery.length === 0 ||
+      projectMatchesScopeSearchQuery(untaggedLabel, [untaggedLabel], trimmedScopeQuery, (text, q) =>
+        projectScopeFilter.contains({ label: text }, q, (candidate) => candidate.label),
+      ));
+  const excludedTagScopeLabel = isUntaggedExclusion
+    ? untaggedLabel
+    : isExplicitTagsExclusion
+      ? gt("Except {tags}", { tags: excludedProjectTags.join(", ") })
+      : null;
   const editingTagsProject = editingTagsProjectKey
     ? (projectGroupByScopeKey.get(editingTagsProjectKey) ?? null)
     : null;
   const selectedProjectScopeItem =
-    projectScopeKeys.length > 1
+    projectScopeKeys.length > 1 || hasActiveProjectTagExclusion
       ? null
       : (projectScopeItems.find((item) => item.value === (projectScopeKeys[0] ?? "all")) ??
         projectScopeItems.find((item) => item.value === "all")!);
@@ -1647,12 +1758,29 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
+  const unexcludedProjectGroups = hasActiveProjectTagExclusion
+    ? projectGroups.filter((project) => !excludedProjectGroupKeySet.has(project.projectKey))
+    : null;
+  const unexcludedProjectRefs = unexcludedProjectGroups
+    ? unexcludedProjectGroups.flatMap((project) => project.memberProjectRefs)
+    : null;
+  const includedProjectKeysForSettled = unexcludedProjectRefs
+    ? new Set(
+        unexcludedProjectRefs.map(
+          (projectRef) => `${projectRef.environmentId}:${projectRef.projectId}`,
+        ),
+      )
+    : null;
   const threadSearch = useThreadSearch(
     connectedEnvironmentIds,
     threadSearchQuery,
-    scopedProjectGroups.length === 0
-      ? {}
-      : { projectIds: scopedProjectRefs.map((projectRef) => projectRef.projectId) },
+    scopedProjectGroups.length > 0
+      ? { projectIds: scopedProjectRefs.map((projectRef) => projectRef.projectId) }
+      : hasActiveProjectTagExclusion &&
+          unexcludedProjectRefs !== null &&
+          unexcludedProjectRefs.length > 0
+        ? { projectIds: unexcludedProjectRefs.map((projectRef) => projectRef.projectId) }
+        : {},
   );
   const routeDraftIdForRows = routeTarget?.kind === "draft" ? routeTarget.draftId : null;
   const draftTerminalLabels = useDraftTerminalLabels();
@@ -1675,6 +1803,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           tags: session.tags,
           scopedProjectKeys,
           scopedThreadTags,
+          excludedProjectKeys: excludedProjectRefKeys,
+          excludedThreadTags,
           scratchProjectKeys,
         })
       ) {
@@ -1754,7 +1884,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       ? null
       : scopedProjectGroups.length === 0
         ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
+          [
+            ...scopeGroups.filter((group) => !excludedProjectGroupKeySet.has(group.projectKey)),
+            ...projectGroups.filter(
+              (project) => project.archived && !excludedProjectGroupKeySet.has(project.projectKey),
+            ),
+          ]
         : activeScopeTags.length > 0
           ? [
               ...scopedProjectGroups,
@@ -1812,6 +1947,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectScopeKey,
     scopedProjectKeys,
     scopedThreadTags,
+    excludedProjectKeys: excludedProjectRefKeys,
+    excludedThreadTags,
+    includedProjectKeysForSettled,
     threadTagFilter: sidebarThreadTagFilter,
     effectiveTagsByProjectRefKey,
     serverConfigs,
@@ -1831,7 +1969,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0
         ? scopedProjectGroupKeySet.has(group.projectKey)
-        : group.pinned && !group.archived,
+        : group.pinned && !group.archived && !excludedProjectGroupKeySet.has(group.projectKey),
   });
 
   const remoteQueuePreferencesUpdate = resolveRemoteSidebarQueuePreferencesUpdate(
@@ -2106,6 +2244,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     draftTerminalLabels,
     {
       scopedThreadTags,
+      excludedProjectKeys: excludedProjectRefKeys,
+      excludedThreadTags,
       scratchProjectKeys,
       threadTagFilter: sidebarThreadTagFilter,
       effectiveTagsByProjectRefKey,
@@ -4310,12 +4450,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 />
               }
               triageBar={
-                !isSearchingThreads && (isGroupedMode || sidebarThreadTagFilter !== null) ? (
+                !isSearchingThreads &&
+                (isGroupedMode ||
+                  sidebarThreadTagFilter !== null ||
+                  hasActiveProjectTagExclusion) ? (
                   <SidebarTriageFilterBar
                     filter={triageFilter}
                     counts={triageCounts}
                     showTriageChips={isGroupedMode}
                     activeTagFilter={sidebarThreadTagFilter}
+                    excludedTagScopeLabel={excludedTagScopeLabel}
                     onFilterChange={(nextFilter) => {
                       setTriageFilter(nextFilter);
                       if (nextFilter === "all" && sidebarThreadTagFilter !== null) {
@@ -4323,6 +4467,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       }
                     }}
                     onClearTagFilter={() => setSidebarThreadTagFilter(null)}
+                    onClearExcludedTagScope={() => setProjectScopeKeys([])}
                   />
                 ) : null
               }
@@ -4372,16 +4517,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   <ComboboxTrigger
                     render={
                       <SidebarHeaderIconButton
+                        data-active={hasActiveProjectTagExclusion ? "true" : undefined}
                         label={
-                          activeProjectTag
-                            ? gt("Projects: {projects}", { projects: activeProjectTag })
-                            : scopedProjectGroups.length > 0
-                              ? gt("Projects: {projects}", {
-                                  projects: scopedProjectGroups
-                                    .map((project) => project.displayName)
-                                    .join(", "),
+                          isUntaggedExclusion
+                            ? gt("Projects: Untagged")
+                            : isExplicitTagsExclusion
+                              ? gt("Projects: Excluding {tags}", {
+                                  tags: excludedProjectTags.join(", "),
                                 })
-                              : gt("Projects")
+                              : activeProjectTag
+                                ? gt("Projects: {projects}", { projects: activeProjectTag })
+                                : scopedProjectGroups.length > 0
+                                  ? gt("Projects: {projects}", {
+                                      projects: scopedProjectGroups
+                                        .map((project) => project.displayName)
+                                        .join(", "),
+                                    })
+                                  : gt("Projects")
                         }
                       />
                     }
@@ -4404,6 +4556,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     ) : scopedProjectGroups[0] ? (
                       <span className="flex shrink-0">
                         <ProjectFavicon project={scopedProjectGroups[0]} className="size-4" />
+                      </span>
+                    ) : hasActiveProjectTagExclusion ? (
+                      <span className="relative flex shrink-0">
+                        <FolderIcon className="size-4 text-sidebar-foreground" />
+                        <span
+                          aria-hidden
+                          className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-primary ring-2 ring-sidebar"
+                        />
                       </span>
                     ) : (
                       <FolderIcon className="size-4" />
@@ -4518,19 +4678,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           </div>
                         ) : null}
                         {visibleTagSummaries.length > 0 ||
+                        showUntaggedPill ||
                         hasSettledOnlyProjects ||
                         sidebarProjectScopeActiveOnly ? (
                           <div
                             className="flex flex-wrap items-center gap-1 border-b border-border/60 px-2.5 py-2"
                             onPointerDown={(event) => event.stopPropagation()}
                           >
-                            {visibleTagSummaries.length > 0 ? (
+                            {visibleTagSummaries.length > 0 || showUntaggedPill ? (
                               <button
                                 type="button"
-                                aria-pressed={projectScopeKeys.length === 0}
+                                aria-pressed={
+                                  projectScopeKeys.length === 0 && !hasActiveProjectTagExclusion
+                                }
                                 className={cn(
                                   "inline-flex cursor-pointer items-center rounded-md border px-2 py-0.5 text-2xs font-medium transition-colors",
-                                  projectScopeKeys.length === 0
+                                  projectScopeKeys.length === 0 && !hasActiveProjectTagExclusion
                                     ? "border-primary bg-primary text-primary-foreground"
                                     : "border-border bg-secondary text-secondary-foreground hover:border-ring",
                                 )}
@@ -4551,6 +4714,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 !isExactBundleActive &&
                                 summary.projectKeys.length > 0 &&
                                 summary.projectKeys.every((key) => projectScopeKeys.includes(key));
+                              const isExplicitlyExcluded =
+                                isExplicitTagsExclusion &&
+                                excludedTagLowerSet.has(summary.tag.toLowerCase());
                               return (
                                 <Tooltip key={summary.tag}>
                                   <TooltipTrigger
@@ -4558,18 +4724,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                       <button
                                         type="button"
                                         aria-pressed={isExactBundleActive || allIncluded}
+                                        data-excluded={isExplicitlyExcluded ? "true" : undefined}
+                                        data-project-tag-pill={summary.tag}
                                         className={cn(
                                           "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-2xs font-medium transition-colors",
                                           isExactBundleActive
                                             ? "border-primary bg-primary text-primary-foreground"
                                             : allIncluded
                                               ? "border-ring bg-accent text-accent-foreground"
-                                              : "border-border bg-secondary text-secondary-foreground hover:border-ring",
+                                              : isExplicitlyExcluded
+                                                ? "border-destructive/45 bg-destructive/10 text-destructive hover:border-destructive"
+                                                : "border-border bg-secondary text-secondary-foreground hover:border-ring",
                                         )}
                                         onPointerDown={(event) => event.stopPropagation()}
                                         onClick={(event) => {
                                           event.stopPropagation();
+                                          if (event.altKey) {
+                                            toggleExcludedProjectTag(summary.tag);
+                                            return;
+                                          }
                                           if (event.shiftKey || event.metaKey || event.ctrlKey) {
+                                            if (isUntaggedExclusion || isExplicitlyExcluded) {
+                                              toggleExcludedProjectTag(summary.tag);
+                                              return;
+                                            }
                                             const includesAll = summary.projectKeys.every((key) =>
                                               projectScopeKeys.includes(key),
                                             );
@@ -4592,20 +4770,113 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                             open: false,
                                           });
                                         }}
+                                        onContextMenu={(event) => {
+                                          event.preventDefault();
+                                          event.stopPropagation();
+                                          toggleExcludedProjectTag(summary.tag);
+                                        }}
                                       >
-                                        <span className="truncate">{summary.tag}</span>
+                                        {isExplicitlyExcluded ? (
+                                          <MinusIcon className="size-2.5 shrink-0" aria-hidden />
+                                        ) : null}
+                                        <span
+                                          className={cn(
+                                            "truncate",
+                                            isExplicitlyExcluded && "line-through",
+                                          )}
+                                        >
+                                          {summary.tag}
+                                        </span>
                                         <span className="opacity-75">({summary.count})</span>
                                       </button>
                                     }
                                   />
                                   <TooltipPopup side="bottom">
-                                    {gt("Click to filter by {tag}; Shift-click to combine", {
-                                      tag: summary.tag,
-                                    })}
+                                    {isExplicitlyExcluded
+                                      ? gt(
+                                          "Click to filter by {tag}; Alt-click or right-click to stop excluding",
+                                          {
+                                            tag: summary.tag,
+                                          },
+                                        )
+                                      : gt(
+                                          "Click to filter by {tag}; Shift-click to combine; Alt-click or right-click to exclude",
+                                          {
+                                            tag: summary.tag,
+                                          },
+                                        )}
                                   </TooltipPopup>
                                 </Tooltip>
                               );
                             })}
+                            {showUntaggedPill ? (
+                              <Tooltip>
+                                <TooltipTrigger
+                                  render={
+                                    <button
+                                      type="button"
+                                      data-testid="project-scope-untagged-pill"
+                                      aria-pressed={isUntaggedExclusion}
+                                      className={cn(
+                                        "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-2xs font-medium transition-colors",
+                                        isUntaggedExclusion
+                                          ? "border-primary bg-primary text-primary-foreground"
+                                          : "border-border bg-secondary text-secondary-foreground hover:border-ring",
+                                      )}
+                                      onPointerDown={(event) => event.stopPropagation()}
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        if (event.shiftKey || event.metaKey || event.ctrlKey) {
+                                          if (
+                                            activeScopeTags.length > 0 &&
+                                            projectScopeKeys.every((key) =>
+                                              tagSummaries.some(
+                                                (summary) =>
+                                                  activeScopeTags.some(
+                                                    (tag) =>
+                                                      tag.toLowerCase() ===
+                                                      summary.tag.toLowerCase(),
+                                                  ) && summary.projectKeys.includes(key),
+                                              ),
+                                            )
+                                          ) {
+                                            const activeLower = new Set(
+                                              activeScopeTags.map((tag) => tag.toLowerCase()),
+                                            );
+                                            const otherTags = allKnownProjectTags.filter(
+                                              (tag) => !activeLower.has(tag.toLowerCase()),
+                                            );
+                                            setProjectTagExclusion(
+                                              otherTags.length > 0
+                                                ? { mode: "tags", tags: otherTags }
+                                                : null,
+                                            );
+                                          } else {
+                                            setProjectTagExclusion({ mode: "untagged" });
+                                          }
+                                          return;
+                                        }
+                                        setProjectTagExclusion({ mode: "untagged" });
+                                        dispatchProjectScopeMenu({
+                                          type: "open-changed",
+                                          open: false,
+                                        });
+                                      }}
+                                    >
+                                      <span className="truncate">{untaggedLabel}</span>
+                                      {untaggedProjectKeys.length > 0 ? (
+                                        <span className="opacity-75">
+                                          ({untaggedProjectKeys.length})
+                                        </span>
+                                      ) : null}
+                                    </button>
+                                  }
+                                />
+                                <TooltipPopup side="bottom">
+                                  {gt("Show projects and threads without any project tag")}
+                                </TooltipPopup>
+                              </Tooltip>
+                            ) : null}
                             {hasSettledOnlyProjects || sidebarProjectScopeActiveOnly ? (
                               <Tooltip>
                                 <TooltipTrigger
@@ -4660,8 +4931,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           ? (effectiveTagsByProjectKey.get(project.projectKey) ?? [])
                           : [];
                         const isSelected = project
-                          ? projectScopeKeys.includes(item.value)
-                          : projectScopeKeys.length === 0;
+                          ? hasActiveProjectTagExclusion
+                            ? !project.isScratch &&
+                              !excludedProjectGroupKeySet.has(project.projectKey)
+                            : projectScopeKeys.includes(item.value)
+                          : projectScopeKeys.length === 0 && !hasActiveProjectTagExclusion;
                         return (
                           <ComboboxItem
                             key={item.value}
@@ -4893,7 +5167,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             workingThreads.length +
             snoozedThreads.length ===
             0 &&
-          (settledCount === 0 || scopedProjectGroups.length > 0) ? (
+          (settledCount === 0 || scopedProjectGroups.length > 0 || hasActiveProjectTagExclusion) ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
               {projects.length === 0 ? (
                 <>
@@ -4923,6 +5197,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     className="inline-flex cursor-pointer items-center rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
                   >
                     <T>Show all</T>
+                  </button>
+                </>
+              ) : hasActiveProjectTagExclusion ? (
+                <>
+                  <span>
+                    {isUntaggedExclusion
+                      ? settledCount > 0
+                        ? gt("No active untagged threads")
+                        : gt("No untagged threads yet")
+                      : settledCount > 0
+                        ? gt("No active threads outside excluded tags")
+                        : gt("No threads outside excluded tags yet")}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setProjectScopeKeys([])}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+                  >
+                    <T>Show all projects</T>
                   </button>
                 </>
               ) : scopedProjectGroups.length > 0 ? (

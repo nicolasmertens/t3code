@@ -2109,3 +2109,89 @@ describe("threadMatchesTagFilter & filterSidebarV2VisibleThreads with threadTagF
     expect(visible.map((t) => t.id)).toEqual(["proj-match", "thread-match-case", "scratch-match"]);
   });
 });
+
+describe("filterSidebarV2VisibleThreads and resolveSidebarRouteReveal with tag exclusions", () => {
+  const env = EnvironmentId.make("local");
+  const makeThread = (id: string, projectId: string, tags?: string[]) => ({
+    id: ThreadId.make(id),
+    projectId: ProjectId.make(projectId),
+    environmentId: env,
+    archivedAt: null,
+    lineage: { rootThreadId: ThreadId.make(id), parentThreadId: null, relationshipToParent: null },
+    ...(tags ? { tags } : {}),
+  });
+
+  it("excludes projects in excludedProjectKeys and threads carrying excludedThreadTags while keeping untagged and unrelated threads", () => {
+    const excludedProjectKeys = new Set([`${env}:fleet-1`, `${env}:mrtns-1`]);
+    const excludedThreadTags = new Set(["fleet", "mrtns"]);
+    const threads = [
+      makeThread("fleet-thread", "fleet-1"),
+      makeThread("mrtns-thread", "mrtns-1"),
+      makeThread("step48-thread", "step48-1"),
+      makeThread("untagged-project-thread", "misc-project"),
+      makeThread("non-scratch-with-excluded-tag", "misc-project", ["MRTNS"]),
+      makeThread("scratch-excluded-case", "scratch", ["#Fleet"]),
+      makeThread("scratch-untagged", "scratch"),
+      makeThread("scratch-vat", "scratch", ["VAT-2026"]),
+    ];
+
+    const visible = filterSidebarV2VisibleThreads(threads, null, new Set(), {
+      excludedProjectKeys,
+      excludedThreadTags,
+    });
+    expect(visible.map((t) => t.id)).toEqual([
+      "step48-thread",
+      "untagged-project-thread",
+      "scratch-untagged",
+      "scratch-vat",
+    ]);
+  });
+
+  it("sets widensScope when navigating to a thread hidden by excludedProjectKeys or excludedThreadTags", () => {
+    const hiddenByProject = makeThread("hidden-proj", "fleet-1");
+    const hiddenByTag = makeThread("hidden-tag", "scratch", ["MRTNS"]);
+    const visibleThread = makeThread("visible-other", "misc-project");
+    const threads = [hiddenByProject, hiddenByTag, visibleThread];
+    const findThread = (key: string) =>
+      threads.find((thread) => `${thread.environmentId}:${thread.id}` === key);
+
+    const projectReveal = resolveSidebarRouteReveal({
+      reveal: { observedKey: null, pendingKey: null },
+      routeKey: `${env}:hidden-proj`,
+      routeKeyInPlace: false,
+      isSearching: false,
+      scopedProjectKeys: null,
+      excludedProjectKeys: new Set([`${env}:fleet-1`]),
+      excludedThreadTags: null,
+      delegatedUnderParent: new Set(),
+      findThread,
+    });
+    expect(projectReveal.widensScope).toBe(true);
+
+    const tagReveal = resolveSidebarRouteReveal({
+      reveal: { observedKey: null, pendingKey: null },
+      routeKey: `${env}:hidden-tag`,
+      routeKeyInPlace: false,
+      isSearching: false,
+      scopedProjectKeys: null,
+      excludedProjectKeys: null,
+      excludedThreadTags: new Set(["mrtns"]),
+      delegatedUnderParent: new Set(),
+      findThread,
+    });
+    expect(tagReveal.widensScope).toBe(true);
+
+    const visibleReveal = resolveSidebarRouteReveal({
+      reveal: { observedKey: null, pendingKey: null },
+      routeKey: `${env}:visible-other`,
+      routeKeyInPlace: false,
+      isSearching: false,
+      scopedProjectKeys: null,
+      excludedProjectKeys: new Set([`${env}:fleet-1`]),
+      excludedThreadTags: new Set(["mrtns"]),
+      delegatedUnderParent: new Set(),
+      findThread,
+    });
+    expect(visibleReveal.widensScope).toBe(false);
+  });
+});

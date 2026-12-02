@@ -10,6 +10,7 @@ import { normalizeProjectPathForComparison } from "@t3tools/client-runtime/state
 import {
   normalizeProjectTag,
   normalizeProjectTags,
+  type ProjectTagExclusion,
 } from "@t3tools/client-runtime/state/project-tags";
 
 export type { SidebarQueueGroupMode };
@@ -38,6 +39,7 @@ export interface PersistedUiState {
   defaultAdvertisedEndpointKey?: string | null;
   sidebarProjectScopeKey?: string | null;
   sidebarProjectScopeKeys?: string[];
+  sidebarProjectTagExclusion?: ProjectTagExclusion | null;
   sidebarGroupMode?: SidebarQueueGroupMode | null;
   sidebarUrgencyOrder?: boolean;
   sidebarAutoCollapseDone?: boolean;
@@ -55,6 +57,7 @@ export interface UiProjectState {
   projectExpandedById: Record<string, boolean>;
   projectOrder: string[];
   sidebarProjectScopeKeys: string[];
+  sidebarProjectTagExclusion: ProjectTagExclusion | null;
   sidebarGroupMode: SidebarQueueGroupMode | null;
   sidebarUrgencyOrder: boolean;
   sidebarAutoCollapseDone: boolean;
@@ -87,6 +90,7 @@ const initialState: UiState = {
   projectExpandedById: {},
   projectOrder: [],
   sidebarProjectScopeKeys: [],
+  sidebarProjectTagExclusion: null,
   sidebarGroupMode: null,
   sidebarUrgencyOrder: true,
   sidebarAutoCollapseDone: false,
@@ -181,6 +185,35 @@ function sanitizeProjectTagAutoRules(value: unknown): ProjectTagAutoRule[] {
   return rules;
 }
 
+function sanitizeProjectTagExclusion(value: unknown): ProjectTagExclusion | null {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  const candidate = value as { mode?: unknown; tags?: unknown };
+  if (candidate.mode === "untagged") {
+    return { mode: "untagged" };
+  }
+  if (candidate.mode === "tags") {
+    const tags = normalizeProjectTags(sanitizeStringArray(candidate.tags));
+    return tags.length > 0 ? { mode: "tags", tags } : null;
+  }
+  return null;
+}
+
+function sameProjectTagExclusion(
+  left: ProjectTagExclusion | null,
+  right: ProjectTagExclusion | null,
+): boolean {
+  if (left === right) return true;
+  if (left === null || right === null) return false;
+  if (left.mode !== right.mode) return false;
+  if (left.mode === "untagged" || right.mode === "untagged") return true;
+  return (
+    left.tags.length === right.tags.length &&
+    left.tags.every((tag, index) => tag === right.tags[index])
+  );
+}
+
 const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 
 function sanitizeTimestampRecord(value: unknown): Record<string, string> {
@@ -221,15 +254,18 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
     parsed.projectOrder === undefined
       ? sanitizeStringArray(parsed.projectOrderCwds).map(legacyProjectCwdPreferenceKey)
       : sanitizeStringArray(parsed.projectOrder);
+  const sidebarProjectTagExclusion = sanitizeProjectTagExclusion(parsed.sidebarProjectTagExclusion);
 
   return {
     projectExpandedById,
     projectOrder,
     threadLastVisitedAtById: sanitizeTimestampRecord(parsed.threadLastVisitedAtById),
     defaultAdvertisedEndpointKey: sanitizeOptionalKey(parsed.defaultAdvertisedEndpointKey),
-    sidebarProjectScopeKeys: sanitizeStringArray(
-      parsed.sidebarProjectScopeKeys ?? [parsed.sidebarProjectScopeKey],
-    ),
+    sidebarProjectScopeKeys:
+      sidebarProjectTagExclusion !== null
+        ? []
+        : sanitizeStringArray(parsed.sidebarProjectScopeKeys ?? [parsed.sidebarProjectScopeKey]),
+    sidebarProjectTagExclusion,
     sidebarGroupMode: sanitizeSidebarGroupMode(parsed.sidebarGroupMode),
     sidebarUrgencyOrder:
       typeof parsed.sidebarUrgencyOrder === "boolean"
@@ -296,6 +332,7 @@ export function persistState(state: UiState): void {
           state.sidebarProjectScopeKeys.length === 1
             ? (state.sidebarProjectScopeKeys[0] ?? null)
             : null,
+        sidebarProjectTagExclusion: state.sidebarProjectTagExclusion,
         sidebarGroupMode: state.sidebarGroupMode,
         sidebarUrgencyOrder: state.sidebarUrgencyOrder,
         sidebarAutoCollapseDone: state.sidebarAutoCollapseDone,
@@ -382,6 +419,7 @@ function setDefaultAdvertisedEndpointKey(state: UiState, key: string | null): Ui
 function setSidebarProjectScopeKeys(state: UiState, projectKeys: readonly string[]): UiState {
   const nextKeys = sanitizeStringArray(projectKeys);
   if (
+    state.sidebarProjectTagExclusion === null &&
     nextKeys.length === state.sidebarProjectScopeKeys.length &&
     nextKeys.every((key, index) => key === state.sidebarProjectScopeKeys[index])
   ) {
@@ -390,6 +428,74 @@ function setSidebarProjectScopeKeys(state: UiState, projectKeys: readonly string
   return {
     ...state,
     sidebarProjectScopeKeys: nextKeys,
+    sidebarProjectTagExclusion: null,
+  };
+}
+
+/**
+ * Sets or clears the inverse project-tag exclusion scope, clearing any active
+ * positive `sidebarProjectScopeKeys` when an exclusion is activated.
+ */
+export function setSidebarProjectTagExclusion(
+  state: UiState,
+  exclusion: ProjectTagExclusion | null,
+): UiState {
+  const nextExclusion = sanitizeProjectTagExclusion(exclusion);
+  if (
+    sameProjectTagExclusion(state.sidebarProjectTagExclusion, nextExclusion) &&
+    (nextExclusion === null || state.sidebarProjectScopeKeys.length === 0)
+  ) {
+    return state;
+  }
+  return {
+    ...state,
+    ...(nextExclusion !== null ? { sidebarProjectScopeKeys: [] } : {}),
+    sidebarProjectTagExclusion: nextExclusion,
+  };
+}
+
+/**
+ * Toggles a single project tag in the inverse exclusion set, converting
+ * `"untagged"` into an exclusion of all other known tags when un-excluding one.
+ */
+export function toggleSidebarExcludedProjectTag(
+  state: UiState,
+  tag: string,
+  allKnownTags: readonly string[] = [],
+): UiState {
+  const normalized = normalizeProjectTag(tag);
+  if (!normalized) {
+    return state;
+  }
+  const targetLower = normalized.toLowerCase();
+  const current = state.sidebarProjectTagExclusion;
+  if (current?.mode === "untagged") {
+    const remaining = normalizeProjectTags(allKnownTags).filter(
+      (candidate) => candidate.toLowerCase() !== targetLower,
+    );
+    return {
+      ...state,
+      sidebarProjectScopeKeys: [],
+      sidebarProjectTagExclusion: remaining.length > 0 ? { mode: "tags", tags: remaining } : null,
+    };
+  }
+  if (current?.mode === "tags") {
+    const alreadyExcluded = current.tags.some(
+      (candidate) => candidate.toLowerCase() === targetLower,
+    );
+    const nextTags = alreadyExcluded
+      ? current.tags.filter((candidate) => candidate.toLowerCase() !== targetLower)
+      : normalizeProjectTags([...current.tags, normalized]);
+    return {
+      ...state,
+      sidebarProjectScopeKeys: [],
+      sidebarProjectTagExclusion: nextTags.length > 0 ? { mode: "tags", tags: nextTags } : null,
+    };
+  }
+  return {
+    ...state,
+    sidebarProjectScopeKeys: [],
+    sidebarProjectTagExclusion: { mode: "tags", tags: [normalized] },
   };
 }
 
@@ -595,6 +701,8 @@ interface UiStateStore extends UiState {
   markThreadUnread: (threadId: string, latestTurnCompletedAt: string | null | undefined) => void;
   setDefaultAdvertisedEndpointKey: (key: string | null) => void;
   setSidebarProjectScopeKeys: (projectKeys: readonly string[]) => void;
+  setSidebarProjectTagExclusion: (exclusion: ProjectTagExclusion | null) => void;
+  toggleSidebarExcludedProjectTag: (tag: string, allKnownTags?: readonly string[]) => void;
   setSidebarGroupMode: (mode: SidebarQueueGroupMode | null) => void;
   setSidebarUrgencyOrder: (enabled: boolean) => void;
   setSidebarAutoCollapseDone: (enabled: boolean) => void;
@@ -631,6 +739,10 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
     set((state) => setDefaultAdvertisedEndpointKey(state, key)),
   setSidebarProjectScopeKeys: (projectKeys) =>
     set((state) => setSidebarProjectScopeKeys(state, projectKeys)),
+  setSidebarProjectTagExclusion: (exclusion) =>
+    set((state) => setSidebarProjectTagExclusion(state, exclusion)),
+  toggleSidebarExcludedProjectTag: (tag, allKnownTags) =>
+    set((state) => toggleSidebarExcludedProjectTag(state, tag, allKnownTags)),
   setSidebarGroupMode: (mode) => set((state) => setSidebarGroupMode(state, mode)),
   setSidebarUrgencyOrder: (enabled) => set((state) => setSidebarUrgencyOrder(state, enabled)),
   setSidebarAutoCollapseDone: (enabled) =>

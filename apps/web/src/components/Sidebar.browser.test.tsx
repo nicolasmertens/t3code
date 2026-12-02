@@ -18,7 +18,7 @@ import {
 } from "@t3tools/contracts";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, fakeTimers, render } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
@@ -1311,5 +1311,296 @@ describe("sidebar monochrome angled tag stack and click-to-filter", () => {
     await userEvent.click(screen.getByTestId("sidebar-triage-chip-all"));
     expect(useUiStateStore.getState().sidebarThreadTagFilter).toBeNull();
     await expect.element(screen.getByText("Grouped Plain thread").first()).toBeInTheDocument();
+  });
+});
+
+describe("sidebar inverse project tag filtering (Untagged & excluded tags)", () => {
+  function setupBundleProjects(stack: DisposableStack) {
+    const { local, scratchProject } = setupScratchEnvironment(stack);
+    const taggedScratchProject: Project = { ...scratchProject, isScratch: true };
+    const fleetProject: Project = {
+      ...project("fleet-core"),
+      title: "Fleet Core",
+      pinnedAt: "2026-01-01T00:00:00.000Z",
+    };
+    const mrtnsProject: Project = { ...project("mrtns-erp"), title: "MRTNS ERP" };
+    const step48Project: Project = { ...project("step48-web"), title: "Step48 Web" };
+    const untaggedProject: Project = { ...project("side-quest"), title: "Side Quest" };
+    const allProjects = [
+      fleetProject,
+      mrtnsProject,
+      step48Project,
+      untaggedProject,
+      taggedScratchProject,
+    ];
+    vi.mocked(useProjects).mockReturnValue(allProjects);
+
+    const groupingSettings = selectProjectGroupingSettings(DEFAULT_CLIENT_SETTINGS);
+    const keyOf = (proj: Project) => deriveLogicalProjectKeyFromSettings(proj, groupingSettings);
+    const fleetKey = keyOf(fleetProject);
+    const mrtnsKey = keyOf(mrtnsProject);
+    const step48Key = keyOf(step48Project);
+    const untaggedKey = keyOf(untaggedProject);
+    const scratchKey = deriveLogicalProjectKeyFromSettings(taggedScratchProject, groupingSettings, {
+      groupScratchProjects: true,
+    });
+
+    const fleetThread = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("fleet-thread"),
+      projectId: fleetProject.id,
+      title: "Fleet infra task",
+    });
+    const mrtnsThread = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("mrtns-thread"),
+      projectId: mrtnsProject.id,
+      title: "MRTNS invoice",
+    });
+    const step48Thread = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("step48-thread"),
+      projectId: step48Project.id,
+      title: "Step48 client order",
+    });
+    const untaggedThread = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("untagged-thread"),
+      projectId: untaggedProject.id,
+      title: "Side quest note",
+    });
+    const scratchFleetThread = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("scratch-fleet"),
+      projectId: taggedScratchProject.id,
+      title: "Scratch Fleet task",
+      tags: ["Fleet"],
+    });
+    const scratchPlainThread = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("scratch-plain"),
+      projectId: taggedScratchProject.id,
+      title: "Scratch Plain task",
+    });
+    const scratchVatThread = makeThreadFixture({
+      environmentId: local,
+      id: ThreadId.make("scratch-vat"),
+      projectId: taggedScratchProject.id,
+      title: "Scratch VAT task",
+      tags: ["VAT-2026"],
+    });
+
+    const routeThreadRef = scopeThreadRef(local, untaggedThread.id);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      fleetThread,
+      mrtnsThread,
+      step48Thread,
+      untaggedThread,
+      scratchFleetThread,
+      scratchPlainThread,
+      scratchVatThread,
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: routeThreadRef });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: untaggedThread,
+      defaultProjectRef: scopeProjectRef(untaggedProject.environmentId, untaggedProject.id),
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef,
+    });
+
+    return {
+      fleetKey,
+      mrtnsKey,
+      step48Key,
+      untaggedKey,
+      scratchKey,
+      projectTagsByKey: {
+        [fleetKey]: ["Fleet"],
+        [mrtnsKey]: ["MRTNS"],
+        [step48Key]: ["Step48"],
+      },
+    };
+  }
+
+  it("clicks Untagged to hide tagged projects and matching scratch threads, hides pinned tagged folders, and clears via chip", async () => {
+    using stack = new DisposableStack();
+    const prevSettings = getClientSettings();
+    const prevUiState = useUiStateStore.getState();
+    stack.defer(() => __setClientSettingsForTests(prevSettings));
+    stack.defer(() => useUiStateStore.setState(prevUiState, true));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+
+    const { fleetKey, mrtnsKey, step48Key, untaggedKey, scratchKey, projectTagsByKey } =
+      setupBundleProjects(stack);
+
+    useUiStateStore.setState({
+      ...prevUiState,
+      projectTagsByKey,
+      sidebarProjectScopeKeys: [],
+      sidebarProjectTagExclusion: null,
+      sidebarGroupMode: "project",
+      sidebarThreadTagFilter: null,
+      projectExpandedById: {
+        [`project:${fleetKey}`]: true,
+        [`project:${mrtnsKey}`]: true,
+        [`project:${step48Key}`]: true,
+        [`project:${untaggedKey}`]: true,
+        [`project:${scratchKey}`]: true,
+      },
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/local/untagged-thread" },
+    );
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Projects" }));
+    const untaggedPill = page.getByTestId("project-scope-untagged-pill");
+    await expect.element(untaggedPill).toBeVisible();
+    await expect.element(untaggedPill).toHaveTextContent("Untagged(1)");
+
+    await userEvent.click(untaggedPill);
+
+    expect(useUiStateStore.getState().sidebarProjectTagExclusion).toEqual({ mode: "untagged" });
+    expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([]);
+    await expect
+      .element(screen.getByRole("combobox", { name: "Projects: Untagged" }))
+      .toBeInTheDocument();
+
+    const excludedChip = screen.getByTestId("sidebar-triage-chip-excluded-tags");
+    await expect.element(excludedChip).toBeInTheDocument();
+    await expect.element(excludedChip).toHaveTextContent("Untagged");
+
+    await expect.element(screen.getByText("Side quest note").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Scratch Plain task").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Scratch VAT task").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Fleet infra task")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("MRTNS invoice")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("Step48 client order")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("Scratch Fleet task")).not.toBeInTheDocument();
+    // Pinned tagged project must not render an empty folder while excluded.
+    await expect.element(screen.getByText("Fleet Core")).not.toBeInTheDocument();
+
+    await userEvent.click(excludedChip);
+
+    expect(useUiStateStore.getState().sidebarProjectTagExclusion).toBeNull();
+    await expect.element(screen.getByText("Fleet infra task").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("MRTNS invoice").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Scratch Fleet task").first()).toBeInTheDocument();
+  });
+
+  it("right-clicks and Alt-clicks tag pills to exclude selectively without closing the popover", async () => {
+    using stack = new DisposableStack();
+    const prevSettings = getClientSettings();
+    const prevUiState = useUiStateStore.getState();
+    stack.defer(() => __setClientSettingsForTests(prevSettings));
+    stack.defer(() => useUiStateStore.setState(prevUiState, true));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+
+    const { projectTagsByKey } = setupBundleProjects(stack);
+    useUiStateStore.setState({
+      ...prevUiState,
+      projectTagsByKey,
+      sidebarProjectScopeKeys: [],
+      sidebarProjectTagExclusion: null,
+      sidebarGroupMode: null,
+      sidebarThreadTagFilter: null,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/local/untagged-thread" },
+    );
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Projects" }));
+    const fleetPill = page.getByRole("button", { name: /^Fleet\s*\(1\)/ });
+    const mrtnsPill = page.getByRole("button", { name: /^MRTNS\s*\(1\)/ });
+    await expect.element(fleetPill).toBeVisible();
+
+    await userEvent.click(fleetPill, { button: "right" });
+    await expect.element(fleetPill).toHaveAttribute("data-excluded", "true");
+    // Popover stays open after right-click exclusion.
+    await expect.element(mrtnsPill).toBeVisible();
+
+    await userEvent.keyboard("{Alt>}");
+    await userEvent.click(mrtnsPill);
+    await userEvent.keyboard("{/Alt}");
+    await expect.element(mrtnsPill).toHaveAttribute("data-excluded", "true");
+
+    expect(useUiStateStore.getState().sidebarProjectTagExclusion).toEqual({
+      mode: "tags",
+      tags: ["Fleet", "MRTNS"],
+    });
+
+    const excludedChip = screen.getByTestId("sidebar-triage-chip-excluded-tags");
+    await expect.element(excludedChip).toHaveTextContent("Except Fleet, MRTNS");
+
+    await expect.element(screen.getByText("Step48 client order").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Side quest note").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Scratch Plain task").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Fleet infra task")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("MRTNS invoice")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("Scratch Fleet task")).not.toBeInTheDocument();
+
+    // Right-clicking an excluded pill stops excluding that tag while keeping the other excluded.
+    await userEvent.click(fleetPill, { button: "right" });
+    await expect.element(fleetPill).not.toHaveAttribute("data-excluded", "true");
+    await expect.element(mrtnsPill).toHaveAttribute("data-excluded", "true");
+    await expect.element(screen.getByText("Fleet infra task").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("MRTNS invoice")).not.toBeInTheDocument();
+  });
+
+  it("un-excludes one tag from Untagged when Shift-clicking it in the reopened popover", async () => {
+    using stack = new DisposableStack();
+    const prevSettings = getClientSettings();
+    const prevUiState = useUiStateStore.getState();
+    stack.defer(() => __setClientSettingsForTests(prevSettings));
+    stack.defer(() => useUiStateStore.setState(prevUiState, true));
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+
+    const { projectTagsByKey } = setupBundleProjects(stack);
+    useUiStateStore.setState({
+      ...prevUiState,
+      projectTagsByKey,
+      sidebarProjectScopeKeys: [],
+      sidebarProjectTagExclusion: null,
+      sidebarGroupMode: null,
+      sidebarThreadTagFilter: null,
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: "/local/untagged-thread" },
+    );
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Projects" }));
+    await userEvent.click(page.getByTestId("project-scope-untagged-pill"));
+    await expect.element(screen.getByText("Step48 client order")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Projects: Untagged" }));
+    const step48Pill = page.getByRole("button", { name: /^Step48\s*\(1\)/ });
+    await expect.element(step48Pill).toBeVisible();
+
+    await userEvent.keyboard("{Shift>}");
+    await userEvent.click(step48Pill);
+    await userEvent.keyboard("{/Shift}");
+
+    expect(useUiStateStore.getState().sidebarProjectTagExclusion).toEqual({
+      mode: "tags",
+      tags: ["Fleet", "MRTNS"],
+    });
+    await expect.element(screen.getByText("Step48 client order").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Side quest note").first()).toBeInTheDocument();
+    await expect.element(screen.getByText("Fleet infra task")).not.toBeInTheDocument();
+    await expect.element(screen.getByText("MRTNS invoice")).not.toBeInTheDocument();
   });
 });
