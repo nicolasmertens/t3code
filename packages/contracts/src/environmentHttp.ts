@@ -83,6 +83,7 @@ import {
 } from "./orchestrationV2.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "./project.ts";
 import { PrepareDiscussEmailsInput, PrepareDiscussEmailsResult } from "./discussEmails.ts";
+import { BringEmailInput, BringEmailResult } from "./bringEmail.ts";
 import {
   ConditionWatchCreateInput,
   ConditionWatchListResult,
@@ -1135,6 +1136,14 @@ class EnvironmentFleetPanelHttpApi extends HttpApiGroup.make("fleetPanel")
       headers: OptionalBearerHeaders,
       payload: PrepareDiscussEmailsInput,
       success: PrepareDiscussEmailsResult,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("bringEmail", "/api/fleet/bring-email", {
+      headers: OptionalBearerHeaders,
+      payload: BringEmailInput,
+      success: BringEmailResult,
       error: EnvironmentScopedOperationErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}

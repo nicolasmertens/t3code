@@ -12,6 +12,7 @@ import {
   requireEnvironmentScope,
 } from "../auth/http.ts";
 import { traceLocalHandlerWork } from "../cloud/traceRelayRequest.ts";
+import * as BringEmailService from "./BringEmailService.ts";
 import * as DiscussEmailsService from "./DiscussEmailsService.ts";
 import * as FleetPanelService from "./FleetPanelService.ts";
 
@@ -21,6 +22,7 @@ export const layer = HttpApiBuilder.group(
   Effect.fnUntraced(function* (handlers) {
     const service = yield* FleetPanelService.FleetPanelService;
     const discussEmails = yield* DiscussEmailsService.DiscussEmailsService;
+    const bringEmail = yield* BringEmailService.BringEmailService;
 
     return handlers
       .handle(
@@ -53,6 +55,17 @@ export const layer = HttpApiBuilder.group(
           return yield* discussEmails
             .prepareDiscussEmails(args.payload)
             .pipe(traceLocalHandlerWork);
+        }),
+      )
+      .handle(
+        "bringEmail",
+        Effect.fn("environment.fleetPanel.bringEmail")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
+          return yield* bringEmail.bringEmail(args.payload).pipe(
+            traceLocalHandlerWork,
+            Effect.catch((cause) => failEnvironmentInternal("internal_error", cause)),
+          );
         }),
       );
   }),
