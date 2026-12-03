@@ -511,6 +511,9 @@ function createTalkToFleetController() {
       ws.onmessage = (event) => {
         if (sequence !== activeRunSequence || intentionalStop) return;
         if (typeof event.data === "string") {
+          if (event.data === '{"_tag":"Pong"}') {
+            return;
+          }
           try {
             const parsed = decodeServerEvent(event.data);
             if (parsed.type === "interrupt") {

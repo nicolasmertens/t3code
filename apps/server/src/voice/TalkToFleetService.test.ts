@@ -12,9 +12,12 @@ import {
   encodeTalkToFleetAudioFrame,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type * as NetAddress from "effect/net/NetAddress";
 import { expect } from "vite-plus/test";
@@ -26,9 +29,11 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { SOCKET_HEARTBEAT_FRAME, SOCKET_HEARTBEAT_INTERVAL } from "../socketHeartbeat.ts";
 import {
   RealtimeVoiceProvider,
   type VoiceProviderCallbacks,
+  type VoiceProviderConfig,
   type VoiceProviderConnection,
 } from "./RealtimeVoiceProvider.ts";
 import { TalkToFleetService } from "./TalkToFleetService.ts";
@@ -61,6 +66,9 @@ function connectClient(url: string, configMsg: Record<string, unknown>) {
   });
   socket.addEventListener("message", ({ data }) => {
     if (typeof data === "string") {
+      if (data === SOCKET_HEARTBEAT_FRAME) {
+        return;
+      }
       push({ kind: "event", event: decodeEvent(data) });
       return;
     }
@@ -89,6 +97,87 @@ function connectClient(url: string, configMsg: Record<string, unknown>) {
   return { socket, next, nextEvent };
 }
 
+function makeTestDepsLayer(
+  fakeProviderLayer: Layer.Layer<RealtimeVoiceProvider>,
+  dispatchedCommands: unknown[] = [],
+) {
+  const fakeCacheLayer = Layer.succeed(
+    VoiceContextCache,
+    VoiceContextCache.of({
+      getSnapshot: Effect.succeed({
+        builtAt: "2026-11-26T15:00:00.000Z",
+        planSummary: "Focus: Test suite",
+        planStatus: { status: "ok", fetchedAt: "Thu, Nov 26, 2026, 10:00" },
+        mailSummary: "No unread mail",
+        mailStatus: { status: "ok", fetchedAt: "Thu, Nov 26, 2026, 10:00" },
+        fleetDigest: "No recent alerts",
+        fleetStatus: { status: "ok", fetchedAt: "Thu, Nov 26, 2026, 10:00" },
+        wikiSummary: "Wiki ok",
+        wikiStatus: { status: "ok", fetchedAt: "Thu, Nov 26, 2026, 10:00" },
+      }),
+      refreshNow: Effect.die("unused"),
+    }),
+  );
+
+  const fakeOrchestratorLayer = Layer.succeed(Orchestrator.OrchestratorV2, {
+    getShellSnapshot: () =>
+      Effect.succeed({
+        schemaVersion: 1,
+        snapshotSequence: 1,
+        threads: [],
+        archivedThreads: [],
+      }),
+    getThreadProjection: () => Effect.die("unused"),
+    dispatch: (command: unknown) =>
+      Effect.sync(() => {
+        dispatchedCommands.push(command);
+        return {
+          sequence: 1,
+          result: {
+            commandId: CommandId.make("c-1"),
+            aggregateVersion: 1,
+            events: [],
+          },
+        };
+      }),
+    streamDomainEvents: Stream.empty,
+  } as unknown as Orchestrator.OrchestratorV2["Service"]);
+
+  const fakeProjectsLayer = Layer.succeed(ProjectStore.ProjectStoreV2, {
+    listShells: () => Effect.succeed([]),
+  } as unknown as ProjectStore.ProjectStoreV2["Service"]);
+
+  const fakeThreadManagementLayer = Layer.succeed(
+    ThreadManagement.ThreadManagementService,
+    {} as ThreadManagement.ThreadManagementService["Service"],
+  );
+  const fakeThreadLaunchLayer = Layer.succeed(
+    ThreadLaunch.ThreadLaunchService,
+    {} as ThreadLaunch.ThreadLaunchService["Service"],
+  );
+  const fakeManagedFoldersLayer = Layer.succeed(ManagedProjectFolders.ManagedProjectFolders, {
+    ensureScratchProject: Effect.succeed({ projectId: ProjectId.make("proj-scratch") }),
+  } as unknown as ManagedProjectFolders.ManagedProjectFolders["Service"]);
+  const fakeServerSettingsLayer = Layer.succeed(ServerSettings.ServerSettingsService, {
+    getSettings: Effect.die("unused"),
+  } as unknown as ServerSettings.ServerSettingsService["Service"]);
+  const fakeProviderRegistryLayer = Layer.succeed(ProviderRegistry.ProviderRegistry, {
+    getProviders: Effect.succeed([]),
+  } as unknown as ProviderRegistry.ProviderRegistry["Service"]);
+
+  return Layer.mergeAll(
+    fakeProviderLayer,
+    fakeCacheLayer,
+    fakeOrchestratorLayer,
+    fakeProjectsLayer,
+    fakeThreadManagementLayer,
+    fakeThreadLaunchLayer,
+    fakeManagedFoldersLayer,
+    fakeServerSettingsLayer,
+    fakeProviderRegistryLayer,
+  );
+}
+
 it.live(
   "routes audio frames, executes tools, handles barge-in interrupts, dispatches approvals, and replays missed events on reconnect",
   () => {
@@ -97,6 +186,7 @@ it.live(
     const dispatchedCommands: unknown[] = [];
     const systemNotes: string[] = [];
     const toolOutputs: Array<{ readonly callId: string; readonly output: unknown }> = [];
+    let capturedConfig: VoiceProviderConfig | null = null;
     let activeCallbacks: VoiceProviderCallbacks | null = null;
     let closedCount = 0;
 
@@ -104,7 +194,8 @@ it.live(
       RealtimeVoiceProvider,
       RealtimeVoiceProvider.of({
         id: "phonic-mock",
-        connect: async (_config, callbacks) => {
+        connect: async (config, callbacks) => {
+          capturedConfig = config;
           activeCallbacks = callbacks;
           const connection: VoiceProviderConnection = {
             sendAudio16k: (pcm) => {
@@ -130,81 +221,7 @@ it.live(
       }),
     );
 
-    const fakeCacheLayer = Layer.succeed(
-      VoiceContextCache,
-      VoiceContextCache.of({
-        getSnapshot: Effect.succeed({
-          builtAt: "2026-11-26T15:00:00.000Z",
-          planSummary: "Focus: Test suite",
-          planStatus: { status: "ok", fetchedAt: "Thu, Nov 26, 2026, 10:00" },
-          mailSummary: "No unread mail",
-          mailStatus: { status: "ok", fetchedAt: "Thu, Nov 26, 2026, 10:00" },
-          fleetDigest: "No recent alerts",
-          fleetStatus: { status: "ok", fetchedAt: "Thu, Nov 26, 2026, 10:00" },
-          wikiSummary: "Wiki ok",
-          wikiStatus: { status: "ok", fetchedAt: "Thu, Nov 26, 2026, 10:00" },
-        }),
-        refreshNow: Effect.die("unused"),
-      }),
-    );
-
-    const fakeOrchestratorLayer = Layer.succeed(Orchestrator.OrchestratorV2, {
-      getShellSnapshot: () =>
-        Effect.succeed({
-          schemaVersion: 1,
-          snapshotSequence: 1,
-          threads: [],
-          archivedThreads: [],
-        }),
-      getThreadProjection: () => Effect.die("unused"),
-      dispatch: (command: unknown) =>
-        Effect.sync(() => {
-          dispatchedCommands.push(command);
-          return {
-            sequence: 1,
-            result: {
-              commandId: CommandId.make("c-1"),
-              aggregateVersion: 1,
-              events: [],
-            },
-          };
-        }),
-      streamDomainEvents: Stream.empty,
-    } as unknown as Orchestrator.OrchestratorV2["Service"]);
-
-    const fakeProjectsLayer = Layer.succeed(ProjectStore.ProjectStoreV2, {
-      listShells: () => Effect.succeed([]),
-    } as unknown as ProjectStore.ProjectStoreV2["Service"]);
-
-    const fakeThreadManagementLayer = Layer.succeed(
-      ThreadManagement.ThreadManagementService,
-      {} as ThreadManagement.ThreadManagementService["Service"],
-    );
-    const fakeThreadLaunchLayer = Layer.succeed(
-      ThreadLaunch.ThreadLaunchService,
-      {} as ThreadLaunch.ThreadLaunchService["Service"],
-    );
-    const fakeManagedFoldersLayer = Layer.succeed(ManagedProjectFolders.ManagedProjectFolders, {
-      ensureScratchProject: Effect.succeed({ projectId: ProjectId.make("proj-scratch") }),
-    } as unknown as ManagedProjectFolders.ManagedProjectFolders["Service"]);
-    const fakeServerSettingsLayer = Layer.succeed(ServerSettings.ServerSettingsService, {
-      getSettings: Effect.die("unused"),
-    } as unknown as ServerSettings.ServerSettingsService["Service"]);
-    const fakeProviderRegistryLayer = Layer.succeed(ProviderRegistry.ProviderRegistry, {
-      getProviders: Effect.succeed([]),
-    } as unknown as ProviderRegistry.ProviderRegistry["Service"]);
-
-    const depsLayer = Layer.mergeAll(
-      fakeProviderLayer,
-      fakeCacheLayer,
-      fakeOrchestratorLayer,
-      fakeProjectsLayer,
-      fakeThreadManagementLayer,
-      fakeThreadLaunchLayer,
-      fakeManagedFoldersLayer,
-      fakeServerSettingsLayer,
-      fakeProviderRegistryLayer,
-    );
+    const depsLayer = makeTestDepsLayer(fakeProviderLayer, dispatchedCommands);
 
     const program = Effect.gen(function* () {
       const talkToFleet = yield* TalkToFleetService;
@@ -232,6 +249,7 @@ it.live(
           if (ready.type !== "ready") throw new Error("Expected ready event");
           const sessionId = ready.sessionId;
           expect(ready.provider).toBe("phonic-mock");
+          expect(capturedConfig?.intelligenceLevel).toBeUndefined();
 
           const initialPhase = await client1.nextEvent();
           expect(initialPhase).toMatchObject({ type: "phase", phase: "listening" });
@@ -362,4 +380,55 @@ it.live(
       ),
     );
   },
+);
+
+it.effect(
+  "writes SOCKET_HEARTBEAT_FRAME every SOCKET_HEARTBEAT_INTERVAL until the socket closes",
+  () =>
+    Effect.gen(function* () {
+      const talkToFleet = yield* TalkToFleetService;
+      const written: Array<string | Uint8Array | Socket.CloseEvent> = [];
+      const socket = Socket.make({
+        reader: Effect.succeed({
+          pull: Effect.never,
+          upgrade: () => Effect.void,
+        }),
+        writer: Effect.succeed({
+          write: (chunk) => Effect.sync(() => void written.push(chunk)),
+          writeAll: (chunks) => Effect.sync(() => void written.push(...chunks)),
+        }),
+      });
+
+      const socketFiber = yield* talkToFleet
+        .runSocket(socket)
+        .pipe(Effect.scoped, Effect.forkChild);
+
+      yield* TestClock.adjust(0);
+      yield* TestClock.adjust(SOCKET_HEARTBEAT_INTERVAL);
+      yield* TestClock.adjust(0);
+      yield* TestClock.adjust(SOCKET_HEARTBEAT_INTERVAL);
+      yield* TestClock.adjust(0);
+      expect(written).toEqual([SOCKET_HEARTBEAT_FRAME, SOCKET_HEARTBEAT_FRAME]);
+
+      yield* Fiber.interrupt(socketFiber);
+      yield* TestClock.adjust(SOCKET_HEARTBEAT_INTERVAL);
+      yield* TestClock.adjust(0);
+      expect(written).toHaveLength(2);
+    }).pipe(
+      Effect.provide(
+        TalkToFleetService.layer.pipe(
+          Layer.provide(
+            makeTestDepsLayer(
+              Layer.succeed(
+                RealtimeVoiceProvider,
+                RealtimeVoiceProvider.of({
+                  id: "phonic-mock",
+                  connect: () => Promise.reject(new Error("unused")),
+                }),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
 );

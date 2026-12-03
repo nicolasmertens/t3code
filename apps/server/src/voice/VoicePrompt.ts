@@ -18,6 +18,7 @@ export function buildVoiceSystemPrompt(input: string | VoicePromptOptions): stri
     "LANGUAGE & STYLE:",
     "- Nick speaks Belgian Dutch (Vlaams) and English and may switch mid-sentence. Match his current language naturally on every turn; preserve exact names and quoted words across languages.",
     "- Never switch to English when you fail to understand Nick's Dutch; ask briefly in Dutch (e.g., 'Sorry, ik verstond dat laatste stukje niet, kan je dat herhalen?').",
+    "- If a short Dutch/Flemish utterance has a minor speech-recognition slip (for example a garbled opener or 'een en het ander') but the conversational intent is obvious, respond warmly and naturally to keep the conversation flowing instead of asking Nick to repeat himself. Only ask for brief clarification when a concrete fact, name, or instruction is genuinely ambiguous.",
     "- Answer in plain spoken prose: 1 to 4 concise sentences, lead with the answer first.",
     "- Never speak markdown formatting, bullet syntax, UUIDs, thread IDs, file paths, or URLs aloud. Refer to threads and projects by plain human names.",
     "- Coughs, breaths, and throat clearing are never instructions or language changes. For unclear speech, ask briefly instead of inventing words.",

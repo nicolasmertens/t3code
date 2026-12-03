@@ -32,7 +32,8 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { boundPhonicToolOutput } from "./PhonicProvider.ts";
+import { SOCKET_HEARTBEAT_FRAME, SOCKET_HEARTBEAT_INTERVAL } from "../socketHeartbeat.ts";
+import { DEFAULT_PHONIC_MODEL, boundPhonicToolOutput } from "./PhonicProvider.ts";
 import { RealtimeVoiceProvider, type VoiceProviderConnection } from "./RealtimeVoiceProvider.ts";
 import { VoiceContextCache, buildVoiceBriefing } from "./VoiceContextCache.ts";
 import { buildVoiceSystemPrompt } from "./VoicePrompt.ts";
@@ -64,6 +65,7 @@ type ServerEventWithoutSeq =
 
 type OutboundFrame =
   | { readonly kind: "json"; readonly event: TalkToFleetServerEvent }
+  | { readonly kind: "raw"; readonly text: string }
   | { readonly kind: "audio"; readonly bytes: Uint8Array }
   | { readonly kind: "close"; readonly code: number; readonly reason?: string };
 
@@ -225,7 +227,6 @@ export class TalkToFleetService extends Context.Service<
               systemPrompt,
               welcomeMessage,
               tools: VOICE_TOOL_DEFINITIONS,
-              intelligenceLevel: "high",
               boostedKeywords,
             },
             {
@@ -234,6 +235,13 @@ export class TalkToFleetService extends Context.Service<
                 session.providerReady = true;
                 session.providerName = provider;
                 session.modelName = model;
+                runSync(
+                  Effect.logInfo("talk-to-fleet provider ready", {
+                    sessionId: session.sessionId,
+                    provider,
+                    model,
+                  }),
+                );
                 emitEvent(session, {
                   type: "ready",
                   sessionId: session.sessionId,
@@ -326,6 +334,14 @@ export class TalkToFleetService extends Context.Service<
               },
               onError: (code, message, recoverable) => {
                 if (session.disposed) return;
+                runSync(
+                  Effect.logWarning("talk-to-fleet provider error", {
+                    sessionId: session.sessionId,
+                    code,
+                    message,
+                    recoverable,
+                  }),
+                );
                 emitEvent(session, { type: "error", code, message, recoverable });
                 if (!recoverable) {
                   disposeSession(session, code, true);
@@ -333,6 +349,12 @@ export class TalkToFleetService extends Context.Service<
               },
               onClosed: (reason) => {
                 if (session.disposed) return;
+                runSync(
+                  Effect.logInfo("talk-to-fleet provider closed", {
+                    sessionId: session.sessionId,
+                    reason,
+                  }),
+                );
                 disposeSession(session, reason, true);
               },
             },
@@ -345,6 +367,12 @@ export class TalkToFleetService extends Context.Service<
         } catch (error) {
           const message =
             error instanceof Error ? error.message : "Failed to initialize live voice session.";
+          runSync(
+            Effect.logWarning("talk-to-fleet provider connect failed", {
+              sessionId: session.sessionId,
+              message,
+            }),
+          );
           emitEvent(session, {
             type: "error",
             code: "provider_connect_failed",
@@ -470,8 +498,8 @@ export class TalkToFleetService extends Context.Service<
         socket: Socket.Socket,
         queryThreadId?: string,
       ) {
+        const connectionId = NodeCrypto.randomUUID();
         yield* Effect.gen(function* () {
-          const connectionId = NodeCrypto.randomUUID();
           const outboundQueue = yield* Queue.unbounded<OutboundFrame>();
           const writer = yield* socket.writer;
           const reader = yield* socket.reader;
@@ -493,11 +521,27 @@ export class TalkToFleetService extends Context.Service<
               }
               if (frame.kind === "json") {
                 yield* writer.write(JSON.stringify(frame.event));
+              } else if (frame.kind === "raw") {
+                yield* writer.write(frame.text);
               } else {
                 yield* writer.write(frame.bytes);
               }
             }
           }).pipe(Effect.ignore, Effect.forkScoped);
+
+          yield* Effect.logInfo("talk-to-fleet socket connected", {
+            connectionId,
+            queryThreadId: queryThreadId ?? null,
+          });
+
+          const heartbeatFiber = yield* Effect.sync(() => {
+            offerFrame({ kind: "raw", text: SOCKET_HEARTBEAT_FRAME });
+          }).pipe(
+            Effect.delay(SOCKET_HEARTBEAT_INTERVAL),
+            Effect.forever,
+            Effect.ignore,
+            Effect.forkScoped,
+          );
 
           const attachSession = (session: ActiveSession, lastEventSeq?: number) => {
             if (session.orphanTimer !== null) {
@@ -513,6 +557,13 @@ export class TalkToFleetService extends Context.Service<
             }
             session.attached = { connectionId, offer: offerFrame };
             socketSession.current = session;
+            runSync(
+              Effect.logInfo("talk-to-fleet session reattached", {
+                connectionId,
+                sessionId: session.sessionId,
+                lastEventSeq: lastEventSeq ?? 0,
+              }),
+            );
 
             if (session.providerReady) {
               const readyEvent: TalkToFleetServerEvent = {
@@ -553,7 +604,7 @@ export class TalkToFleetService extends Context.Service<
               turnId: 1,
               phase: "listening",
               providerName: voiceProvider.id,
-              modelName: "phonic-1",
+              modelName: DEFAULT_PHONIC_MODEL,
               scopedThreadTitle: null,
               contextBuiltAt: null,
               degradedSources: [],
@@ -570,6 +621,13 @@ export class TalkToFleetService extends Context.Service<
             };
             sessions.set(sessionId, session);
             socketSession.current = session;
+            runSync(
+              Effect.logInfo("talk-to-fleet session created", {
+                connectionId,
+                sessionId,
+                scopedThreadId: scopedThreadId ?? null,
+              }),
+            );
             void startProviderForSession(session, { greet });
             return session;
           };
@@ -686,10 +744,20 @@ export class TalkToFleetService extends Context.Service<
                 }
               }
             }
-          }).pipe(Effect.ignore);
+          }).pipe(
+            Effect.tapCause((cause) =>
+              Effect.logWarning("talk-to-fleet socket reader failed", { connectionId, cause }),
+            ),
+            Effect.ignore,
+          );
 
           socketClosed = true;
+          yield* Fiber.interrupt(heartbeatFiber);
           yield* Fiber.interrupt(writerFiber);
+          yield* Effect.logInfo("talk-to-fleet socket disconnected", {
+            connectionId,
+            sessionId: socketSession.current?.sessionId ?? null,
+          });
 
           const session = socketSession.current;
           if (session && !session.disposed && session.attached?.connectionId === connectionId) {
@@ -698,7 +766,13 @@ export class TalkToFleetService extends Context.Service<
               disposeSession(session, "reconnect_timeout", false);
             }, SESSION_RECONNECT_TTL_MS);
           }
-        }).pipe(Effect.scoped, Effect.ignore);
+        }).pipe(
+          Effect.scoped,
+          Effect.tapCause((cause) =>
+            Effect.logWarning("talk-to-fleet runSocket failed", { connectionId, cause }),
+          ),
+          Effect.ignore,
+        );
       });
 
       return TalkToFleetService.of({
