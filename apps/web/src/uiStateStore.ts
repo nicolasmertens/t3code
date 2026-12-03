@@ -1,6 +1,8 @@
 import { Debouncer } from "@tanstack/react-pacer";
 import {
+  ProjectIconColor,
   PullRequestMergeMethod,
+  type ProjectBundleStyle,
   type ProjectTagAutoRule,
   type SidebarQueueGroupMode,
 } from "@t3tools/contracts";
@@ -48,6 +50,12 @@ export interface PersistedUiState {
   sidebarShelfFolderExpandedById?: Record<string, boolean>;
   projectTagsByKey?: Record<string, string[]>;
   projectTagAutoRules?: ProjectTagAutoRule[];
+  projectBundleOrder?: string[];
+  projectBundleStyles?: Record<string, ProjectBundleStyle>;
+  projectStandaloneOrder?: string[];
+  projectBundleMemberOrders?: Record<string, string[]>;
+  projectEmptyBundles?: string[];
+  projectBundleExpandedByTag?: Record<string, boolean>;
   projectTagSettingsSyncedAt?: string | null;
   sidebarProjectScopeActiveOnly?: boolean;
   pullRequestMergeMethod?: string;
@@ -66,6 +74,12 @@ export interface UiProjectState {
   sidebarShelfFolderExpandedById: Record<string, boolean>;
   projectTagsByKey: Record<string, string[]>;
   projectTagAutoRules: ProjectTagAutoRule[];
+  projectBundleOrder: string[];
+  projectBundleStyles: Record<string, ProjectBundleStyle>;
+  projectStandaloneOrder: string[];
+  projectBundleMemberOrders: Record<string, string[]>;
+  projectEmptyBundles: string[];
+  projectBundleExpandedByTag: Record<string, boolean>;
   projectTagSettingsSyncedAt: string | null;
   sidebarProjectScopeActiveOnly: boolean;
   sidebarThreadTagFilter: string | null;
@@ -99,6 +113,12 @@ const initialState: UiState = {
   sidebarShelfFolderExpandedById: {},
   projectTagsByKey: {},
   projectTagAutoRules: [],
+  projectBundleOrder: [],
+  projectBundleStyles: {},
+  projectStandaloneOrder: [],
+  projectBundleMemberOrders: {},
+  projectEmptyBundles: [],
+  projectBundleExpandedByTag: {},
   projectTagSettingsSyncedAt: null,
   sidebarProjectScopeActiveOnly: false,
   sidebarThreadTagFilter: null,
@@ -214,7 +234,48 @@ function sameProjectTagExclusion(
   );
 }
 
+const isProjectIconColor = Schema.is(ProjectIconColor);
 const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
+
+function sanitizeProjectBundleStyles(value: unknown): Record<string, ProjectBundleStyle> {
+  if (!value || typeof value !== "object") {
+    return {};
+  }
+  const styles: Record<string, ProjectBundleStyle> = {};
+  for (const [rawKey, entry] of Object.entries(value)) {
+    const key = normalizeProjectTag(rawKey)?.toLowerCase();
+    if (!key || !entry || typeof entry !== "object") continue;
+    const candidate = entry as { color?: unknown; icon?: unknown };
+    const color = isProjectIconColor(candidate.color) ? candidate.color : undefined;
+    const icon =
+      typeof candidate.icon === "string" && candidate.icon.trim().length > 0
+        ? candidate.icon.trim()
+        : undefined;
+    if (color !== undefined || icon !== undefined) {
+      styles[key] = {
+        ...(color !== undefined ? { color } : {}),
+        ...(icon !== undefined ? { icon } : {}),
+      };
+    }
+  }
+  return styles;
+}
+
+function sanitizeBundleMemberOrders(value: unknown): Record<string, string[]> {
+  if (!value || typeof value !== "object") {
+    return {};
+  }
+  const result: Record<string, string[]> = {};
+  for (const [rawKey, entry] of Object.entries(value)) {
+    const key = normalizeProjectTag(rawKey)?.toLowerCase();
+    if (!key || !Array.isArray(entry)) continue;
+    const cleaned = sanitizeStringArray(entry);
+    if (cleaned.length > 0) {
+      result[key] = cleaned;
+    }
+  }
+  return result;
+}
 
 function sanitizeTimestampRecord(value: unknown): Record<string, string> {
   if (!value || typeof value !== "object") {
@@ -280,6 +341,12 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
     sidebarShelfFolderExpandedById: sanitizeBooleanRecord(parsed.sidebarShelfFolderExpandedById),
     projectTagsByKey: sanitizeProjectTagsByKey(parsed.projectTagsByKey),
     projectTagAutoRules: sanitizeProjectTagAutoRules(parsed.projectTagAutoRules),
+    projectBundleOrder: normalizeProjectTags(sanitizeStringArray(parsed.projectBundleOrder)),
+    projectBundleStyles: sanitizeProjectBundleStyles(parsed.projectBundleStyles),
+    projectStandaloneOrder: sanitizeStringArray(parsed.projectStandaloneOrder),
+    projectBundleMemberOrders: sanitizeBundleMemberOrders(parsed.projectBundleMemberOrders),
+    projectEmptyBundles: normalizeProjectTags(sanitizeStringArray(parsed.projectEmptyBundles)),
+    projectBundleExpandedByTag: sanitizeBooleanRecord(parsed.projectBundleExpandedByTag),
     projectTagSettingsSyncedAt: sanitizeOptionalKey(parsed.projectTagSettingsSyncedAt),
     sidebarProjectScopeActiveOnly:
       typeof parsed.sidebarProjectScopeActiveOnly === "boolean"
@@ -341,6 +408,12 @@ export function persistState(state: UiState): void {
         sidebarShelfFolderExpandedById: state.sidebarShelfFolderExpandedById,
         projectTagsByKey: state.projectTagsByKey,
         projectTagAutoRules: state.projectTagAutoRules,
+        projectBundleOrder: state.projectBundleOrder,
+        projectBundleStyles: state.projectBundleStyles,
+        projectStandaloneOrder: state.projectStandaloneOrder,
+        projectBundleMemberOrders: state.projectBundleMemberOrders,
+        projectEmptyBundles: state.projectEmptyBundles,
+        projectBundleExpandedByTag: state.projectBundleExpandedByTag,
         projectTagSettingsSyncedAt: state.projectTagSettingsSyncedAt,
         sidebarProjectScopeActiveOnly: state.sidebarProjectScopeActiveOnly,
         pullRequestMergeMethod: state.pullRequestMergeMethod,
@@ -714,8 +787,16 @@ interface UiStateStore extends UiState {
   setProjectTagSettings: (input: {
     readonly tagsByProjectKey: Readonly<Record<string, readonly string[]>>;
     readonly autoRules: readonly ProjectTagAutoRule[];
+    readonly bundleOrder?: readonly string[] | undefined;
+    readonly bundleStyles?: Readonly<Record<string, ProjectBundleStyle>> | undefined;
+    readonly projectOrder?: readonly string[] | undefined;
+    readonly bundleMemberOrders?: Readonly<Record<string, readonly string[]>> | undefined;
+    readonly emptyBundles?: readonly string[] | undefined;
     readonly syncedAt?: string | null | undefined;
   }) => void;
+  setProjectBundleExpanded: (tag: string, expanded: boolean) => void;
+  setProjectBundlesExpandedBatch: (entries: ReadonlyArray<readonly [string, boolean]>) => void;
+  renameSidebarExcludedProjectTag: (oldTag: string, newTag: string) => void;
   setSidebarProjectScopeActiveOnly: (enabled: boolean) => void;
   setSidebarThreadTagFilter: (tag: string | null) => void;
   toggleSidebarThreadTagFilter: (tag: string) => void;
@@ -762,10 +843,71 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
       ...state,
       projectTagsByKey: sanitizeProjectTagsByKey(input.tagsByProjectKey),
       projectTagAutoRules: sanitizeProjectTagAutoRules(input.autoRules),
+      ...(input.bundleOrder === undefined
+        ? {}
+        : { projectBundleOrder: normalizeProjectTags(sanitizeStringArray(input.bundleOrder)) }),
+      ...(input.bundleStyles === undefined
+        ? {}
+        : { projectBundleStyles: sanitizeProjectBundleStyles(input.bundleStyles) }),
+      ...(input.projectOrder === undefined
+        ? {}
+        : { projectStandaloneOrder: sanitizeStringArray(input.projectOrder) }),
+      ...(input.bundleMemberOrders === undefined
+        ? {}
+        : { projectBundleMemberOrders: sanitizeBundleMemberOrders(input.bundleMemberOrders) }),
+      ...(input.emptyBundles === undefined
+        ? {}
+        : { projectEmptyBundles: normalizeProjectTags(sanitizeStringArray(input.emptyBundles)) }),
       ...(input.syncedAt === undefined
         ? {}
         : { projectTagSettingsSyncedAt: sanitizeOptionalKey(input.syncedAt) }),
     })),
+  setProjectBundleExpanded: (tag, expanded) =>
+    set((state) => {
+      const key = normalizeProjectTag(tag)?.toLowerCase();
+      if (!key || state.projectBundleExpandedByTag[key] === expanded) return state;
+      return {
+        ...state,
+        projectBundleExpandedByTag: {
+          ...state.projectBundleExpandedByTag,
+          [key]: expanded,
+        },
+      };
+    }),
+  setProjectBundlesExpandedBatch: (entries) =>
+    set((state) => {
+      let changed = false;
+      const next = { ...state.projectBundleExpandedByTag };
+      for (const [rawTag, expanded] of entries) {
+        const key = normalizeProjectTag(rawTag)?.toLowerCase();
+        if (!key || next[key] === expanded) continue;
+        next[key] = expanded;
+        changed = true;
+      }
+      return changed ? { ...state, projectBundleExpandedByTag: next } : state;
+    }),
+  renameSidebarExcludedProjectTag: (oldTag, newTag) =>
+    set((state) => {
+      const cleanOld = normalizeProjectTag(oldTag)?.toLowerCase();
+      const cleanNew = normalizeProjectTag(newTag);
+      if (!cleanOld || !cleanNew || state.sidebarProjectTagExclusion?.mode !== "tags") {
+        return state;
+      }
+      if (!state.sidebarProjectTagExclusion.tags.some((t) => t.toLowerCase() === cleanOld)) {
+        return state;
+      }
+      return {
+        ...state,
+        sidebarProjectTagExclusion: {
+          mode: "tags",
+          tags: normalizeProjectTags(
+            state.sidebarProjectTagExclusion.tags.map((t) =>
+              t.toLowerCase() === cleanOld ? cleanNew : t,
+            ),
+          ),
+        },
+      };
+    }),
   setSidebarProjectScopeActiveOnly: (enabled) =>
     set((state) =>
       state.sidebarProjectScopeActiveOnly === enabled

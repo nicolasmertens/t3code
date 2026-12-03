@@ -598,6 +598,30 @@ describe("project tag settings", () => {
     expect(decoded.projectTagSettings).toEqual(patch.projectTagSettings);
     expect(encodeServerSettings(decoded).projectTagSettings).toEqual(patch.projectTagSettings);
   });
+
+  it("round-trips bundle layout, styles, member orders, and empty bundles", () => {
+    const patch = {
+      projectTagSettings: {
+        tagsByProjectKey: { "env-1:p1": ["Step48"] },
+        autoRules: [],
+        bundleOrder: ["Step48", "Fleet"],
+        bundleStyles: {
+          step48: { color: "blue" as const, icon: "rocket" },
+          fleet: { color: "purple" as const },
+        },
+        projectOrder: ["env-1:standalone-1", "env-1:standalone-2"],
+        bundleMemberOrders: {
+          step48: ["env-1:p1", "env-1:p2"],
+        },
+        emptyBundles: ["Empty View"],
+        updatedAt: "2026-12-03T14:00:00.000Z",
+      },
+    };
+    expect(decodeServerSettingsPatch(patch)).toEqual(patch);
+    const decoded = decodeServerSettings(patch);
+    expect(decoded.projectTagSettings).toEqual(patch.projectTagSettings);
+    expect(encodeServerSettings(decoded).projectTagSettings).toEqual(patch.projectTagSettings);
+  });
 });
 
 describe("ServerSettings Browne experimental switches", () => {

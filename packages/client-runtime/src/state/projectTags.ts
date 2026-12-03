@@ -1,8 +1,11 @@
 import type {
+  ProjectBundleStyle,
   ProjectTagAutoRule,
   ProjectTagAutoRuleKind,
   ProjectTagSettings,
 } from "@t3tools/contracts";
+import { mFallback, msg } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 
 import { normalizeProjectPathForComparison } from "./projects.ts";
 
@@ -651,4 +654,363 @@ function cloneTagsRecord(
     }
   }
   return copy;
+}
+
+export function reorderStringList(
+  list: readonly string[],
+  draggedId: string,
+  targetId: string,
+  position: "before" | "after",
+): string[] {
+  if (draggedId === targetId) return [...list];
+  const filtered = list.filter((id) => id !== draggedId);
+  const targetIndex = filtered.indexOf(targetId);
+  if (targetIndex === -1) {
+    return [...filtered, draggedId];
+  }
+  const insertIndex = position === "before" ? targetIndex : targetIndex + 1;
+  const next = [...filtered];
+  next.splice(insertIndex, 0, draggedId);
+  return next;
+}
+
+export function createBundlePlaceholderName(
+  existingTags: readonly string[],
+  resolve: MFunctionType = mFallback,
+): string {
+  const takenLower = new Set(normalizeProjectTags(existingTags).map((tag) => tag.toLowerCase()));
+  const firstCandidate = resolve(msg("New Bundle"));
+  if (!takenLower.has(firstCandidate.toLowerCase())) return firstCandidate;
+  let suffix = 2;
+  while (takenLower.has(resolve(msg("New Bundle {number}", { number: suffix })).toLowerCase())) {
+    suffix += 1;
+  }
+  return resolve(msg("New Bundle {number}", { number: suffix }));
+}
+
+export function removeProjectFromAllTags(input: {
+  readonly projectKey: string;
+  readonly projects: readonly ProjectTagCandidate[];
+  readonly tagsByProjectKey: Readonly<Record<string, readonly string[]>>;
+  readonly autoRules: readonly ProjectTagAutoRule[];
+}): {
+  readonly tagsByProjectKey: Record<string, string[]>;
+  readonly autoRules: ProjectTagAutoRule[];
+} {
+  const targetProject = input.projects.find(
+    (candidate) => candidate.projectKey === input.projectKey,
+  );
+  const effectiveTags = targetProject
+    ? resolveEffectiveProjectTags(targetProject, input.tagsByProjectKey, input.autoRules)
+    : (input.tagsByProjectKey[input.projectKey] ?? []);
+
+  let nextTagsByProjectKey = cloneTagsRecord(input.tagsByProjectKey);
+  let nextAutoRules = [...input.autoRules];
+
+  for (const tag of effectiveTags) {
+    const updated = removeTagFromProjectSettings({
+      projectKey: input.projectKey,
+      tag,
+      projects: input.projects,
+      tagsByProjectKey: nextTagsByProjectKey,
+      autoRules: nextAutoRules,
+    });
+    nextTagsByProjectKey = updated.tagsByProjectKey;
+    nextAutoRules = updated.autoRules;
+  }
+
+  delete nextTagsByProjectKey[input.projectKey];
+  return { tagsByProjectKey: nextTagsByProjectKey, autoRules: nextAutoRules };
+}
+
+export function renameTagInProjectSettings(input: {
+  readonly oldTag: string;
+  readonly newTag: string;
+  readonly tagsByProjectKey: Readonly<Record<string, readonly string[]>>;
+  readonly autoRules: readonly ProjectTagAutoRule[];
+  readonly bundleOrder?: readonly string[];
+  readonly bundleStyles?: Readonly<Record<string, ProjectBundleStyle>>;
+  readonly bundleMemberOrders?: Readonly<Record<string, readonly string[]>>;
+  readonly emptyBundles?: readonly string[];
+}): {
+  readonly tagsByProjectKey: Record<string, string[]>;
+  readonly autoRules: ProjectTagAutoRule[];
+  readonly bundleOrder: string[];
+  readonly bundleStyles: Record<string, ProjectBundleStyle>;
+  readonly bundleMemberOrders: Record<string, string[]>;
+  readonly emptyBundles: string[];
+} {
+  const cleanOld = normalizeProjectTag(input.oldTag);
+  const cleanNew = normalizeProjectTag(input.newTag);
+  const baseTags = cloneTagsRecord(input.tagsByProjectKey);
+  const baseRules = [...input.autoRules];
+  const baseOrder = normalizeProjectTags(input.bundleOrder ?? []);
+  const baseStyles: Record<string, ProjectBundleStyle> = { ...input.bundleStyles };
+  const baseMemberOrders: Record<string, string[]> = Object.fromEntries(
+    Object.entries(input.bundleMemberOrders ?? {}).map(([k, v]) => [k, [...v]]),
+  );
+  const baseEmpty = normalizeProjectTags(input.emptyBundles ?? []);
+
+  if (!cleanOld || !cleanNew || cleanOld === cleanNew) {
+    return {
+      tagsByProjectKey: baseTags,
+      autoRules: baseRules,
+      bundleOrder: baseOrder,
+      bundleStyles: baseStyles,
+      bundleMemberOrders: baseMemberOrders,
+      emptyBundles: baseEmpty,
+    };
+  }
+
+  const oldLower = cleanOld.toLowerCase();
+  const newLower = cleanNew.toLowerCase();
+
+  const nextTagsByProjectKey: Record<string, string[]> = {};
+  for (const [projectKey, tags] of Object.entries(baseTags)) {
+    const replaced = tags.map((tag) => (tag.toLowerCase() === oldLower ? cleanNew : tag));
+    const normalized = normalizeProjectTags(replaced);
+    if (normalized.length > 0) {
+      nextTagsByProjectKey[projectKey] = normalized;
+    }
+  }
+
+  const nextAutoRules = baseRules.map((rule) =>
+    rule.tag.toLowerCase() === oldLower ? { ...rule, tag: cleanNew } : rule,
+  );
+
+  const nextBundleOrder = normalizeProjectTags(
+    baseOrder.map((tag) => (tag.toLowerCase() === oldLower ? cleanNew : tag)),
+  );
+
+  const nextEmptyBundles = normalizeProjectTags(
+    baseEmpty.map((tag) => (tag.toLowerCase() === oldLower ? cleanNew : tag)),
+  );
+
+  const nextBundleStyles: Record<string, ProjectBundleStyle> = {};
+  for (const [key, style] of Object.entries(baseStyles)) {
+    if (key.toLowerCase() === oldLower) continue;
+    nextBundleStyles[key.toLowerCase()] = style;
+  }
+  const existingOldStyle = Object.entries(baseStyles).find(
+    ([key]) => key.toLowerCase() === oldLower,
+  )?.[1];
+  if (existingOldStyle) {
+    nextBundleStyles[newLower] = existingOldStyle;
+  }
+
+  const nextMemberOrders: Record<string, string[]> = {};
+  for (const [key, order] of Object.entries(baseMemberOrders)) {
+    if (key.toLowerCase() === oldLower) continue;
+    nextMemberOrders[key.toLowerCase()] = [...order];
+  }
+  const existingOldMembers = Object.entries(baseMemberOrders).find(
+    ([key]) => key.toLowerCase() === oldLower,
+  )?.[1];
+  if (existingOldMembers) {
+    nextMemberOrders[newLower] = existingOldMembers;
+  }
+
+  return {
+    tagsByProjectKey: nextTagsByProjectKey,
+    autoRules: nextAutoRules,
+    bundleOrder: nextBundleOrder,
+    bundleStyles: nextBundleStyles,
+    bundleMemberOrders: nextMemberOrders,
+    emptyBundles: nextEmptyBundles,
+  };
+}
+
+export function moveProjectTag(input: {
+  readonly projectKey: string;
+  readonly sourceTag: string | null;
+  readonly targetTag: string;
+  readonly copy?: boolean;
+  readonly insertRelativeTo?: {
+    readonly targetProjectKey: string;
+    readonly position: "before" | "after";
+  };
+  readonly currentTargetMemberKeys?: readonly string[];
+  readonly projects: readonly ProjectTagCandidate[];
+  readonly tagsByProjectKey: Readonly<Record<string, readonly string[]>>;
+  readonly autoRules: readonly ProjectTagAutoRule[];
+  readonly bundleMemberOrders?: Readonly<Record<string, readonly string[]>>;
+  readonly emptyBundles?: readonly string[];
+}): {
+  readonly tagsByProjectKey: Record<string, string[]>;
+  readonly autoRules: ProjectTagAutoRule[];
+  readonly bundleMemberOrders: Record<string, string[]>;
+  readonly emptyBundles: string[];
+} {
+  const cleanTarget = normalizeProjectTag(input.targetTag);
+  let nextTagsByProjectKey = cloneTagsRecord(input.tagsByProjectKey);
+  let nextAutoRules = [...input.autoRules];
+  const nextMemberOrders: Record<string, string[]> = Object.fromEntries(
+    Object.entries(input.bundleMemberOrders ?? {}).map(([k, v]) => [k.toLowerCase(), [...v]]),
+  );
+  let nextEmptyBundles = normalizeProjectTags(input.emptyBundles ?? []);
+
+  if (!cleanTarget) {
+    return {
+      tagsByProjectKey: nextTagsByProjectKey,
+      autoRules: nextAutoRules,
+      bundleMemberOrders: nextMemberOrders,
+      emptyBundles: nextEmptyBundles,
+    };
+  }
+
+  const cleanSource = input.sourceTag ? normalizeProjectTag(input.sourceTag) : null;
+  const sourceLower = cleanSource?.toLowerCase() ?? null;
+  const targetLower = cleanTarget.toLowerCase();
+
+  if (!input.copy && cleanSource && sourceLower && sourceLower !== targetLower) {
+    const removed = removeTagFromProjectSettings({
+      projectKey: input.projectKey,
+      tag: cleanSource,
+      projects: input.projects,
+      tagsByProjectKey: nextTagsByProjectKey,
+      autoRules: nextAutoRules,
+    });
+    nextTagsByProjectKey = removed.tagsByProjectKey;
+    nextAutoRules = removed.autoRules;
+    if (nextMemberOrders[sourceLower]) {
+      nextMemberOrders[sourceLower] = nextMemberOrders[sourceLower].filter(
+        (key) => key !== input.projectKey,
+      );
+    }
+  }
+
+  const added = addTagToProjectSettings({
+    projectKey: input.projectKey,
+    tag: cleanTarget,
+    tagsByProjectKey: nextTagsByProjectKey,
+    autoRules: nextAutoRules,
+  });
+  nextTagsByProjectKey = added.tagsByProjectKey;
+  nextAutoRules = added.autoRules;
+  nextEmptyBundles = nextEmptyBundles.filter((tag) => tag.toLowerCase() !== targetLower);
+
+  const baseTargetOrder = [
+    ...new Set([
+      ...(nextMemberOrders[targetLower] ?? []),
+      ...(input.currentTargetMemberKeys ?? []),
+    ]),
+  ];
+  if (input.insertRelativeTo) {
+    nextMemberOrders[targetLower] = reorderStringList(
+      baseTargetOrder.includes(input.projectKey)
+        ? baseTargetOrder
+        : [...baseTargetOrder, input.projectKey],
+      input.projectKey,
+      input.insertRelativeTo.targetProjectKey,
+      input.insertRelativeTo.position,
+    );
+  } else if (!baseTargetOrder.includes(input.projectKey)) {
+    nextMemberOrders[targetLower] = [...baseTargetOrder, input.projectKey];
+  } else {
+    nextMemberOrders[targetLower] = baseTargetOrder;
+  }
+
+  return {
+    tagsByProjectKey: nextTagsByProjectKey,
+    autoRules: nextAutoRules,
+    bundleMemberOrders: nextMemberOrders,
+    emptyBundles: nextEmptyBundles,
+  };
+}
+
+export function mergeProjectsIntoNewBundle(input: {
+  readonly draggedProjectKey: string;
+  readonly targetProjectKey: string;
+  readonly currentBundleOrder: readonly string[];
+  readonly existingTags: readonly string[];
+  readonly tagsByProjectKey: Readonly<Record<string, readonly string[]>>;
+  readonly autoRules: readonly ProjectTagAutoRule[];
+  readonly bundleMemberOrders?: Readonly<Record<string, readonly string[]>>;
+  readonly emptyBundles?: readonly string[];
+  readonly resolve?: MFunctionType;
+}): {
+  readonly newTag: string;
+  readonly tagsByProjectKey: Record<string, string[]>;
+  readonly autoRules: ProjectTagAutoRule[];
+  readonly bundleOrder: string[];
+  readonly bundleMemberOrders: Record<string, string[]>;
+  readonly emptyBundles: string[];
+} {
+  const newTag = createBundlePlaceholderName(input.existingTags, input.resolve);
+  const step1 = addTagToProjectSettings({
+    projectKey: input.targetProjectKey,
+    tag: newTag,
+    tagsByProjectKey: input.tagsByProjectKey,
+    autoRules: input.autoRules,
+  });
+  const step2 = addTagToProjectSettings({
+    projectKey: input.draggedProjectKey,
+    tag: newTag,
+    tagsByProjectKey: step1.tagsByProjectKey,
+    autoRules: step1.autoRules,
+  });
+
+  const bundleOrder = normalizeProjectTags([newTag, ...input.currentBundleOrder]);
+  const bundleMemberOrders: Record<string, string[]> = Object.fromEntries(
+    Object.entries(input.bundleMemberOrders ?? {}).map(([k, v]) => [k.toLowerCase(), [...v]]),
+  );
+  bundleMemberOrders[newTag.toLowerCase()] = [input.targetProjectKey, input.draggedProjectKey];
+  const emptyBundles = normalizeProjectTags(input.emptyBundles ?? []).filter(
+    (tag) => tag.toLowerCase() !== newTag.toLowerCase(),
+  );
+
+  return {
+    newTag,
+    tagsByProjectKey: step2.tagsByProjectKey,
+    autoRules: step2.autoRules,
+    bundleOrder,
+    bundleMemberOrders,
+    emptyBundles,
+  };
+}
+
+export function sortTagSummariesWithEmptyBundles(
+  summaries: readonly ProjectTagSummary[],
+  bundleOrder: readonly string[],
+  emptyBundles: readonly string[],
+  bundleMemberOrders?: Readonly<Record<string, readonly string[]>>,
+): ProjectTagSummary[] {
+  const byLower = new Map<string, ProjectTagSummary>();
+  for (const summary of summaries) {
+    const lower = summary.tag.toLowerCase();
+    const explicitOrder = bundleMemberOrders?.[lower];
+    const orderedKeys =
+      explicitOrder && explicitOrder.length > 0
+        ? [
+            ...explicitOrder.filter((key) => summary.projectKeys.includes(key)),
+            ...summary.projectKeys.filter((key) => !explicitOrder.includes(key)),
+          ]
+        : [...summary.projectKeys];
+    byLower.set(lower, {
+      tag: summary.tag,
+      projectKeys: orderedKeys,
+      count: orderedKeys.length,
+    });
+  }
+  for (const rawEmpty of normalizeProjectTags(emptyBundles)) {
+    const lower = rawEmpty.toLowerCase();
+    if (!byLower.has(lower)) {
+      byLower.set(lower, { tag: rawEmpty, projectKeys: [], count: 0 });
+    }
+  }
+
+  const orderIndexByLower = new Map<string, number>();
+  normalizeProjectTags(bundleOrder).forEach((tag, index) => {
+    orderIndexByLower.set(tag.toLowerCase(), index);
+  });
+
+  const allEntries = [...byLower.values()];
+  return allEntries.sort((left, right) => {
+    const li = orderIndexByLower.get(left.tag.toLowerCase());
+    const ri = orderIndexByLower.get(right.tag.toLowerCase());
+    if (li !== undefined && ri !== undefined) return li - ri;
+    if (li !== undefined) return -1;
+    if (ri !== undefined) return 1;
+    return right.count - left.count || left.tag.localeCompare(right.tag);
+  });
 }

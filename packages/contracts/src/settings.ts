@@ -35,7 +35,7 @@ import {
   ProviderOptionSelections,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
-import { ProjectScript, type ProjectMutation } from "./project.ts";
+import { ProjectIconColor, ProjectScript, type ProjectMutation } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
 import {
@@ -114,11 +114,22 @@ export const ProjectTagAutoRule = Schema.Struct({
 });
 export type ProjectTagAutoRule = typeof ProjectTagAutoRule.Type;
 
+export const ProjectBundleStyle = Schema.Struct({
+  color: Schema.optionalKey(ProjectIconColor),
+  icon: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type ProjectBundleStyle = typeof ProjectBundleStyle.Type;
+
 export const ProjectTagSettings = Schema.Struct({
   tagsByProjectKey: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.Array(TrimmedNonEmptyString)),
   ),
   autoRules: Schema.optionalKey(Schema.Array(ProjectTagAutoRule)),
+  bundleOrder: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+  bundleStyles: Schema.optionalKey(Schema.Record(Schema.String, ProjectBundleStyle)),
+  projectOrder: Schema.optionalKey(Schema.Array(Schema.String)),
+  bundleMemberOrders: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+  emptyBundles: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   updatedAt: Schema.optionalKey(Schema.String),
 });
 export type ProjectTagSettings = typeof ProjectTagSettings.Type;
