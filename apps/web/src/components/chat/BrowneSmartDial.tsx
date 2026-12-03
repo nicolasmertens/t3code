@@ -14,6 +14,10 @@ import { memo, useEffect, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
+import {
+  useBrowneExperimentalEnabled,
+  useSetBrowneExperimental,
+} from "../../hooks/useBrowneExperimentalModes";
 import { useEnvironmentHttpBaseUrl } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import type { ModelEsque } from "./providerIconUtils";
@@ -43,6 +47,7 @@ export const BrowneSmartDial = memo(function BrowneSmartDial(props: {
   readonly instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   readonly modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   readonly onSelect: (instanceId: ProviderInstanceId, model: string) => void;
+  readonly onRegularMode?: () => void;
 }) {
   const gt = useGT();
   const httpBaseUrl = useEnvironmentHttpBaseUrl(props.environmentId);
@@ -109,7 +114,8 @@ export const BrowneSmartDial = memo(function BrowneSmartDial(props: {
 
       let remainingPct: number | null = null;
       let resetsAtMs: number | null = null;
-      let remainingCreditsUsd: number | null = null;
+      // Usage limits carry no credit balance yet, so the API-credit pool stays unknown.
+      const remainingCreditsUsd: number | null = null;
 
       if (providers.length > 0) {
         const report = collectProviderUsageLimits(
@@ -120,18 +126,15 @@ export const BrowneSmartDial = memo(function BrowneSmartDial(props: {
           m.slug,
         );
         if (report && report.accounts.length > 0) {
-          const windows = report.accounts.flatMap((a) => a.windows);
+          // Usage windows report percent used; the tightest window decides what is left.
+          const windows = report.accounts.flatMap((a) => a.limits.windows);
           if (windows.length > 0) {
-            const shortest = windows.reduce((best, cur) =>
-              (cur.remainingPercent ?? 100) < (best.remainingPercent ?? 100) ? cur : best,
+            const tightest = windows.reduce((best, cur) =>
+              cur.usedPercent > best.usedPercent ? cur : best,
             );
-            remainingPct = shortest.remainingPercent ?? null;
-            resetsAtMs = shortest.resetsAt ? Date.parse(shortest.resetsAt) : null;
+            remainingPct = Math.max(0, 100 - tightest.usedPercent);
+            resetsAtMs = tightest.resetsAt ? Date.parse(tightest.resetsAt) : null;
             if (resetsAtMs !== null && !Number.isFinite(resetsAtMs)) resetsAtMs = null;
-          }
-          const creditAcct = report.accounts.find((a) => a.credits?.remaining != null);
-          if (creditAcct?.credits?.remaining != null) {
-            remainingCreditsUsd = creditAcct.credits.remaining;
           }
         }
       }
@@ -179,8 +182,20 @@ export const BrowneSmartDial = memo(function BrowneSmartDial(props: {
       className="border-b border-border/70 bg-muted/30 px-2.5 py-2 space-y-1.5"
     >
       <div className="flex items-center justify-between gap-2 text-2xs text-muted-foreground">
-        <span className="font-medium text-foreground/85">
-          <T>Smart Dial</T>
+        <span className="flex items-center gap-1.5">
+          <span className="font-medium text-foreground/85">
+            <T>Smart Dial</T>
+          </span>
+          {props.onRegularMode ? (
+            <button
+              type="button"
+              data-browne-smart-dial-regular="true"
+              onClick={props.onRegularMode}
+              className="cursor-pointer underline-offset-2 hover:text-foreground hover:underline"
+            >
+              <T>Regular mode</T>
+            </button>
+          ) : null}
         </span>
         <div className="flex items-center gap-2 font-mono tabular-nums">
           {poolSummary.geminiCombinedPct !== null ? (
@@ -263,6 +278,40 @@ export const BrowneSmartDial = memo(function BrowneSmartDial(props: {
           </T>
         </div>
       ) : null}
+    </div>
+  );
+});
+
+/**
+ * Model picker slot for the experimental Smart Dial with a one-click way back: "Regular mode"
+ * in the dial header turns it off, and a small "Smart Dial (experimental)" link turns it on again.
+ * The switch is the server's Labs setting, so it follows you across devices.
+ */
+export const BrowneSmartDialSwitch = memo(function BrowneSmartDialSwitch(
+  props: Parameters<typeof BrowneSmartDial>[0],
+) {
+  const enabled = useBrowneExperimentalEnabled(props.environmentId, "browneSmartDialEnabled");
+  const setExperimental = useSetBrowneExperimental();
+  const environmentId = props.environmentId;
+  if (environmentId === null) return null;
+  if (enabled) {
+    return (
+      <BrowneSmartDial
+        {...props}
+        onRegularMode={() => setExperimental(environmentId, "browneSmartDialEnabled", false)}
+      />
+    );
+  }
+  return (
+    <div className="flex justify-end border-b border-border/70 px-2.5 py-1 text-2xs text-muted-foreground">
+      <button
+        type="button"
+        data-browne-smart-dial-experimental="true"
+        onClick={() => setExperimental(environmentId, "browneSmartDialEnabled", true)}
+        className="cursor-pointer underline-offset-2 hover:text-foreground hover:underline"
+      >
+        <T>Smart Dial (experimental)</T>
+      </button>
     </div>
   );
 });

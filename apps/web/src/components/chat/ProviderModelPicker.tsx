@@ -25,7 +25,7 @@ import { cn } from "~/lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
-import { BrowneSmartDial } from "./BrowneSmartDial";
+import { BrowneSmartDialSwitch } from "./BrowneSmartDial";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ModelEsque, getDisplayModelName, getTriggerDisplayModelName } from "./providerIconUtils";
@@ -525,7 +525,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
             <div className="flex max-h-(--available-height) flex-col">
               {props.selectedModels === undefined ? (
-                <BrowneSmartDial
+                <BrowneSmartDialSwitch
                   environmentId={props.environmentId}
                   activeInstanceId={activeInstanceId}
                   activeModel={props.model}

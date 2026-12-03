@@ -3304,7 +3304,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "(このページを開いたコンピューター上)"]
+      "c": [
+        " ",
+        "(このページを開いたコンピューター上)"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3316,7 +3319,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· 実行した人にこのアクセス権が付与されます"]
+      "c": [
+        " ",
+        "· 実行した人にこのアクセス権が付与されます"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "自分で開始したばかりのサインインだけを承認してください。",
@@ -3433,6 +3439,67 @@
     },
     " tok"
   ],
+  "3bbcc1b826fef537": "高速",
+  "077ca0a8bb1aea28": "Daily",
+  "e100c021efa923d3": "Deep",
+  "5f4ecba253b19c56": "Unfiltered",
+  "42a02a4b27828027": "利用不可",
+  "91b174961eb0abc4": "Smart Dial",
+  "6f7f966f11c092ac": "Regular mode",
+  "77d704e766a61a93": [
+    "Gemini ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "%"
+  ],
+  "042f267001f0cbf9": [
+    "Claude ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "%"
+  ],
+  "368761f287528d7d": [
+    "API $",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "04476ede040963a0": [
+    "Routed to",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    " ",
+    "via ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 4,
+      "k": "_gt_value_4",
+      "v": "v"
+    },
+    ")"
+  ],
+  "7f559681d838e21a": "Smart Dial (experimental)",
   "28bb7ce40dfd349a": "質問への回答にターミナルの出力は追加できません。",
   "801cb8edea94b8f6": "先に質問に回答するか閉じてから、チャットに追加してください。",
   "aa5507f20d94d5a9": "質問への回答でファイルを送信するには、このサーバーを更新してください",
@@ -4377,7 +4444,6 @@
   "b16fdf56b16d99c9": "ペースどおり",
   "90f977e97ae8b6c6": "ペースより遅い",
   "b560c47847c88b2e": "上限",
-  "42a02a4b27828027": "利用不可",
   "16fb3b76d0abbb2e": "コンテキストウィンドウ",
   "83bbceecef0f6872": "コンテキスト",
   "d996426072afbeb2": "{used}% 使用",
@@ -9036,6 +9102,12 @@
   "93c4c53562d30a98": "依頼すると、エージェントが T3 Code についての短いレポートを表示し、承認した場合に T3 チームへ送信します。",
   "cd9ee803e8727017": "エージェントが自ら遭遇した T3 Code の問題も報告します。たとえば、T3 ツールの失敗などです。",
   "45fa271ea0e1ac8e": "ベータ",
+  "d0e858b9d5848f20": "Browne experimental",
+  "ad68f0f3182efb8a": "Smart Dial",
+  "2413c2dec45ad889": "Four routing presets (Fast, Daily, Deep, Unfiltered) above the model list that pick a model from remaining quota and live speed. Off shows the regular model picker only. You can also switch from the picker itself.",
+  "16b452cffdb176fc": "Automatic Shackles",
+  "eb3e01feb6fb83fd": "Near the context limit, hand a thread over to a fresh provider session with a compact conclusion instead of compacting. Off keeps the regular provider session and compaction.",
+  "445bb7cf45e71a78": "The Fleet providers page in the sidebar, with free health checks every 5 minutes and one small paid test call per hour for paid APIs. Off hides the page and stops all checks and test calls.",
   "55c76dbd538afb16": "サイドバーのスレッドをプロジェクトフォルダーにまとめます。ピン留めしたスレッドは上部に残り、作業中、スヌーズ中、対応済みはフォルダーの下に表示されます。",
   "e4e91d155cb6a9b4": "シンプルなサイドバー(プロジェクトでグループ化)",
   "f079556d67367fe7": "フォルダー内のスレッドを 2 行で表示します。1 行目にタイトル、2 行目にブランチ、プルリクエスト、エージェントを表示します。",
@@ -12015,6 +12087,9 @@
   "4a21cf825a2045b0": "ベータ Tab 補完 次のメッセージを予測 Claude Codex ゴーストテキスト autocomplete",
   "fea2dc36585c4a20": "Simlock デバイスホスト (アルファ版)",
   "9d834d178130180e": "ベータ アルファ simlock callstack シミュレーター エミュレーター iOS Android プール リース ゲートウェイ simulator",
+  "ee27621e07521cea": "browne experimental smart dial routing model picker fast daily deep regular",
+  "72698a6fe05e7dbe": "browne experimental shackles rollover context handoff compaction engine",
+  "a55b9afd6d02c939": "browne experimental fleet providers health probes uptime latency",
   "bcb520297a9ae143": "ベータ 高速 ワークツリー チェックアウト クローン APFS コピーオンライト キャッシュ macOS 速度 fast worktree",
   "4c83ac419da342bd": "送信 マイク 音声 音声入力 送信先 発話 STT 文字起こし 環境 マシン 同意 プライバシー クラウド OpenAI Grok OpenRouter dictation",
   "f9c000e92379d027": "マイク 入力 オーディオ デバイス 順序 優先 優先度 mic",
@@ -12691,7 +12766,6 @@
   "3f0dfe0cb15a3272": "キャッシュの書き込み",
   "1c9d860be42b1c02": "出力",
   "684e516076de81fe": "標準",
-  "3bbcc1b826fef537": "高速",
   "66796576034c18ea": "超高速",
   "218d7bca77da345b": "{target} がこのモデルをマッピングしています。先に「適用先」から外すか、そのマッピングをクリアしてください。",
   "60ccdf9bdb7c3149": "別のモデルにマッピングしてください。",

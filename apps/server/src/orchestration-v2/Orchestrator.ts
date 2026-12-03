@@ -8904,8 +8904,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         driver: adapter.driver,
         nativeThreadId: `pending:${runId}`,
       });
+      const autoShacklesOn =
+        isAutoShackleFeatureEnabled() ||
+        (yield* serverSettings.getSettings.pipe(
+          Effect.map((current) => current.browneAutoShacklesEnabled),
+          Effect.orElseSucceed(() => false),
+        ));
       const canConsiderAutoShackle =
-        isAutoShackleFeatureEnabled() &&
+        autoShacklesOn &&
         !freshContext &&
         !isProviderSwitch &&
         activeProviderThread !== undefined &&
@@ -8927,6 +8933,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       const shackleRollover = canConsiderAutoShackle
         ? yield* evaluateAndPrepareShackleRollover({
+            enabledOverride: true,
             projection,
             activeProviderThread,
             nextProviderThreadId,

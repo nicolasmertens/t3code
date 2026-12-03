@@ -3306,7 +3306,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "på datorn som öppnade den här sidan"]
+      "c": [
+        " ",
+        "på datorn som öppnade den här sidan"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3318,7 +3321,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· den som kör den får den här åtkomsten"]
+      "c": [
+        " ",
+        "· den som kör den får den här åtkomsten"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
@@ -3435,6 +3441,67 @@
     },
     " tok"
   ],
+  "3bbcc1b826fef537": "Snabb",
+  "077ca0a8bb1aea28": "Daily",
+  "e100c021efa923d3": "Deep",
+  "5f4ecba253b19c56": "Unfiltered",
+  "42a02a4b27828027": "Inte tillgänglig",
+  "91b174961eb0abc4": "Smart Dial",
+  "6f7f966f11c092ac": "Regular mode",
+  "77d704e766a61a93": [
+    "Gemini ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "%"
+  ],
+  "042f267001f0cbf9": [
+    "Claude ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "%"
+  ],
+  "368761f287528d7d": [
+    "API $",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "04476ede040963a0": [
+    "Routed to",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    " ",
+    "via ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 4,
+      "k": "_gt_value_4",
+      "v": "v"
+    },
+    ")"
+  ],
+  "7f559681d838e21a": "Smart Dial (experimental)",
   "28bb7ce40dfd349a": "Terminalutdata kan inte läggas till i ett svar på en fråga.",
   "801cb8edea94b8f6": "Svara på eller stäng frågan först och lägg sedan till det i chatten.",
   "aa5507f20d94d5a9": "Uppdatera servern för att skicka filer med svar på frågor",
@@ -4387,7 +4454,6 @@
   "b16fdf56b16d99c9": "I takt",
   "90f977e97ae8b6c6": "Under takten",
   "b560c47847c88b2e": "Gränser",
-  "42a02a4b27828027": "Inte tillgänglig",
   "16fb3b76d0abbb2e": "Kontextfönster",
   "83bbceecef0f6872": "Kontext",
   "d996426072afbeb2": "{used} % använt",
@@ -9086,6 +9152,12 @@
   "93c4c53562d30a98": "När du ber om det visar agenter en kort rapport om T3 Code och skickar den till T3-teamet om du godkänner den.",
   "cd9ee803e8727017": "Agenter rapporterar även problem med T3 Code som de själva stöter på, till exempel ett T3-verktyg som misslyckats.",
   "45fa271ea0e1ac8e": "Beta",
+  "d0e858b9d5848f20": "Browne experimental",
+  "ad68f0f3182efb8a": "Smart Dial",
+  "2413c2dec45ad889": "Four routing presets (Fast, Daily, Deep, Unfiltered) above the model list that pick a model from remaining quota and live speed. Off shows the regular model picker only. You can also switch from the picker itself.",
+  "16b452cffdb176fc": "Automatic Shackles",
+  "eb3e01feb6fb83fd": "Near the context limit, hand a thread over to a fresh provider session with a compact conclusion instead of compacting. Off keeps the regular provider session and compaction.",
+  "445bb7cf45e71a78": "The Fleet providers page in the sidebar, with free health checks every 5 minutes and one small paid test call per hour for paid APIs. Off hides the page and stops all checks and test calls.",
   "55c76dbd538afb16": "Gruppera trådar i sidofältet i projektmappar. Fästa trådar ligger överst, och Arbetar, Snoozade och Klara ligger under mapparna.",
   "e4e91d155cb6a9b4": "Enkelt sidofält (gruppera per projekt)",
   "f079556d67367fe7": "Visa trådar i mappar på två rader: titeln, sedan gren, pull request och agent.",
@@ -12072,6 +12144,9 @@
   "4a21cf825a2045b0": "beta tabb autokomplettering förutsäg nästa meddelande claude codex spöktext",
   "fea2dc36585c4a20": "Simlock-enhetsvärdar (alfa)",
   "9d834d178130180e": "beta alpha simlock callstack simulator emulator ios android pool lån gateway",
+  "ee27621e07521cea": "browne experimental smart dial routing model picker fast daily deep regular",
+  "72698a6fe05e7dbe": "browne experimental shackles rollover context handoff compaction engine",
+  "a55b9afd6d02c939": "browne experimental fleet providers health probes uptime latency",
   "bcb520297a9ae143": "beta snabb worktree utcheckning klon apfs copy-on-write cache macos hastighet",
   "4c83ac419da342bd": "skicka mikrofonljud diktering mål tal röst stt transkribering miljö dator samtycke integritet moln OpenAI Grok OpenRouter",
   "f9c000e92379d027": "mikrofon indata ljud enhet ordning prioritet föredragen",
@@ -12748,7 +12823,6 @@
   "3f0dfe0cb15a3272": "Cacheskrivning",
   "1c9d860be42b1c02": "Utdata",
   "684e516076de81fe": "Standard",
-  "3bbcc1b826fef537": "Snabb",
   "66796576034c18ea": "Ultrasnabb",
   "218d7bca77da345b": "{target} mappar den här modellen. Ta bort den från ”Tillämpa på” eller rensa dess mappning först.",
   "60ccdf9bdb7c3149": "Mappa till en annan modell.",

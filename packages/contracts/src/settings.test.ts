@@ -599,3 +599,23 @@ describe("project tag settings", () => {
     expect(encodeServerSettings(decoded).projectTagSettings).toEqual(patch.projectTagSettings);
   });
 });
+
+describe("ServerSettings Browne experimental switches", () => {
+  it("turns Smart Dial, automatic Shackles and Fleet providers on for existing settings", () => {
+    const settings = decodeServerSettings({});
+    expect(settings.browneSmartDialEnabled).toBe(true);
+    expect(settings.browneAutoShacklesEnabled).toBe(true);
+    expect(settings.browneFleetProvidersEnabled).toBe(true);
+  });
+
+  it("keeps a saved regular-mode choice", () => {
+    const settings = decodeServerSettings({
+      browneSmartDialEnabled: false,
+      browneAutoShacklesEnabled: false,
+      browneFleetProvidersEnabled: false,
+    });
+    expect(settings.browneSmartDialEnabled).toBe(false);
+    expect(settings.browneAutoShacklesEnabled).toBe(false);
+    expect(settings.browneFleetProvidersEnabled).toBe(false);
+  });
+});

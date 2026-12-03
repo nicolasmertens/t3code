@@ -12,6 +12,7 @@ import * as Schedule from "effect/Schedule";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { forkParked } from "../serverActivation.ts";
 import {
   type CatalogEntry,
@@ -111,6 +112,15 @@ export class FleetProvidersService extends Context.Service<
         }
       };
 
+      const serverSettings = yield* ServerSettings.ServerSettingsService;
+      // Labs switch (Browne experimental): off skips health checks and paid test calls entirely.
+      const enabled = serverSettings.getSettings.pipe(
+        Effect.map((current) => current.browneFleetProvidersEnabled),
+        Effect.orElseSucceed(() => false),
+      );
+      const whenEnabled = <A>(round: Effect.Effect<A>) =>
+        enabled.pipe(Effect.flatMap((on) => (on ? Effect.asVoid(round) : Effect.void)));
+
       const healthRound = Effect.promise(async () => {
         lastHealthRoundAt = Date.now();
         const entries = await catalog();
@@ -170,14 +180,14 @@ export class FleetProvidersService extends Context.Service<
         );
 
       yield* forkParked(
-        logged("fleet-providers.health-failed", healthRound).pipe(
+        logged("fleet-providers.health-failed", whenEnabled(healthRound)).pipe(
           Effect.repeat(Schedule.spaced(HEALTH_INTERVAL)),
         ),
       );
       yield* forkParked(
         Effect.sleep(Duration.minutes(1)).pipe(
           Effect.andThen(
-            logged("fleet-providers.probe-failed", probeRound).pipe(
+            logged("fleet-providers.probe-failed", whenEnabled(probeRound)).pipe(
               Effect.repeat(Schedule.spaced(PROBE_INTERVAL)),
             ),
           ),
@@ -188,7 +198,7 @@ export class FleetProvidersService extends Context.Service<
         input: FleetProvidersInput,
       ) {
         if (input.refresh && Date.now() - lastHealthRoundAt > REFRESH_COOLDOWN_MS) {
-          yield* logged("fleet-providers.refresh-failed", healthRound);
+          yield* logged("fleet-providers.refresh-failed", whenEnabled(healthRound));
         }
         const entries = yield* Effect.promise(catalog);
         const turns = yield* readTurns();
