@@ -291,7 +291,7 @@ it.layer(layerTest)("ThreadSearch", (it) => {
       for (const match of ['"needle"', null]) {
         const plan = yield* sql<{
           readonly detail: string;
-        }>`EXPLAIN QUERY PLAN ${ThreadSearch.messageHitsQuery(sql, { match, substrings: "[]", shortSpellings: "[]", projectId: null, excludedThreadIds: "[]" })}`;
+        }>`EXPLAIN QUERY PLAN ${ThreadSearch.messageHitsQuery(sql, { match, substrings: "[]", shortSpellings: "[]", projectIds: null, excludedThreadIds: "[]" })}`;
         assert.isFalse(
           plan.some((row) => row.detail.includes("TEMP B-TREE")),
           plan.map((row) => row.detail).join("\n"),
@@ -1324,6 +1324,92 @@ it.layer(layerTest)("ThreadSearch.searchThreadsWithOlderSettledRows", (it) => {
           latestSequence: Effect.succeed(7),
         })).threads,
       );
+    }),
+  );
+
+  it.effect(
+    "scopes message hits to projectIds so other projects' hits do not crowd out results",
+    () =>
+      Effect.gen(function* () {
+        const projections = yield* ProjectionStore.ProjectionStoreV2;
+        const search = yield* ThreadSearch.ThreadSearch;
+        const sql = yield* SqlClient.SqlClient;
+        const targetProject = ProjectId.make("project:sandpiper-target");
+        const noisyProject = ProjectId.make("project:sandpiper-noisy");
+        yield* createProject(targetProject);
+        yield* createProject(noisyProject);
+        const targetThread = ThreadId.make("thread:sandpiper-target");
+        yield* Effect.forEach(
+          [
+            thread(targetThread, targetProject, { title: "Target session", settledAt: at(10) }),
+            message(targetThread, "target-hit", "assistant", "the sandpiper keyword is here", {
+              minute: 1,
+            }),
+            ...Array.from({ length: 55 }, (_, index) => {
+              const id = ThreadId.make(`thread:sandpiper-noisy-${index}`);
+              return [
+                thread(id, noisyProject, { title: `Noisy ${index}`, settledAt: at(50) }),
+                message(
+                  id,
+                  `noisy-hit-${index}`,
+                  "user",
+                  "sandpiper sandpiper sandpiper repeated",
+                  { minute: 2 },
+                ),
+              ];
+            }).flat(),
+          ],
+          projections.apply,
+          { discard: true },
+        );
+        const scoped = yield* ThreadSearch.searchThreadsWithOlderSettledRows({
+          request: {
+            query: "sandpiper",
+            olderSettledBefore: DateTime.formatIso(at(30)),
+            projectIds: [targetProject],
+          },
+          search: search.search,
+          searchOlderSettled: search.searchOlderSettled,
+          sql,
+          readThreads: (threadIds) =>
+            projections.readShellSnapshot({ location: "active", threadIds }),
+          latestSequence: Effect.succeed(9),
+        });
+        assert.deepEqual(
+          scoped.matches.map((match) => match.threadId),
+          [targetThread],
+        );
+        assert.deepEqual(
+          scoped.threads?.map((row) => row.id),
+          [targetThread],
+        );
+      }),
+  );
+
+  it.effect("returns up to 15 older settled message-matched threads", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const project = ProjectId.make("project:teal");
+      yield* createProject(project);
+      const ids = Array.from({ length: 18 }, (_, index) =>
+        ThreadId.make(`thread:teal-${String(index).padStart(2, "0")}`),
+      );
+      yield* Effect.forEach(
+        ids.flatMap((id) => [
+          thread(id, project, { title: "Unrelated title", settledAt: at(10) }),
+          message(id, `msg-${id}`, "user", "curlew note", { minute: 1 }),
+        ]),
+        projections.apply,
+        { discard: true },
+      );
+      const result = yield* search.searchOlderSettled({
+        query: "curlew",
+        before: DateTime.formatIso(at(30)),
+        projectIds: [project],
+        messageThreadIds: ids,
+      });
+      assert.deepEqual(result, ids.slice(0, 15));
     }),
   );
 });

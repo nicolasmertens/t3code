@@ -23,6 +23,7 @@ import {
   resolveSettledThreadTimestamp,
   resolveThreadActivityTimestamp,
 } from "@t3tools/client-runtime/state/thread-sort";
+import type { SearchMatchHint, SearchRange } from "@t3tools/shared/paletteSearch";
 import { type EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import {
   formatWorkingDurationLabel,
@@ -121,7 +122,11 @@ import { AngledThreadTagStack } from "./AngledThreadTagStack";
 import { SnoozePopover } from "./SnoozePopover";
 import { useThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
-import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
+import {
+  HighlightedSearchText,
+  SearchMatchHintLine,
+  ThreadSearchMatchExcerpt,
+} from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
@@ -2014,6 +2019,8 @@ const scrollHighlightedResultIntoView = (node: HTMLLIElement | null) => {
   node?.scrollIntoView({ block: "nearest" });
 };
 
+const EMPTY_SEARCH_RANGES: readonly SearchRange[] = [];
+
 export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props: {
   isSettled: boolean;
   thread: SidebarThreadSummary;
@@ -2026,6 +2033,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   isRouteActive: boolean;
   resultId: string;
   searchMatch: EnvironmentThreadSearchMatch | null;
+  titleRanges?: ReadonlyArray<SearchRange>;
+  matchHint?: SearchMatchHint | null;
+  showProjectName?: boolean;
   searchQuery: string;
   /** The query `searchMatch` was found for, which lags `searchQuery` while a search runs. */
   searchMatchQuery?: string;
@@ -2110,6 +2120,10 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     },
     addFolders: () => {},
   });
+  const hasSecondaryLine =
+    props.searchMatch !== null ||
+    props.matchHint != null ||
+    (props.showProjectName === true && props.projectDisplayName !== null);
   return (
     <li
       ref={props.isHighlighted ? scrollHighlightedResultIntoView : undefined}
@@ -2149,7 +2163,8 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                 );
               }}
               className={cn(
-                "group/sidebar-row group/v2-row flex min-h-9 w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1 text-left text-sm outline-none",
+                "group/sidebar-row group/v2-row flex min-h-9 w-full cursor-pointer gap-2.5 rounded-md px-2.5 text-left text-sm outline-none",
+                hasSecondaryLine ? "items-start py-1.5" : "items-center py-1",
                 props.isHighlighted || props.isRouteActive
                   ? "bg-sidebar-row-active text-sidebar-foreground"
                   : "text-sidebar-muted-foreground/75 hover:bg-sidebar-row-hover hover:text-sidebar-foreground",
@@ -2164,6 +2179,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               project={props.project}
               className={cn(
                 "size-4 shrink-0 transition-opacity",
+                hasSecondaryLine && "mt-0.5",
                 props.isSettled &&
                   !props.isRouteActive &&
                   !props.isHighlighted &&
@@ -2171,7 +2187,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
               )}
             />
           ) : null}
-          <span className="flex min-w-0 flex-1 flex-col">
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex min-w-0 items-center gap-2.5">
               <span
                 ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
@@ -2185,12 +2201,20 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                       : "text-foreground",
                 )}
               >
-                {thread.title}
                 {isRegeneratingTitle ? (
-                  <ActivityShimmerOverlay className="truncate">
+                  <>
                     {thread.title}
-                  </ActivityShimmerOverlay>
-                ) : null}
+                    <ActivityShimmerOverlay className="truncate">
+                      {thread.title}
+                    </ActivityShimmerOverlay>
+                  </>
+                ) : (
+                  <HighlightedSearchText
+                    text={thread.title}
+                    ranges={props.titleRanges ?? EMPTY_SEARCH_RANGES}
+                    highlightMark
+                  />
+                )}
               </span>
               <span id={`${props.resultId}-pr`} className="contents">
                 <ThreadSearchPullRequestNumber
@@ -2204,14 +2228,24 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                 <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
               </span>
             </span>
+            {props.showProjectName && props.projectDisplayName ? (
+              <span className="truncate text-2xs text-sidebar-muted-foreground/75">
+                {props.projectDisplayName}
+              </span>
+            ) : null}
             {props.searchMatch ? (
               <ThreadSearchMatchExcerpt
+                multiline
+                highlightMark
                 match={{
                   source: props.searchMatch.source,
                   snippet: props.searchMatch.snippet,
                   query: props.searchMatchQuery ?? props.searchQuery,
+                  ...(props.searchMatch.hits !== undefined ? { hits: props.searchMatch.hits } : {}),
                 }}
               />
+            ) : props.matchHint ? (
+              <SearchMatchHintLine hint={props.matchHint} />
             ) : null}
           </span>
         </TooltipTrigger>

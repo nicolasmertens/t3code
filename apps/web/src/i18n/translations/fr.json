@@ -2633,9 +2633,13 @@
   "bee8035b96742138": "Masquer les projets n'ayant que des fils clôturés",
   "ffe1fd452480f4e4": "Modifier les étiquettes pour {project}",
   "fdc0e086438a3045": "Paramètres du projet {project}",
+  "63e972e0db63e2cf": "Autres projets",
+  "d46a317ffb95551f": "Hors filtre d'étiquettes",
   "4c1197b422538300": "Résultats de la recherche de fils",
+  "07046e54864597e8": "Titres",
   "792fd010fcd31023": "Impossible de rechercher dans les messages des fils",
-  "c1ebd6fc41cec538": "Aucun fil trouvé",
+  "1a042dc5d1510acd": "Aucun titre correspondant. Saisissez 3+ caractères pour rechercher dans les messages.",
+  "f1485fce4036501c": "Aucun fil ni message correspondant",
   "78bed2b0b3d01c87": "Aucun fil actif sans étiquette",
   "a9a819f4fc6d1402": "Pas encore de fil sans étiquette",
   "dc8b6e6f357f9a6d": "Aucun fil actif en dehors des étiquettes exclues",
@@ -3306,10 +3310,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "sur l’ordinateur qui a ouvert cette page"
-      ]
+      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3321,10 +3322,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quiconque l’exécute obtient cet accès"
-      ]
+      "c": [" ", "· quiconque l’exécute obtient cet accès"]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -12384,6 +12382,7 @@
   "72cdd65d6e5170f2": "Active",
   "052f2acc61101855": "Done",
   "0f90824868d6c3af": "Nouveau fil ({shortcut})",
+  "b82028ee19900c40": "Rechercher dans les messages…",
   "201317aac48d4d9f": "Effacer la recherche de fils",
   "bcda2ccaa871dc46": "Nouveau fil dans le projet actuel : Shift+clic ({shortcut})",
   "aa5c379423baace1": "Nouveau fil dans le projet actuel : Shift+clic",

@@ -2633,9 +2633,13 @@
   "bee8035b96742138": "Hide projects with only settled threads",
   "ffe1fd452480f4e4": "Edit tags for {project}",
   "fdc0e086438a3045": "Project settings for {project}",
+  "63e972e0db63e2cf": "Other projects",
+  "d46a317ffb95551f": "Outside tag filter",
   "4c1197b422538300": "Thread search results",
+  "07046e54864597e8": "Titles",
   "792fd010fcd31023": "Couldn't search thread messages",
-  "c1ebd6fc41cec538": "No threads found",
+  "1a042dc5d1510acd": "No title matches. Type 3+ characters to search inside messages.",
+  "f1485fce4036501c": "No matching threads or messages",
   "78bed2b0b3d01c87": "No active untagged threads",
   "a9a819f4fc6d1402": "No untagged threads yet",
   "dc8b6e6f357f9a6d": "No active threads outside excluded tags",
@@ -3306,10 +3310,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "on the computer that opened this page"
-      ]
+      "c": [" ", "on the computer that opened this page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3321,10 +3322,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· whoever runs it gets this access"
-      ]
+      "c": [" ", "· whoever runs it gets this access"]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -12394,6 +12392,7 @@
   "72cdd65d6e5170f2": "Active",
   "052f2acc61101855": "Done",
   "0f90824868d6c3af": "New thread ({shortcut})",
+  "b82028ee19900c40": "Search messages…",
   "201317aac48d4d9f": "Clear thread search",
   "bcda2ccaa871dc46": "New thread in current project: Shift+click ({shortcut})",
   "aa5c379423baace1": "New thread in current project: Shift+click",

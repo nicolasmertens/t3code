@@ -2633,9 +2633,13 @@
   "bee8035b96742138": "Dölj projekt med endast avslutade trådar",
   "ffe1fd452480f4e4": "Redigera taggar för {project}",
   "fdc0e086438a3045": "Projektinställningar för {project}",
+  "63e972e0db63e2cf": "Andra projekt",
+  "d46a317ffb95551f": "Utanför taggfilter",
   "4c1197b422538300": "Sökresultat för trådar",
+  "07046e54864597e8": "Titlar",
   "792fd010fcd31023": "Kunde inte söka i trådmeddelanden",
-  "c1ebd6fc41cec538": "Inga trådar hittades",
+  "1a042dc5d1510acd": "Inga titelträffar. Skriv 3+ tecken för att söka i meddelanden.",
+  "f1485fce4036501c": "Inga matchande trådar eller meddelanden",
   "78bed2b0b3d01c87": "Inga aktiva otaggade trådar",
   "a9a819f4fc6d1402": "Inga otaggade trådar än",
   "dc8b6e6f357f9a6d": "Inga aktiva trådar utanför exkluderade taggar",
@@ -3306,10 +3310,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "på datorn som öppnade den här sidan"
-      ]
+      "c": [" ", "på datorn som öppnade den här sidan"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3321,10 +3322,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· den som kör den får den här åtkomsten"
-      ]
+      "c": [" ", "· den som kör den får den här åtkomsten"]
     }
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
@@ -12392,6 +12390,7 @@
   "72cdd65d6e5170f2": "Active",
   "052f2acc61101855": "Done",
   "0f90824868d6c3af": "Ny tråd ({shortcut})",
+  "b82028ee19900c40": "Sök i meddelanden…",
   "201317aac48d4d9f": "Rensa trådsökningen",
   "bcda2ccaa871dc46": "Ny tråd i aktuellt projekt: Shift+klick ({shortcut})",
   "aa5c379423baace1": "Ny tråd i aktuellt projekt: Shift+klick",

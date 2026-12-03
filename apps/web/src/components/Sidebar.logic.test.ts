@@ -30,6 +30,7 @@ import {
   resolveWindowTitleThreadStatus,
   resolveWorkingStartedAt,
   searchSidebarThreads,
+  searchSidebarThreadsDetailed,
   shouldRecedeSidebarThread,
   sortInboxThreadsByReturn,
   resolveSidebarDropTarget,
@@ -420,6 +421,47 @@ describe("searchSidebarThreads", () => {
         contentMatches: [threads[1]],
       },
     );
+  });
+
+  it("returns title ranges, branch match hints, and deduplicated content matches", () => {
+    const branchMatchThread = {
+      ...searchThread("thread-branch", "Inspect sidebar styling", "2026-10-21T00:00:00.000Z"),
+      branch: "feat/aabeta-search",
+    };
+    const result = searchSidebarThreadsDetailed(
+      [threads[0]!, threads[1]!, branchMatchThread],
+      "work",
+      contentKeys("thread-1", "thread-2"),
+      now,
+    );
+    expect(result.titleMatches).toEqual([
+      {
+        thread: threads[0],
+        titleRanges: [{ start: 4, end: 8 }],
+        hint: null,
+      },
+    ]);
+    expect(result.contentMatches).toEqual([threads[1]]);
+
+    const branchResult = searchSidebarThreadsDetailed(
+      [threads[0]!, branchMatchThread],
+      "aabeta",
+      contentKeys("thread-branch", "thread-1"),
+      now,
+    );
+    expect(branchResult.titleMatches).toEqual([
+      {
+        thread: branchMatchThread,
+        titleRanges: [],
+        hint: {
+          field: "branch",
+          label: "Branch",
+          text: "feat/aabeta-search",
+          ranges: [{ start: 5, end: 11 }],
+        },
+      },
+    ]);
+    expect(branchResult.contentMatches).toEqual([threads[0]]);
   });
 });
 

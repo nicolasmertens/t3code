@@ -2633,9 +2633,13 @@
   "bee8035b96742138": "Ocultar projetos com apenas threads concluídas",
   "ffe1fd452480f4e4": "Editar tags de {project}",
   "fdc0e086438a3045": "Configurações do projeto {project}",
+  "63e972e0db63e2cf": "Outros projetos",
+  "d46a317ffb95551f": "Fora do filtro de tags",
   "4c1197b422538300": "Resultados da pesquisa de threads",
+  "07046e54864597e8": "Títulos",
   "792fd010fcd31023": "Não foi possível pesquisar nas mensagens das threads",
-  "c1ebd6fc41cec538": "Nenhuma thread encontrada",
+  "1a042dc5d1510acd": "Nenhuma correspondência nos títulos. Digite 3+ caracteres para pesquisar nas mensagens.",
+  "f1485fce4036501c": "Nenhuma thread ou mensagem correspondente",
   "78bed2b0b3d01c87": "Nenhuma thread ativa sem tag",
   "a9a819f4fc6d1402": "Ainda não há threads sem tag",
   "dc8b6e6f357f9a6d": "Nenhuma thread ativa fora das tags excluídas",
@@ -3306,10 +3310,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "no computador que abriu esta página"
-      ]
+      "c": [" ", "no computador que abriu esta página"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3321,10 +3322,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quem executar recebe este acesso"
-      ]
+      "c": [" ", "· quem executar recebe este acesso"]
     }
   ],
   "c54cc9c75db9dc58": "Aprove apenas um login que você acabou de iniciar.",
@@ -12384,6 +12382,7 @@
   "72cdd65d6e5170f2": "Active",
   "052f2acc61101855": "Done",
   "0f90824868d6c3af": "Nova thread ({shortcut})",
+  "b82028ee19900c40": "Pesquisar mensagens…",
   "201317aac48d4d9f": "Limpar pesquisa de threads",
   "bcda2ccaa871dc46": "Nova thread no projeto atual: Shift+clique ({shortcut})",
   "aa5c379423baace1": "Nova thread no projeto atual: Shift+clique",

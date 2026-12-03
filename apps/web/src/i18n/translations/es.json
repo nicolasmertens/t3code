@@ -2633,9 +2633,13 @@
   "bee8035b96742138": "Ocultar proyectos que solo tienen hilos resueltos",
   "ffe1fd452480f4e4": "Editar etiquetas de {project}",
   "fdc0e086438a3045": "Ajustes del proyecto {project}",
+  "63e972e0db63e2cf": "Otros proyectos",
+  "d46a317ffb95551f": "Fuera del filtro de etiquetas",
   "4c1197b422538300": "Resultados de búsqueda de hilos",
+  "07046e54864597e8": "Títulos",
   "792fd010fcd31023": "No se pudo buscar en los mensajes de los hilos",
-  "c1ebd6fc41cec538": "No se encontraron hilos",
+  "1a042dc5d1510acd": "Sin coincidencias en títulos. Escribe 3+ caracteres para buscar en los mensajes.",
+  "f1485fce4036501c": "No hay hilos ni mensajes coincidentes",
   "78bed2b0b3d01c87": "No hay hilos activos sin etiqueta",
   "a9a819f4fc6d1402": "Aún no hay hilos sin etiqueta",
   "dc8b6e6f357f9a6d": "No hay hilos activos fuera de las etiquetas excluidas",
@@ -3306,10 +3310,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "en el ordenador que abrió esta página"
-      ]
+      "c": [" ", "en el ordenador que abrió esta página"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3321,10 +3322,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quien lo ejecute obtiene este acceso"
-      ]
+      "c": [" ", "· quien lo ejecute obtiene este acceso"]
     }
   ],
   "c54cc9c75db9dc58": "Aprueba solo un inicio de sesión que acabes de iniciar.",
@@ -12379,6 +12377,7 @@
   "72cdd65d6e5170f2": "Active",
   "052f2acc61101855": "Done",
   "0f90824868d6c3af": "Nuevo hilo ({shortcut})",
+  "b82028ee19900c40": "Buscar mensajes…",
   "201317aac48d4d9f": "Borrar búsqueda de hilos",
   "bcda2ccaa871dc46": "Nuevo hilo en el proyecto actual: Shift+clic ({shortcut})",
   "aa5c379423baace1": "Nuevo hilo en el proyecto actual: Shift+clic",

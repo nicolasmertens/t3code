@@ -21,7 +21,13 @@ import {
   threadSearchSubject,
   type ThreadSearchShell,
 } from "@t3tools/client-runtime/state/thread-search";
-import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
+import {
+  foldSearchQuery,
+  rankSearchItems,
+  scoreThreadSearch,
+  type SearchMatchHint,
+  type SearchRange,
+} from "@t3tools/shared/paletteSearch";
 import {
   type ContextMenuItem,
   type EnvironmentId,
@@ -1261,6 +1267,58 @@ export { sortPinnedThreadsByOrderKey as sortPinnedThreadsForSidebar } from "@t3t
 
 const EMPTY_CONTENT_MATCH_KEYS: ReadonlySet<string> = new Set<string>();
 
+export interface SidebarTitleSearchMatch<T> {
+  readonly thread: T;
+  readonly titleRanges: ReadonlyArray<SearchRange>;
+  readonly hint: SearchMatchHint | null;
+}
+
+/**
+ * Detailed sidebar search results: title, branch, and pull request matches
+ * with highlight ranges and match hints, then threads listed only because
+ * their messages match, in `contentMatchKeys` order.
+ */
+export function searchSidebarThreadsDetailed<
+  T extends ThreadSearchShell & {
+    readonly environmentId: EnvironmentId;
+    readonly id: ThreadId;
+  },
+>(
+  threads: readonly T[],
+  query: string,
+  contentMatchKeys: ReadonlySet<string> = EMPTY_CONTENT_MATCH_KEYS,
+  now = Date.now(),
+): {
+  readonly titleMatches: ReadonlyArray<SidebarTitleSearchMatch<T>>;
+  readonly contentMatches: ReadonlyArray<T>;
+} {
+  const normalizedQuery = foldSearchQuery(query);
+  if (normalizedQuery.length === 0) return { titleMatches: [], contentMatches: [] };
+  const titleMatches = rankSearchItems(threads, (thread, options) =>
+    scoreThreadSearch(normalizedQuery, threadSearchSubject(thread, null), now, {
+      ...options,
+      picks: false,
+    }),
+  ).map(({ item, match }) => ({
+    thread: item,
+    titleRanges: match.ranges,
+    hint: match.explain?.() ?? null,
+  }));
+  const listed = new Set(titleMatches.map((entry) => entry.thread));
+  // In the order the server ranked their messages, as the palette lists them.
+  const threadByKey = new Map(
+    threads.map((thread) => [
+      threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
+      thread,
+    ]),
+  );
+  const contentMatches = [...contentMatchKeys].flatMap((key) => {
+    const thread = threadByKey.get(key);
+    return thread && !listed.has(thread) ? [thread] : [];
+  });
+  return { titleMatches, contentMatches };
+}
+
 /**
  * Sidebar search results: title, branch, and pull request matches ranked as
  * the command palette ranks them, then threads listed only because their
@@ -1277,27 +1335,16 @@ export function searchSidebarThreads<
   contentMatchKeys: ReadonlySet<string> = EMPTY_CONTENT_MATCH_KEYS,
   now = Date.now(),
 ): { readonly titleMatches: T[]; readonly contentMatches: T[] } {
-  const normalizedQuery = foldSearchQuery(query);
-  if (normalizedQuery.length === 0) return { titleMatches: [], contentMatches: [] };
-  const titleMatches = rankSearchItems(threads, (thread, options) =>
-    scoreThreadSearch(normalizedQuery, threadSearchSubject(thread, null), now, {
-      ...options,
-      picks: false,
-    }),
-  ).map(({ item }) => item);
-  const listed = new Set(titleMatches);
-  // In the order the server ranked their messages, as the palette lists them.
-  const threadByKey = new Map(
-    threads.map((thread) => [
-      threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
-      thread,
-    ]),
+  const { titleMatches, contentMatches } = searchSidebarThreadsDetailed(
+    threads,
+    query,
+    contentMatchKeys,
+    now,
   );
-  const contentMatches = [...contentMatchKeys].flatMap((key) => {
-    const thread = threadByKey.get(key);
-    return thread && !listed.has(thread) ? [thread] : [];
-  });
-  return { titleMatches, contentMatches };
+  return {
+    titleMatches: titleMatches.map((entry) => entry.thread),
+    contentMatches: [...contentMatches],
+  };
 }
 
 export function pullRequestMatchesSearchQuery(
