@@ -74,17 +74,7 @@ import {
   type OlderSettledScope,
 } from "@t3tools/client-runtime/state/threads";
 
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  FolderIcon,
-  FolderPlusIcon,
-  MinusIcon,
-  PlusIcon,
-  SettingsIcon,
-  TagIcon,
-  XIcon,
-} from "lucide-react";
+import { ChevronDownIcon, FolderIcon, PlusIcon } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -142,8 +132,7 @@ import {
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { createScratchProjectActions } from "../hooks/useScratchProject";
-import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
-import { useProjectPin } from "../hooks/useProjectGroupUpdate";
+import { useProjectGroupUpdate, useProjectPin } from "../hooks/useProjectGroupUpdate";
 import {
   projectSnapshotToTagCandidate,
   resolveScratchThreadTagOption,
@@ -180,7 +169,11 @@ import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/older
 import { useThreadSearch } from "../state/queries";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
-import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
+import {
+  readEnvironmentScope,
+  useEnvironmentScope,
+  useEnvironmentsWithScope,
+} from "../state/session";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
@@ -191,14 +184,11 @@ import {
 } from "../threadRoutes";
 import type { SidebarThreadSummary } from "../types";
 import { cn } from "~/lib/utils";
-import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
-import { ProjectRowActions } from "./ProjectComboboxRow";
-import { ProjectTagInlineEditor } from "./sidebar/ProjectTagInlineEditor";
+import { ProjectScopeKanbanPopover } from "./sidebar/ProjectScopeKanbanPopover";
 import {
   collectProjectTagSummaries,
   collectUntaggedProjectKeys,
   normalizeProjectTags,
-  projectMatchesScopeSearchQuery,
   resolveActiveProjectTag,
   resolveActiveProjectTags,
   resolveEffectiveProjectTags,
@@ -221,8 +211,6 @@ import {
   buildBulkTitleRegenerationContextMenuItem,
   buildBulkUnpinContextMenuItem,
   deleteSelectedThreadEntries,
-  ADD_PROJECT_SCOPE_ITEM_VALUE,
-  filterSidebarProjectScopeItems,
   firstValidTimestampMs,
   isSidebarEmptySpaceClick,
   isSidebarNestedLinkClick,
@@ -281,22 +269,11 @@ import { stackedThreadToast, toastManager } from "./ui/toast";
 import { titleRegenerationToast } from "./threadTitleRegenerationToast";
 import { copyThreadReference } from "../lib/copyThreadReference";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
-import { Button } from "./ui/button";
-import { isProjectPinShortcut, ProjectPinButton } from "./ProjectPinButton";
-import {
-  Combobox,
-  ComboboxEmpty,
-  ComboboxSearchInput,
-  ComboboxItem,
-  ComboboxList,
-  ComboboxPopup,
-  ComboboxTrigger,
-  useComboboxFilter,
-} from "./ui/combobox";
+
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
-import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
+import { TooltipProvider } from "./ui/tooltip";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -1201,7 +1178,6 @@ function isOptimisticDropReleased(input: {
 
 // Build maps in a hook so the compiler can prove they are frozen and cache them.
 function useSidebarLookups() {
-  const gt = useGT();
   const projects = useProjects();
   const environments = useEnvironmentIdentities();
   const serverConfigs = useServerConfigs();
@@ -1223,14 +1199,6 @@ function useSidebarLookups() {
   const projectGroupByScopeKey = new Map(
     projectGroups.map((project) => [project.projectKey, project] as const),
   );
-  const projectScopeItems = [
-    { value: ADD_PROJECT_SCOPE_ITEM_VALUE, label: gt("Add project") },
-    { value: "all", label: gt("All projects") },
-    ...pickableProjectGroups(projectGroups).map((project) => ({
-      value: project.projectKey,
-      label: project.displayName,
-    })),
-  ];
   return {
     projects,
     serverConfigs,
@@ -1240,21 +1208,7 @@ function useSidebarLookups() {
     projectByKey,
     projectDisplayNameByKey,
     projectGroupByScopeKey,
-    projectScopeItems,
   };
-}
-
-function ProjectScopeRowIcon(props: { isSelected: boolean; children: ReactNode }) {
-  return (
-    <span className="relative flex shrink-0">
-      {props.children}
-      {props.isSelected ? (
-        <span className="pointer-events-none absolute -right-1 -bottom-1 grid size-3 place-items-center rounded-full bg-primary ring-2 ring-popover">
-          <CheckIcon className="size-2 text-primary-foreground" strokeWidth={4} aria-hidden />
-        </span>
-      ) : null}
-    </span>
-  );
 }
 
 function canOperateThreads(
@@ -1309,7 +1263,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectByKey,
     projectDisplayNameByKey,
     projectGroupByScopeKey,
-    projectScopeItems: lookupProjectScopeItems,
   } = useSidebarLookups();
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
@@ -1457,22 +1410,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const {
     tagsByProjectKey,
     autoRules: projectTagAutoRules,
-    addProjectTag,
-    removeProjectTag,
     applySuggestedBundles,
   } = useProjectTags();
-  const [editingTagsProjectKey, setEditingTagsProjectKey] = useState<string | null>(null);
   const [dismissedSuggestSignature, setDismissedSuggestSignature] = useState<string | null>(null);
   const [projectScopeMenuState, dispatchProjectScopeMenu] = useReducer(
     reduceSidebarProjectScopeMenuState,
     { open: false, query: "" },
   );
-  const projectScopeFilter = useComboboxFilter();
   const allProjectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
   const allProjectConfigsReady = useAtomValue(environmentProjects.projectConfigsReadyAtom);
-  // Safari may click after Ctrl+click opens settings; suppress that selection until the picker reopens.
-  const suppressNextScopeChangeRef = useRef(false);
-  const highlightedProjectScopeKeyRef = useRef<string | null>(null);
   // Hold dropped rows until server placement is confirmed; block another pickup from replacing the hold.
   const [optimisticDrop, setOptimisticDrop] = useState<SidebarOptimisticDrop | null>(null);
   const threadSearchInputRef = useRef<HTMLInputElement>(null);
@@ -1723,7 +1669,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     : chosenExcludedProjectGroupKeySet;
   const excludedProjectRefKeys = revealWidensScope ? null : chosenExcludedProjectRefKeys;
   const excludedThreadTags = revealWidensScope ? null : chosenExcludedThreadTags;
-  const excludedTagLowerSet = new Set(excludedProjectTags.map((tag) => tag.toLowerCase()));
   const projectScopeKey =
     projectScopeKeys.length > 0
       ? projectScopeKeys.join("\n")
@@ -1768,12 +1713,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const stayOnRouteThread = (threadKey: string) =>
     setDepartingThreadKey((current) => (current === threadKey ? null : current));
   const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
-  // Pinning from a row keeps rows in place while the menu is open.
-  const projectScopeItems = useOrderWhileOpen(
-    lookupProjectScopeItems,
-    (item) => item.value,
-    projectScopeMenuState.open,
-  );
   const activeProjectTag = resolveActiveProjectTag(projectScopeKeys, tagSummaries);
   const suggestedBundles = suggestProjectTagBundles(
     tagCandidates,
@@ -1788,59 +1727,31 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     suggestedBundles.length > 0 &&
     dismissedSuggestSignature !== suggestSignature &&
     trimmedScopeQuery.length === 0;
-  const visibleTagSummaries =
-    trimmedScopeQuery.length === 0
-      ? tagSummaries
-      : tagSummaries.filter((summary) =>
-          projectMatchesScopeSearchQuery(summary.tag, [summary.tag], trimmedScopeQuery, (text, q) =>
-            projectScopeFilter.contains({ label: text }, q, (candidate) => candidate.label),
-          ),
-        );
   const untaggedLabel = gt("Untagged");
-  const showUntaggedPill =
-    tagSummaries.length > 0 &&
-    (trimmedScopeQuery.length === 0 ||
-      projectMatchesScopeSearchQuery(untaggedLabel, [untaggedLabel], trimmedScopeQuery, (text, q) =>
-        projectScopeFilter.contains({ label: text }, q, (candidate) => candidate.label),
-      ));
   const excludedTagScopeLabel = isUntaggedExclusion
     ? untaggedLabel
     : isExplicitTagsExclusion
       ? gt("Except {tags}", { tags: excludedProjectTags.join(", ") })
       : null;
-  const editingTagsProject = editingTagsProjectKey
-    ? (projectGroupByScopeKey.get(editingTagsProjectKey) ?? null)
-    : null;
-  const selectedProjectScopeItem =
-    projectScopeKeys.length > 1 || hasActiveProjectTagExclusion
-      ? null
-      : (projectScopeItems.find((item) => item.value === (projectScopeKeys[0] ?? "all")) ??
-        projectScopeItems.find((item) => item.value === "all")!);
-  const filteredProjectScopeItems = filterSidebarProjectScopeItems({
-    items:
-      sidebarProjectScopeActiveOnly && trimmedScopeQuery.length === 0
-        ? projectScopeItems.filter(
-            (item) =>
-              item.value === ADD_PROJECT_SCOPE_ITEM_VALUE ||
-              item.value === "all" ||
-              projectScopeKeys.includes(item.value) ||
-              activeProjectKeySet.has(item.value),
-          )
-        : projectScopeItems,
-    query: projectScopeMenuState.query,
-    matches: (item, query) =>
-      projectMatchesScopeSearchQuery(
-        item.label,
-        effectiveTagsByProjectKey.get(item.value) ?? [],
-        query,
-        (text, candidateQuery) =>
-          projectScopeFilter.contains(
-            { label: text },
-            candidateQuery,
-            (candidate) => candidate.label,
-          ),
-      ),
-  });
+  const handleExcludeOnlyUntagged = (additive: boolean) => {
+    if (
+      additive &&
+      activeScopeTags.length > 0 &&
+      projectScopeKeys.every((key) =>
+        tagSummaries.some(
+          (summary) =>
+            activeScopeTags.some((tag) => tag.toLowerCase() === summary.tag.toLowerCase()) &&
+            summary.projectKeys.includes(key),
+        ),
+      )
+    ) {
+      const activeLower = new Set(activeScopeTags.map((tag) => tag.toLowerCase()));
+      const otherTags = allKnownProjectTags.filter((tag) => !activeLower.has(tag.toLowerCase()));
+      setProjectTagExclusion(otherTags.length > 0 ? { mode: "tags", tags: otherTags } : null);
+      return;
+    }
+    setProjectTagExclusion({ mode: "untagged" });
+  };
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
   const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
@@ -1928,11 +1839,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       });
     },
   );
-  const {
-    canPinProjectGroup: canPinProject,
-    setProjectGroupPinned,
-    toggleProjectGroupPin,
-  } = useProjectPin();
+  const { updateProjectGroup, canOrganizeProjectGroup } = useProjectGroupUpdate();
+  const operableEnvironmentIds = useEnvironmentsWithScope(
+    [...new Set(projects.map((project) => project.environmentId))].map((environmentId) => ({
+      environmentId,
+    })),
+    AuthOrchestrationOperateScope,
+  );
+  const canEditProjectIcon = (group: SidebarProjectSnapshot) =>
+    !group.isScratch &&
+    group.memberProjects.every((member) => operableEnvironmentIds.has(member.environmentId));
+  const canArchiveProject = (group: SidebarProjectSnapshot) =>
+    !group.isScratch && canOrganizeProjectGroup(group.memberProjects) && canEditProjectIcon(group);
+  const archivedProjectGroups = projectGroups.filter((group) => group.archived);
+  const { canPinProjectGroup: canPinProject, setProjectGroupPinned } = useProjectPin();
   const handleProjectSettings = useStableCallback(
     (
       event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLInputElement>,
@@ -1940,7 +1860,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     ) => {
       event.preventDefault();
       event.stopPropagation();
-      suppressNextScopeChangeRef.current = true;
       dispatchProjectScopeMenu({ type: "project-settings-opened" });
       openProjectSettings(projectGroup);
     },
@@ -4776,581 +4695,102 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ) : null
               }
               projectScope={
-                <Combobox
-                  items={projectScopeItems}
-                  filteredItems={filteredProjectScopeItems}
-                  autoHighlight
-                  itemToStringLabel={(item) => item.label}
-                  isItemEqualToValue={(a, b) => a.value === b.value}
+                <ProjectScopeKanbanPopover
                   open={projectScopeMenuState.open}
-                  onOpenChange={(open, eventDetails) => {
-                    if (eventDetails.isCanceled) return;
-                    if (open) suppressNextScopeChangeRef.current = false;
-                    if (!open) setEditingTagsProjectKey(null);
-                    dispatchProjectScopeMenu({ type: "open-changed", open });
-                  }}
-                  onItemHighlighted={(item) => {
-                    highlightedProjectScopeKeyRef.current = item?.value ?? null;
-                  }}
-                  value={selectedProjectScopeItem}
-                  onValueChange={(item, eventDetails) => {
-                    if (suppressNextScopeChangeRef.current) {
-                      suppressNextScopeChangeRef.current = false;
-                      return;
-                    }
-                    if (!item) return;
-                    if (item.value === ADD_PROJECT_SCOPE_ITEM_VALUE) {
-                      dispatchProjectScopeMenu({ type: "open-changed", open: false });
-                      openAddProjectCommandPalette();
-                    } else if (item.value === "all") {
-                      setProjectScopeKeys([]);
-                    } else if (
-                      eventDetails.event instanceof MouseEvent &&
-                      (eventDetails.event.shiftKey ||
-                        eventDetails.event.metaKey ||
-                        eventDetails.event.ctrlKey)
-                    ) {
-                      // Canceling skips Base UI's commit, which would freeze the search query, and its close.
-                      eventDetails.cancel();
-                      toggleProjectScopeKey(item.value);
-                    } else {
-                      setProjectScopeKeys([item.value]);
-                    }
-                  }}
-                >
-                  <ComboboxTrigger
-                    render={
-                      <SidebarHeaderIconButton
-                        data-active={hasActiveProjectTagExclusion ? "true" : undefined}
-                        label={
-                          isUntaggedExclusion
-                            ? gt("Projects: Untagged")
-                            : isExplicitTagsExclusion
-                              ? gt("Projects: Excluding {tags}", {
-                                  tags: excludedProjectTags.join(", "),
-                                })
-                              : activeProjectTag
-                                ? gt("Projects: {projects}", { projects: activeProjectTag })
-                                : scopedProjectGroups.length > 0
-                                  ? gt("Projects: {projects}", {
-                                      projects: scopedProjectGroups
-                                        .map((project) => project.displayName)
-                                        .join(", "),
-                                    })
-                                  : gt("Projects")
-                        }
-                      />
-                    }
-                  >
-                    {scopedProjectGroups.length > 1 ? (
-                      <span className="flex shrink-0">
-                        {scopedProjectGroups.slice(0, 2).map((project, index) => (
-                          <span
-                            key={project.projectKey}
-                            className={
-                              index === 0
-                                ? "flex"
-                                : "-ml-1 flex rounded-[25%] bg-sidebar ring-2 ring-sidebar"
-                            }
-                          >
-                            <ProjectFavicon project={project} className="size-3.5" />
-                          </span>
-                        ))}
-                      </span>
-                    ) : scopedProjectGroups[0] ? (
-                      <span className="flex shrink-0">
-                        <ProjectFavicon project={scopedProjectGroups[0]} className="size-4" />
-                      </span>
-                    ) : hasActiveProjectTagExclusion ? (
-                      <span className="relative flex shrink-0">
-                        <FolderIcon className="size-4 text-sidebar-foreground" />
-                        <span
-                          aria-hidden
-                          className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-primary ring-2 ring-sidebar"
-                        />
-                      </span>
-                    ) : (
-                      <FolderIcon className="size-4" />
-                    )}
-                  </ComboboxTrigger>
-                  {/* Refocusing the trigger after a pointer close shows its focus ring and opens its tooltip. */}
-                  <ComboboxPopup
-                    align="start"
-                    collisionAvoidance={{ side: "flip", align: "shift" }}
-                    className="w-[min(20rem,var(--available-width))] overflow-hidden"
-                    finalFocus={(closeType) => closeType === "keyboard"}
-                  >
-                    <ComboboxSearchInput
-                      aria-label={gt("Search projects")}
-                      placeholder={gt("Search projects...")}
-                      value={projectScopeMenuState.query}
-                      onKeyDown={(event) => {
-                        if (
-                          event.defaultPrevented ||
-                          event.nativeEvent.isComposing ||
-                          event.keyCode === 229
-                        ) {
-                          return;
-                        }
-                        const scopeKey = highlightedProjectScopeKeyRef.current;
-                        const project = scopeKey ? projectGroupByScopeKey.get(scopeKey) : null;
-                        // The thread pin shortcut pins the highlighted project here.
-                        if (
-                          project &&
-                          canPinProject(project) &&
-                          isProjectPinShortcut(event, keybindings)
-                        ) {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          toggleProjectGroupPin(project);
-                          return;
-                        }
-                        if (event.ctrlKey || event.altKey || event.metaKey) return;
-                        if (event.shiftKey && event.key === "Enter") {
-                          if (!project) return;
-                          event.preventDefault();
-                          toggleProjectScopeKey(project.projectKey);
-                          return;
-                        }
-                        if (
-                          event.key !== "ContextMenu" &&
-                          !(event.shiftKey && event.key === "F10")
-                        ) {
-                          return;
-                        }
-                        if (project) handleProjectSettings(event, project);
-                      }}
-                      onChange={(event) =>
-                        dispatchProjectScopeMenu({
-                          type: "query-changed",
-                          query: event.target.value,
-                        })
+                  onOpenChange={(open) => dispatchProjectScopeMenu({ type: "open-changed", open })}
+                  query={projectScopeMenuState.query}
+                  onQueryChange={(query) =>
+                    dispatchProjectScopeMenu({ type: "query-changed", query })
+                  }
+                  scopeGroups={scopeGroups}
+                  archivedProjectGroups={archivedProjectGroups}
+                  projectScopeKeys={projectScopeKeys}
+                  onSetProjectScopeKeys={setProjectScopeKeys}
+                  onToggleProjectScopeKey={toggleProjectScopeKey}
+                  isUntaggedExclusion={isUntaggedExclusion}
+                  excludedProjectTags={excludedProjectTags}
+                  onToggleExcludedTag={toggleExcludedProjectTag}
+                  onExcludeOnlyUntagged={handleExcludeOnlyUntagged}
+                  activeOnly={sidebarProjectScopeActiveOnly}
+                  hasSettledOnlyProjects={hasSettledOnlyProjects}
+                  activeProjectKeySet={activeProjectKeySet}
+                  onToggleActiveOnly={() =>
+                    setSidebarProjectScopeActiveOnly(!sidebarProjectScopeActiveOnly)
+                  }
+                  tagCandidates={tagCandidates}
+                  effectiveTagsByProjectKey={effectiveTagsByProjectKey}
+                  tagSummaries={tagSummaries}
+                  untaggedProjectKeys={untaggedProjectKeys}
+                  suggestedBundles={suggestedBundles}
+                  showSuggestBanner={showSuggestBanner}
+                  onApplySuggestedBundles={() => applySuggestedBundles(suggestedBundles)}
+                  onDismissSuggestedBundles={() => setDismissedSuggestSignature(suggestSignature)}
+                  onOpenAddProject={openAddProjectCommandPalette}
+                  onOpenProjectSettings={handleProjectSettings}
+                  canPinProject={canPinProject}
+                  setProjectGroupPinned={setProjectGroupPinned}
+                  canArchiveProject={canArchiveProject}
+                  canEditProjectIcon={canEditProjectIcon}
+                  updateProjectGroup={updateProjectGroup}
+                  showProjectEnvironments={showProjectEnvironments}
+                  primaryEnvironmentId={primaryEnvironmentId}
+                  environmentMachineById={environmentMachineById}
+                  trigger={
+                    <SidebarHeaderIconButton
+                      role="combobox"
+                      aria-expanded={projectScopeMenuState.open}
+                      data-active={hasActiveProjectTagExclusion ? "true" : undefined}
+                      label={
+                        isUntaggedExclusion
+                          ? gt("Projects: Untagged")
+                          : isExplicitTagsExclusion
+                            ? gt("Projects: Excluding {tags}", {
+                                tags: excludedProjectTags.join(", "),
+                              })
+                            : activeProjectTag
+                              ? gt("Projects: {projects}", { projects: activeProjectTag })
+                              : scopedProjectGroups.length > 0
+                                ? gt("Projects: {projects}", {
+                                    projects: scopedProjectGroups
+                                      .map((project) => project.displayName)
+                                      .join(", "),
+                                  })
+                                : gt("Projects")
                       }
-                    />
-                    {editingTagsProject ? (
-                      <ProjectTagInlineEditor
-                        compact
-                        autoFocus
-                        projectName={editingTagsProject.displayName}
-                        tags={effectiveTagsByProjectKey.get(editingTagsProject.projectKey) ?? []}
-                        suggestedExistingTags={allKnownProjectTags}
-                        onAddTag={(rawTag) => addProjectTag(editingTagsProject.projectKey, rawTag)}
-                        onRemoveTag={(tag) =>
-                          removeProjectTag(editingTagsProject.projectKey, tag, tagCandidates)
-                        }
-                        onDone={() => setEditingTagsProjectKey(null)}
-                      />
-                    ) : (
-                      <>
-                        {showSuggestBanner ? (
-                          <div
-                            className="flex items-center gap-1.5 border-b border-border/60 bg-accent/45 px-2.5 py-1.5 text-2xs"
-                            onPointerDown={(event) => event.stopPropagation()}
-                          >
-                            <TagIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
-                            <span className="min-w-0 flex-1 truncate text-foreground">
-                              {gt("Suggested: {bundles}", {
-                                bundles: suggestedBundles
-                                  .map((item) => `${item.tag} (${item.projectKeys.length})`)
-                                  .join(", "),
-                              })}
+                    >
+                      {scopedProjectGroups.length > 1 ? (
+                        <span className="flex shrink-0">
+                          {scopedProjectGroups.slice(0, 2).map((project, index) => (
+                            <span
+                              key={project.projectKey}
+                              className={
+                                index === 0
+                                  ? "flex"
+                                  : "-ml-1 flex rounded-[25%] bg-sidebar ring-2 ring-sidebar"
+                              }
+                            >
+                              <ProjectFavicon project={project} className="size-3.5" />
                             </span>
-                            <Button
-                              size="micro"
-                              type="button"
-                              onPointerDown={(event) => event.stopPropagation()}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                applySuggestedBundles(suggestedBundles);
-                              }}
-                            >
-                              {gt("Apply")}
-                            </Button>
-                            <Button
-                              size="icon-tiny"
-                              variant="ghost-muted"
-                              type="button"
-                              aria-label={gt("Dismiss bundle suggestions")}
-                              onPointerDown={(event) => event.stopPropagation()}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                setDismissedSuggestSignature(suggestSignature);
-                              }}
-                            >
-                              <XIcon aria-hidden />
-                            </Button>
-                          </div>
-                        ) : null}
-                        {visibleTagSummaries.length > 0 ||
-                        showUntaggedPill ||
-                        hasSettledOnlyProjects ||
-                        sidebarProjectScopeActiveOnly ? (
-                          <div
-                            className="flex flex-wrap items-center gap-1 border-b border-border/60 px-2.5 py-2"
-                            onPointerDown={(event) => event.stopPropagation()}
-                          >
-                            {visibleTagSummaries.length > 0 || showUntaggedPill ? (
-                              <button
-                                type="button"
-                                aria-pressed={
-                                  projectScopeKeys.length === 0 && !hasActiveProjectTagExclusion
-                                }
-                                className={cn(
-                                  "inline-flex cursor-pointer items-center rounded-md border px-2 py-0.5 text-2xs font-medium transition-colors",
-                                  projectScopeKeys.length === 0 && !hasActiveProjectTagExclusion
-                                    ? "border-primary bg-primary text-primary-foreground"
-                                    : "border-border bg-secondary text-secondary-foreground hover:border-ring",
-                                )}
-                                onPointerDown={(event) => event.stopPropagation()}
-                                onClick={(event) => {
-                                  event.stopPropagation();
-                                  setProjectScopeKeys([]);
-                                  dispatchProjectScopeMenu({ type: "open-changed", open: false });
-                                }}
-                              >
-                                {gt("All")}
-                              </button>
-                            ) : null}
-                            {visibleTagSummaries.map((summary) => {
-                              const isExactBundleActive =
-                                activeProjectTag?.toLowerCase() === summary.tag.toLowerCase();
-                              const allIncluded =
-                                !isExactBundleActive &&
-                                summary.projectKeys.length > 0 &&
-                                summary.projectKeys.every((key) => projectScopeKeys.includes(key));
-                              const isExplicitlyExcluded =
-                                isExplicitTagsExclusion &&
-                                excludedTagLowerSet.has(summary.tag.toLowerCase());
-                              return (
-                                <Tooltip key={summary.tag}>
-                                  <TooltipTrigger
-                                    render={
-                                      <button
-                                        type="button"
-                                        aria-pressed={isExactBundleActive || allIncluded}
-                                        data-excluded={isExplicitlyExcluded ? "true" : undefined}
-                                        data-project-tag-pill={summary.tag}
-                                        className={cn(
-                                          "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-2xs font-medium transition-colors",
-                                          isExactBundleActive
-                                            ? "border-primary bg-primary text-primary-foreground"
-                                            : allIncluded
-                                              ? "border-ring bg-accent text-accent-foreground"
-                                              : isExplicitlyExcluded
-                                                ? "border-destructive/45 bg-destructive/10 text-destructive hover:border-destructive"
-                                                : "border-border bg-secondary text-secondary-foreground hover:border-ring",
-                                        )}
-                                        onPointerDown={(event) => event.stopPropagation()}
-                                        onClick={(event) => {
-                                          event.stopPropagation();
-                                          if (event.altKey) {
-                                            toggleExcludedProjectTag(summary.tag);
-                                            return;
-                                          }
-                                          if (event.shiftKey || event.metaKey || event.ctrlKey) {
-                                            if (isUntaggedExclusion || isExplicitlyExcluded) {
-                                              toggleExcludedProjectTag(summary.tag);
-                                              return;
-                                            }
-                                            const includesAll = summary.projectKeys.every((key) =>
-                                              projectScopeKeys.includes(key),
-                                            );
-                                            const nextKeys = includesAll
-                                              ? projectScopeKeys.filter(
-                                                  (key) => !summary.projectKeys.includes(key),
-                                                )
-                                              : [
-                                                  ...new Set([
-                                                    ...projectScopeKeys,
-                                                    ...summary.projectKeys,
-                                                  ]),
-                                                ];
-                                            setProjectScopeKeys(nextKeys);
-                                            return;
-                                          }
-                                          setProjectScopeKeys(summary.projectKeys);
-                                          dispatchProjectScopeMenu({
-                                            type: "open-changed",
-                                            open: false,
-                                          });
-                                        }}
-                                        onContextMenu={(event) => {
-                                          event.preventDefault();
-                                          event.stopPropagation();
-                                          toggleExcludedProjectTag(summary.tag);
-                                        }}
-                                      >
-                                        {isExplicitlyExcluded ? (
-                                          <MinusIcon className="size-2.5 shrink-0" aria-hidden />
-                                        ) : null}
-                                        <span
-                                          className={cn(
-                                            "truncate",
-                                            isExplicitlyExcluded && "line-through",
-                                          )}
-                                        >
-                                          {summary.tag}
-                                        </span>
-                                        <span className="opacity-75">({summary.count})</span>
-                                      </button>
-                                    }
-                                  />
-                                  <TooltipPopup side="bottom">
-                                    {isExplicitlyExcluded
-                                      ? gt(
-                                          "Click to filter by {tag}; Alt-click or right-click to stop excluding",
-                                          {
-                                            tag: summary.tag,
-                                          },
-                                        )
-                                      : gt(
-                                          "Click to filter by {tag}; Shift-click to combine; Alt-click or right-click to exclude",
-                                          {
-                                            tag: summary.tag,
-                                          },
-                                        )}
-                                  </TooltipPopup>
-                                </Tooltip>
-                              );
-                            })}
-                            {showUntaggedPill ? (
-                              <Tooltip>
-                                <TooltipTrigger
-                                  render={
-                                    <button
-                                      type="button"
-                                      data-testid="project-scope-untagged-pill"
-                                      aria-pressed={isUntaggedExclusion}
-                                      className={cn(
-                                        "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-2xs font-medium transition-colors",
-                                        isUntaggedExclusion
-                                          ? "border-primary bg-primary text-primary-foreground"
-                                          : "border-border bg-secondary text-secondary-foreground hover:border-ring",
-                                      )}
-                                      onPointerDown={(event) => event.stopPropagation()}
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        if (event.shiftKey || event.metaKey || event.ctrlKey) {
-                                          if (
-                                            activeScopeTags.length > 0 &&
-                                            projectScopeKeys.every((key) =>
-                                              tagSummaries.some(
-                                                (summary) =>
-                                                  activeScopeTags.some(
-                                                    (tag) =>
-                                                      tag.toLowerCase() ===
-                                                      summary.tag.toLowerCase(),
-                                                  ) && summary.projectKeys.includes(key),
-                                              ),
-                                            )
-                                          ) {
-                                            const activeLower = new Set(
-                                              activeScopeTags.map((tag) => tag.toLowerCase()),
-                                            );
-                                            const otherTags = allKnownProjectTags.filter(
-                                              (tag) => !activeLower.has(tag.toLowerCase()),
-                                            );
-                                            setProjectTagExclusion(
-                                              otherTags.length > 0
-                                                ? { mode: "tags", tags: otherTags }
-                                                : null,
-                                            );
-                                          } else {
-                                            setProjectTagExclusion({ mode: "untagged" });
-                                          }
-                                          return;
-                                        }
-                                        setProjectTagExclusion({ mode: "untagged" });
-                                        dispatchProjectScopeMenu({
-                                          type: "open-changed",
-                                          open: false,
-                                        });
-                                      }}
-                                    >
-                                      <span className="truncate">{untaggedLabel}</span>
-                                      {untaggedProjectKeys.length > 0 ? (
-                                        <span className="opacity-75">
-                                          ({untaggedProjectKeys.length})
-                                        </span>
-                                      ) : null}
-                                    </button>
-                                  }
-                                />
-                                <TooltipPopup side="bottom">
-                                  {gt("Show projects and threads without any project tag")}
-                                </TooltipPopup>
-                              </Tooltip>
-                            ) : null}
-                            {hasSettledOnlyProjects || sidebarProjectScopeActiveOnly ? (
-                              <Tooltip>
-                                <TooltipTrigger
-                                  render={
-                                    <button
-                                      type="button"
-                                      aria-pressed={sidebarProjectScopeActiveOnly}
-                                      className={cn(
-                                        "ml-auto inline-flex cursor-pointer items-center rounded-md border px-2 py-0.5 text-2xs font-medium transition-colors",
-                                        sidebarProjectScopeActiveOnly
-                                          ? "border-ring bg-accent text-accent-foreground"
-                                          : "border-border bg-background/70 text-muted-foreground hover:border-ring hover:text-foreground",
-                                      )}
-                                      onPointerDown={(event) => event.stopPropagation()}
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        setSidebarProjectScopeActiveOnly(
-                                          !sidebarProjectScopeActiveOnly,
-                                        );
-                                      }}
-                                    >
-                                      {gt("Active only")}
-                                    </button>
-                                  }
-                                />
-                                <TooltipPopup side="bottom">
-                                  {gt("Hide projects with only settled threads")}
-                                </TooltipPopup>
-                              </Tooltip>
-                            ) : null}
-                          </div>
-                        ) : null}
-                      </>
-                    )}
-                    <ComboboxEmpty>
-                      <T>No matching projects.</T>
-                    </ComboboxEmpty>
-                    <ComboboxList aria-multiselectable>
-                      {(item: (typeof projectScopeItems)[number]) => {
-                        if (item.value === ADD_PROJECT_SCOPE_ITEM_VALUE) {
-                          return (
-                            <ComboboxItem key={item.value} hideIndicator value={item}>
-                              <FolderPlusIcon className="size-4 shrink-0" />
-                              <span className="min-w-0 truncate text-sm">{item.label}</span>
-                              {/* Keeps "Add project" as tall as the project rows. */}
-                              <span className="ml-auto size-7 shrink-0 sm:size-6" />
-                            </ComboboxItem>
-                          );
-                        }
-                        const project = projectGroupByScopeKey.get(item.value) ?? null;
-                        const rowTags = project
-                          ? (effectiveTagsByProjectKey.get(project.projectKey) ?? [])
-                          : [];
-                        const isSelected = project
-                          ? hasActiveProjectTagExclusion
-                            ? !project.isScratch &&
-                              !excludedProjectGroupKeySet.has(project.projectKey)
-                            : projectScopeKeys.includes(item.value)
-                          : projectScopeKeys.length === 0 && !hasActiveProjectTagExclusion;
-                        return (
-                          <ComboboxItem
-                            key={item.value}
-                            hideIndicator
-                            value={item}
-                            aria-selected={isSelected}
-                            // The icon badge marks selection; Base UI's single value would shade one row.
-                            data-selected={undefined}
-                            onContextMenu={(event) => {
-                              if (project) handleProjectSettings(event, project);
-                            }}
-                          >
-                            <ProjectScopeRowIcon isSelected={isSelected}>
-                              {project ? (
-                                <ProjectFavicon project={project} className="size-4 shrink-0" />
-                              ) : (
-                                <FolderIcon className="size-4 shrink-0" />
-                              )}
-                            </ProjectScopeRowIcon>
-                            <span className="min-w-0 truncate text-sm">{item.label}</span>
-                            {rowTags.length > 0 ? (
-                              <span className="flex shrink-0 items-center gap-1">
-                                {rowTags.slice(0, 2).map((tag) => (
-                                  <span
-                                    key={tag}
-                                    className="max-w-16 truncate rounded bg-muted px-1.5 py-0.5 text-3xs leading-none text-muted-foreground"
-                                  >
-                                    {tag}
-                                  </span>
-                                ))}
-                                {rowTags.length > 2 ? (
-                                  <span className="text-3xs text-muted-foreground">
-                                    +{rowTags.length - 2}
-                                  </span>
-                                ) : null}
-                              </span>
-                            ) : null}
-                            {project && showProjectEnvironments ? (
-                              <ProjectEnvironmentBadge
-                                group={project}
-                                primaryEnvironmentId={primaryEnvironmentId}
-                                machineByEnvironmentId={environmentMachineById}
-                              />
-                            ) : null}
-                            {project ? (
-                              <ProjectRowActions
-                                tags={
-                                  !project.isScratch ? (
-                                    <Button
-                                      size="icon-xs"
-                                      variant="ghost-muted"
-                                      tabIndex={-1}
-                                      aria-hidden="true"
-                                      title={gt("Edit tags for {project}", {
-                                        project: project.displayName,
-                                      })}
-                                      onPointerDown={(event) => event.stopPropagation()}
-                                      onClick={(event) => {
-                                        event.stopPropagation();
-                                        setEditingTagsProjectKey((current) =>
-                                          current === project.projectKey
-                                            ? null
-                                            : project.projectKey,
-                                        );
-                                      }}
-                                    >
-                                      <TagIcon className="size-3.5" />
-                                    </Button>
-                                  ) : undefined
-                                }
-                                pin={
-                                  canPinProject(project) ? (
-                                    <ProjectPinButton
-                                      name={project.displayName}
-                                      pinned={project.pinned}
-                                      shortcutLabel={shortcutLabelForCommand(
-                                        keybindings,
-                                        "thread.pin",
-                                      )}
-                                      onToggle={() => toggleProjectGroupPin(project)}
-                                    />
-                                  ) : null
-                                }
-                                settings={
-                                  <Button
-                                    size="icon-xs"
-                                    variant="ghost-muted"
-                                    tabIndex={-1}
-                                    aria-hidden="true"
-                                    title={gt("Project settings for {project}", {
-                                      project: project.displayName,
-                                    })}
-                                    onPointerDown={(event) => event.stopPropagation()}
-                                    onClick={(event) => {
-                                      void handleProjectSettings(event, project);
-                                    }}
-                                  >
-                                    <SettingsIcon className="size-3.5" />
-                                  </Button>
-                                }
-                              />
-                            ) : (
-                              // Keeps "All projects" as tall as the project rows.
-                              <span className="ml-auto size-7 shrink-0 sm:size-6" />
-                            )}
-                          </ComboboxItem>
-                        );
-                      }}
-                    </ComboboxList>
-                  </ComboboxPopup>
-                </Combobox>
+                          ))}
+                        </span>
+                      ) : scopedProjectGroups[0] ? (
+                        <span className="flex shrink-0">
+                          <ProjectFavicon project={scopedProjectGroups[0]} className="size-4" />
+                        </span>
+                      ) : hasActiveProjectTagExclusion ? (
+                        <span className="relative flex shrink-0">
+                          <FolderIcon className="size-4 text-sidebar-foreground" />
+                          <span
+                            aria-hidden
+                            className="absolute -right-0.5 -top-0.5 size-1.5 rounded-full bg-primary ring-2 ring-sidebar"
+                          />
+                        </span>
+                      ) : (
+                        <FolderIcon className="size-4" />
+                      )}
+                    </SidebarHeaderIconButton>
+                  }
+                />
               }
               onNewThread={handleNewThreadClick}
               newThreadDisabled={projects.length === 0}
