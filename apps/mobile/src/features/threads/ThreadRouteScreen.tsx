@@ -22,6 +22,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { Keyboard } from "react-native";
 import { useGT, useMessages } from "gt-react-native";
 import * as Option from "effect/Option";
 import {
@@ -121,6 +122,8 @@ import {
   threadRouteOpensDraft,
 } from "./thread-route-hydration";
 import { ThreadHeader } from "./ThreadHeader";
+import { canShowThreadHeaderSettle, returnToHomeAfterSettle } from "./threadHeaderSettle";
+import { useThreadListActions } from "../home/useThreadListActions";
 import { resumeThread } from "./resume-thread";
 import {
   useAndroidWorkspaceBack,
@@ -464,6 +467,26 @@ function ThreadRouteContent(
   })();
   const navigation = useNavigation();
   const selectDetail = useSelectWorkspaceDetail();
+  const { settleThread } = useThreadListActions();
+  const [settlingThreadKey, setSettlingThreadKey] = useState<string | null>(null);
+  const settlingRef = useRef(false);
+  const isSettlingThread =
+    selectedThread !== null &&
+    settlingThreadKey === scopedThreadKey(selectedThread.environmentId, selectedThread.id);
+  const handleSettleThread = async () => {
+    if (!selectedThread || settlingRef.current) return;
+    const key = scopedThreadKey(selectedThread.environmentId, selectedThread.id);
+    settlingRef.current = true;
+    setSettlingThreadKey(key);
+    const succeeded = await settleThread(selectedThread, {
+      animateDismissal: layout.usesSplitView,
+    });
+    settlingRef.current = false;
+    setSettlingThreadKey((current) => (current === key ? null : current));
+    if (!succeeded) return;
+    Keyboard.dismiss();
+    returnToHomeAfterSettle(navigation);
+  };
   const openPullRequest = useOpenPullRequest();
   const mergeBack = useAtomCommand(threadEnvironment.mergeBack, "merge thread back");
   const mergeBackTargetThreadId = resolveMergeBackTargetThreadId(selectedThreadDetail);
@@ -1033,6 +1056,11 @@ function ThreadRouteContent(
   }
 
   const serverConfig = routeEnvironmentRuntime?.serverConfig ?? null;
+  const showSettleButton = canShowThreadHeaderSettle({
+    serverConfigLoaded: serverConfig !== null,
+    isCreating: selectedThreadCreation !== null,
+    thread: selectedThread,
+  });
   const renderThreadRouteBody = () => (
     <>
       <GitActionProgressOverlay
@@ -1053,6 +1081,15 @@ function ThreadRouteContent(
                 inspectorMode={inspectorMode}
                 onOpenFilesInspector={handleOpenFilesInspector}
                 onReturnToThread={props.onReturnToThread}
+                settle={
+                  showSettleButton
+                    ? {
+                        disabled: !canOperateThread || isSettlingThread,
+                        loading: isSettlingThread,
+                        onPress: () => void handleSettleThread(),
+                      }
+                    : undefined
+                }
               />
             )
           }

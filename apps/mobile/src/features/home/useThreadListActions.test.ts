@@ -12,6 +12,8 @@ import {
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { registerThreadDismissal } from "./thread-dismissal";
+import { scopedThreadKey } from "../../lib/scopedEntities";
 
 const state = vi.hoisted(() => ({
   connectedEnvironmentIds: [] as EnvironmentId[],
@@ -636,6 +638,29 @@ describe("thread action undo", () => {
     state.failedAction = null;
     expect(await actions.archiveThread(thread)).toBe(true);
     expect(readThreadUndoNotice()).toBeNull();
+  });
+
+  it("skips waiting for row dismissal animations when animateDismissal is false", async () => {
+    const thread = makeThread();
+    const dismissal = Promise.withResolvers<void>();
+    const unregister = registerThreadDismissal(
+      scopedThreadKey(thread.environmentId, thread.id),
+      () => ({
+        finished: dismissal.promise,
+        restore: () => {},
+      }),
+    );
+    try {
+      const succeeded = await useThreadListActions().settleThread(thread, {
+        animateDismissal: false,
+      });
+      expect(succeeded).toBe(true);
+      expect(state.requests.map(({ action }) => action)).toEqual(["settle"]);
+      expect(readThreadUndoNotice()?.action).toBe("Settled");
+    } finally {
+      dismissal.resolve();
+      unregister();
+    }
   });
 });
 

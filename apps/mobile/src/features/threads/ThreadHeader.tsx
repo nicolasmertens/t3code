@@ -14,6 +14,12 @@ import {
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
 
+export interface ThreadHeaderSettleAction {
+  readonly disabled?: boolean;
+  readonly loading?: boolean;
+  readonly onPress: () => void;
+}
+
 export function ThreadHeader(props: {
   readonly title: string;
   readonly subtitle: string;
@@ -23,6 +29,7 @@ export function ThreadHeader(props: {
   readonly hasThreadCwd: boolean;
   readonly inspectorMode: ThreadInspectorMode | null;
   readonly onOpenFilesInspector: () => void;
+  readonly settle?: ThreadHeaderSettleAction;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -32,18 +39,34 @@ export function ThreadHeader(props: {
   const gitMenu = useThreadGitMenuDefinition(props.gitControls);
   const terminalMenu = threadTerminalMenu(props.gitControls, m);
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
-  const actions: AppBarAction[] = props.hasThreadCwd
-    ? [
-        {
-          accessibilityLabel: filesVisible ? gt("Close files") : gt("Open files"),
-          icon: "folder",
-          selected: filesVisible,
-          disabled: !props.gitControls.canOpenFiles,
-          separateBackground: false,
-          onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
-        },
-      ]
-    : [];
+  // iOS places actions[0] rightmost with its own glass circle (`separateBackground: true`),
+  // keeping Settle visually distinct from the shared `[ >_  git  folder ]` tool capsule.
+  const actions: AppBarAction[] = [
+    ...(props.settle
+      ? [
+          {
+            accessibilityLabel: gt("Settle", { $context: "verb, thread action" }),
+            icon: "checkmark" as const,
+            disabled: props.settle.disabled,
+            loading: props.settle.loading,
+            separateBackground: true,
+            onPress: props.settle.onPress,
+          },
+        ]
+      : []),
+    ...(props.hasThreadCwd
+      ? [
+          {
+            accessibilityLabel: filesVisible ? gt("Close files") : gt("Open files"),
+            icon: "folder" as const,
+            selected: filesVisible,
+            disabled: !props.gitControls.canOpenFiles,
+            separateBackground: false,
+            onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
+          },
+        ]
+      : []),
+  ];
   const menus = [gitMenu, terminalMenu].filter((menu): menu is AppBarMenu => menu !== null);
 
   return (
