@@ -32,6 +32,10 @@
     "./conditionWatch": {
       "types": "./src/conditionWatch.ts",
       "import": "./src/conditionWatch.ts"
+    },
+    "./smartRouter": {
+      "types": "./src/smartRouter.ts",
+      "import": "./src/smartRouter.ts"
     }
   },
   "scripts": {
