@@ -6,6 +6,7 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { effectiveWaitingOn } from "@t3tools/client-runtime/state/thread-settled";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import {
   buildFallbackDiscussEmailsPrompt,
@@ -119,8 +120,11 @@ export function installDesktopDockMenu(router: AnyRouter): () => void {
         threadId: thread.id,
         projectKey: scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId)),
         title: thread.title,
-        attention:
-          status === "approval" || status === "input" || status === "request" ? status : null,
+        attention: effectiveWaitingOn(thread)
+          ? null
+          : status === "approval" || status === "input" || status === "request"
+            ? status
+            : null,
         activityAt: Number.isFinite(activityAt) ? activityAt : 0,
       });
     }

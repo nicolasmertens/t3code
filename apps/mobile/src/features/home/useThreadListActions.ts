@@ -3,7 +3,7 @@ import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./thread-undo-notice";
-import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { canSnooze, canWaitOn } from "@t3tools/client-runtime/state/thread-settled";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Haptics from "expo-haptics";
@@ -53,6 +53,13 @@ function environmentSupportsAutoSettleOptOut(
   return (
     appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
       .threadAutoSettleOptOut === true
+  );
+}
+
+function environmentSupportsWaitingOn(environmentId: EnvironmentThreadShell["environmentId"]) {
+  return (
+    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
+      .threadWaitingOn === true
   );
 }
 
@@ -233,6 +240,11 @@ export function useThreadListActions(): {
   readonly settleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly snoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) => Promise<boolean>;
   readonly unsnoozeThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
+  readonly waitOnThread: (
+    thread: EnvironmentThreadShell,
+    reason?: string | null,
+  ) => Promise<boolean>;
+  readonly clearWaitingOnThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly unsettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly pinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly unpinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
@@ -250,6 +262,10 @@ export function useThreadListActions(): {
   const executeAction = useThreadActionExecutor();
   const snoozeMutation = useAtomCommand(threadEnvironment.snooze, { reportFailure: false });
   const unsnoozeMutation = useAtomCommand(threadEnvironment.unsnooze, { reportFailure: false });
+  const waitOnMutation = useAtomCommand(threadEnvironment.waitOn, { reportFailure: false });
+  const clearWaitingOnMutation = useAtomCommand(threadEnvironment.clearWaitingOn, {
+    reportFailure: false,
+  });
   const pinMutation = useAtomCommand(threadEnvironment.pin, { reportFailure: false });
   const unpinMutation = useAtomCommand(threadEnvironment.unpin, { reportFailure: false });
   const setAutoSettleMutation = useAtomCommand(threadEnvironment.setAutoSettle, {
@@ -262,12 +278,13 @@ export function useThreadListActions(): {
     reportFailure: false,
   });
   const snoozeInFlightThreadKeys = useRef(new Set<string>());
+  const waitOnInFlightThreadKeys = useRef(new Set<string>());
   const titleRegenerationInFlightThreadKeys = useRef(new Set<string>());
 
   const archiveThread = (thread: EnvironmentThreadShell) => executeAction("archive", thread);
   const offerUndo = (
     thread: EnvironmentThreadShell,
-    action: "Settled" | "Snoozed" | "Unpinned",
+    action: "Settled" | "Snoozed" | "WaitingOn" | "Unpinned",
     claim: ReturnType<typeof ThreadUndo.begin>,
     plan: ThreadUndo.ThreadUndoPlan,
   ) =>
@@ -284,6 +301,8 @@ export function useThreadListActions(): {
                   return unsettleThread(thread, step.restoreUnsettledAt);
                 case "unsnooze":
                   return unsnoozeThread(thread);
+                case "clearWaitingOn":
+                  return clearWaitingOnThread(thread);
                 case "pin":
                   return pinThread(thread, step.orderKey);
                 case "reorderActive": {
@@ -292,6 +311,31 @@ export function useThreadListActions(): {
                     input: { threadId: thread.id, orderKey: step.orderKey },
                   });
                   if (result._tag === "Failure") throw Cause.squash(result.cause);
+                  return true;
+                }
+                case "waitOn": {
+                  if (!checkThreadOperationPermission(thread, m(msg("Could not undo settle")))) {
+                    return false;
+                  }
+                  const result = await waitOnMutation({
+                    environmentId: thread.environmentId,
+                    input: {
+                      threadId: thread.id,
+                      ...(step.reason != null && step.reason.length > 0
+                        ? { reason: step.reason }
+                        : {}),
+                    },
+                  });
+                  if (result._tag === "Failure") {
+                    const error = Cause.squash(result.cause);
+                    Dialog.alert(
+                      m(msg("Could not restore Waiting On")),
+                      error instanceof Error
+                        ? (errorDisplayMessage(error, m) ?? error.message)
+                        : m(msg("The thread could not be moved to Waiting On.")),
+                    );
+                    return false;
+                  }
                   return true;
                 }
                 case "snooze": {
@@ -337,6 +381,7 @@ export function useThreadListActions(): {
     const succeeded = await executeAction("settle", thread, () => {
       ThreadUndo.invalidate("pin", key);
       ThreadUndo.invalidate("snooze", key);
+      ThreadUndo.invalidate("waitOn", key);
       claim = ThreadUndo.begin("settle", key);
     });
     if (claim) {
@@ -379,6 +424,7 @@ export function useThreadListActions(): {
       }
 
       selectionHaptic();
+      ThreadUndo.invalidate("waitOn", key);
       const claim = ThreadUndo.begin("snooze", key);
       const result = await withThreadDismissal(
         key,
@@ -455,6 +501,118 @@ export function useThreadListActions(): {
     snoozeInFlightThreadKeys.current.delete(key);
     return succeeded;
   };
+  const waitOnThread = async (thread: EnvironmentThreadShell, reason?: string | null) => {
+    if (!checkThreadOperationPermission(thread, m(msg("Could not move thread to Waiting On")))) {
+      return false;
+    }
+    const key = scopedThreadKey(thread.environmentId, thread.id);
+    if (waitOnInFlightThreadKeys.current.has(key)) {
+      return false;
+    }
+    waitOnInFlightThreadKeys.current.add(key);
+    const succeeded = await (async () => {
+      if (!environmentSupportsWaitingOn(thread.environmentId)) {
+        Dialog.alert(
+          m(msg("Could not move thread to Waiting On")),
+          m(
+            msg(
+              "This environment's server does not support Waiting On yet. Update the server to use Waiting On.",
+            ),
+          ),
+        );
+        return false;
+      }
+      if (!canWaitOn(thread)) {
+        Dialog.alert(
+          m(msg("Could not move thread to Waiting On")),
+          m(
+            msg(
+              "This thread has a pending approval or guest request. Respond to it before marking Waiting On.",
+            ),
+          ),
+        );
+        return false;
+      }
+      selectionHaptic();
+      ThreadUndo.invalidate("pin", key);
+      ThreadUndo.invalidate("snooze", key);
+      ThreadUndo.invalidate("settle", key);
+      const claim = ThreadUndo.begin("waitOn", key);
+      const trimmed = reason?.trim() ?? "";
+      const result = await withThreadDismissal(
+        key,
+        () =>
+          waitOnMutation({
+            environmentId: thread.environmentId,
+            input: {
+              threadId: thread.id,
+              ...(trimmed.length > 0 ? { reason: trimmed } : {}),
+            },
+          }),
+        (result) => result._tag === "Success",
+      );
+      if (result._tag === "Failure") {
+        claim.finish();
+        const error = Cause.squash(result.cause);
+        Dialog.alert(
+          m(msg("Could not move thread to Waiting On")),
+          error instanceof Error && errorDisplayMessage(error, m) !== null
+            ? (errorDisplayMessage(error, m) ?? error.message)
+            : m(msg("The thread could not be moved to Waiting On.")),
+        );
+        return false;
+      }
+      offerUndo(thread, "WaitingOn", claim, ThreadUndo.planThreadUndo("waitOn"));
+      return true;
+    })();
+    waitOnInFlightThreadKeys.current.delete(key);
+    return succeeded;
+  };
+  const clearWaitingOnThread = async (thread: EnvironmentThreadShell) => {
+    if (!checkThreadOperationPermission(thread, m(msg("Could not stop waiting")))) return false;
+    const key = scopedThreadKey(thread.environmentId, thread.id);
+    if (waitOnInFlightThreadKeys.current.has(key)) {
+      return false;
+    }
+    waitOnInFlightThreadKeys.current.add(key);
+    const succeeded = await (async () => {
+      if (!environmentSupportsWaitingOn(thread.environmentId)) {
+        Dialog.alert(
+          m(msg("Could not stop waiting")),
+          m(
+            msg(
+              "This environment's server does not support Waiting On yet. Update the server to use Waiting On.",
+            ),
+          ),
+        );
+        return false;
+      }
+      selectionHaptic();
+      ThreadUndo.invalidate("waitOn", key);
+      const result = await withThreadDismissal(
+        key,
+        () =>
+          clearWaitingOnMutation({
+            environmentId: thread.environmentId,
+            input: { threadId: thread.id, reason: "user" },
+          }),
+        (result) => result._tag === "Success",
+      );
+      if (result._tag === "Failure") {
+        const error = Cause.squash(result.cause);
+        Dialog.alert(
+          m(msg("Could not stop waiting")),
+          error instanceof Error && errorDisplayMessage(error, m) !== null
+            ? (errorDisplayMessage(error, m) ?? error.message)
+            : m(msg("Could not move this thread out of Waiting On.")),
+        );
+        return false;
+      }
+      return true;
+    })();
+    waitOnInFlightThreadKeys.current.delete(key);
+    return succeeded;
+  };
   const unsettleThread = async (
     thread: EnvironmentThreadShell,
     restoreUnsettledAt?: string | null,
@@ -484,6 +642,7 @@ export function useThreadListActions(): {
     // Pinning clears snooze, so older Settled or Snoozed undos would fight this pin.
     ThreadUndo.invalidate("settle", scopedThreadKey(thread.environmentId, thread.id));
     ThreadUndo.invalidate("snooze", scopedThreadKey(thread.environmentId, thread.id));
+    ThreadUndo.invalidate("waitOn", scopedThreadKey(thread.environmentId, thread.id));
     const result = await withThreadDismissal(
       scopedThreadKey(thread.environmentId, thread.id),
       () =>
@@ -707,6 +866,11 @@ export function useThreadListActions(): {
       queuedThreadKeys: appAtomRegistry.get(queuedThreadKeysAtom),
       settlementEnvironmentIds: new Set(configs.keys()),
       snoozeEnvironmentIds: new Set(configs.keys()),
+      waitingOnEnvironmentIds: new Set(
+        [...configs.entries()]
+          .filter(([, config]) => config.environment.capabilities.threadWaitingOn === true)
+          .map(([environmentId]) => environmentId),
+      ),
     });
     const assignments = createThreadMovePlanner({
       allThreads: shells,
@@ -753,6 +917,7 @@ export function useThreadListActions(): {
           ThreadUndo.invalidate("pin", scopedThreadKey(thread.environmentId, thread.id));
           ThreadUndo.invalidate("settle", scopedThreadKey(thread.environmentId, thread.id));
           ThreadUndo.invalidate("snooze", scopedThreadKey(thread.environmentId, thread.id));
+          ThreadUndo.invalidate("waitOn", scopedThreadKey(thread.environmentId, thread.id));
           const result = await pinMutation({
             environmentId: thread.environmentId,
             input: { threadId: thread.id, ...(orderKey === undefined ? {} : { orderKey }) },
@@ -765,6 +930,7 @@ export function useThreadListActions(): {
           if (lifecycle.unpin && !(await unpinThread(thread))) return false;
           if (lifecycle.unsettle && !(await unsettleThread(thread))) return false;
           if (lifecycle.unsnooze && !(await unsnoozeThread(thread))) return false;
+          if (lifecycle.clearWaitingOn && !(await clearWaitingOnThread(thread))) return false;
         }
       }
       for (const assignment of assignments) {
@@ -813,6 +979,8 @@ export function useThreadListActions(): {
     settleThread: (thread) => settleThread(liveThread(thread)),
     snoozeThread: (thread, snoozedUntil) => snoozeThread(liveThread(thread), snoozedUntil),
     unsnoozeThread: (thread) => unsnoozeThread(liveThread(thread)),
+    waitOnThread: (thread, reason) => waitOnThread(liveThread(thread), reason),
+    clearWaitingOnThread: (thread) => clearWaitingOnThread(liveThread(thread)),
     unsettleThread: (thread) => unsettleThread(liveThread(thread)),
     pinThread: (thread) => pinThread(liveThread(thread)),
     unpinThread: (thread) => unpinThread(liveThread(thread)),

@@ -8,6 +8,8 @@ export function useThreadListV2ShelfPreferences() {
   const preferencesResult = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const loaded = AsyncResult.isSuccess(preferencesResult);
+  const waitingOnShelfExpanded =
+    loaded && preferencesResult.value.threadListWaitingOnShelfExpanded === true;
   const snoozedShelfExpanded =
     loaded && preferencesResult.value.threadListSnoozedShelfExpanded === true;
   const settledShelfExpanded =
@@ -17,6 +19,14 @@ export function useThreadListV2ShelfPreferences() {
     loaded && preferencesResult.value.threadListWorkingShelfExpanded === true;
 
   // Transforms read optimistic state so same-frame presses toggle twice.
+  const toggleWaitingOnShelf = () => {
+    if (!loaded) return;
+    void savePreferences({
+      transform: (current) => ({
+        threadListWaitingOnShelfExpanded: current.threadListWaitingOnShelfExpanded !== true,
+      }),
+    });
+  };
   const toggleSnoozedShelf = () => {
     if (!loaded) return;
     void savePreferences({
@@ -45,10 +55,12 @@ export function useThreadListV2ShelfPreferences() {
   return {
     loaded,
     settledShelfExpanded,
+    waitingOnShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
     workingShelfExpanded,
     toggleSettledShelf,
+    toggleWaitingOnShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
   } as const;

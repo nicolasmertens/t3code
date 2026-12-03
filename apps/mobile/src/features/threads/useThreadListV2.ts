@@ -56,6 +56,7 @@ export function useThreadListV2(input: {
   readonly searchMatches: ReadonlyMap<string, unknown>;
   readonly settlementEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly snoozeEnvironmentIds: ReadonlySet<EnvironmentId>;
+  readonly waitingOnEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly pinReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly activeReorderEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly queuedThreadKeys: ReadonlySet<string>;
@@ -65,6 +66,7 @@ export function useThreadListV2(input: {
   readonly shelfPreferencesLoaded: boolean;
   readonly workingShelfEnabled: boolean;
   readonly workingShelfExpanded: boolean;
+  readonly waitingOnShelfExpanded?: boolean;
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   readonly selectedThreadKey: string | null;
@@ -110,6 +112,9 @@ export function useThreadListV2(input: {
           now: layoutTime,
           settlementEnvironmentIds: input.settlementEnvironmentIds,
           snoozeEnvironmentIds: input.snoozeEnvironmentIds,
+          ...(input.waitingOnEnvironmentIds
+            ? { waitingOnEnvironmentIds: input.waitingOnEnvironmentIds }
+            : {}),
           queuedThreadKeys: input.queuedThreadKeys,
         }),
       });
@@ -125,6 +130,7 @@ export function useThreadListV2(input: {
     layoutTime,
     input.settlementEnvironmentIds,
     input.snoozeEnvironmentIds,
+    input.waitingOnEnvironmentIds,
     input.queuedThreadKeys,
     workingShelfEnabled,
   ]);
@@ -156,6 +162,9 @@ export function useThreadListV2(input: {
         matchedThreadKeys: new Set(input.searchMatches.keys()),
         settlementEnvironmentIds: input.settlementEnvironmentIds,
         snoozeEnvironmentIds: input.snoozeEnvironmentIds,
+        ...(input.waitingOnEnvironmentIds
+          ? { waitingOnEnvironmentIds: input.waitingOnEnvironmentIds }
+          : {}),
         queuedThreadKeys: input.queuedThreadKeys,
         settledLimit: input.settledLimit,
         now: layoutTime,
@@ -163,6 +172,9 @@ export function useThreadListV2(input: {
         workingShelfExpanded: input.workingShelfExpanded,
         inboxReturnAt: inbox.returnedAt,
         isWorking: inbox.isWorking,
+        ...(input.waitingOnShelfExpanded !== undefined
+          ? { waitingOnShelfExpanded: input.waitingOnShelfExpanded }
+          : {}),
         snoozedShelfExpanded: input.snoozedShelfExpanded,
         settledShelfExpanded: input.settledShelfExpanded,
         selectedThreadKey: input.selectedThreadKey,
@@ -188,6 +200,7 @@ export function useThreadListV2(input: {
       input.searchMatches,
       input.settlementEnvironmentIds,
       input.snoozeEnvironmentIds,
+      input.waitingOnEnvironmentIds,
       input.queuedThreadKeys,
       input.settledLimit,
       layoutTime,
@@ -195,6 +208,7 @@ export function useThreadListV2(input: {
       input.workingShelfExpanded,
       inbox.returnedAt,
       inbox.isWorking,
+      input.waitingOnShelfExpanded,
       input.snoozedShelfExpanded,
       input.settledShelfExpanded,
       input.selectedThreadKey,
@@ -231,6 +245,11 @@ export function useThreadListV2(input: {
         workingCount: layout.workingCount,
         workingShelfExpanded: input.workingShelfExpanded,
         workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
+        waitingOnCount: layout.waitingOnCount,
+        ...(input.waitingOnShelfExpanded !== undefined
+          ? { waitingOnShelfExpanded: input.waitingOnShelfExpanded }
+          : {}),
+        waitingOnShelfHeaderIndex: layout.waitingOnShelfHeaderIndex,
         snoozedCount: layout.snoozedCount,
         snoozedShelfExpanded: input.snoozedShelfExpanded,
         snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
@@ -260,6 +279,7 @@ export function useThreadListV2(input: {
       layout,
       pendingTasks,
       input.workingShelfExpanded,
+      input.waitingOnShelfExpanded,
       input.snoozedShelfExpanded,
       input.settledShelfExpanded,
       input.now,

@@ -807,4 +807,80 @@ describe("remote thread lifecycle commands", () => {
       expect((yield* Fiber.join(removeFiber))._tag).toBe("Success");
     }),
   );
+
+  it.effect("optimistically applies thread.wait-on and thread.clear-waiting-on", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [
+          {
+            ...SNAPSHOT.threads[0]!,
+            pinnedAt: NOW,
+            settledOverride: "settled",
+            settledAt: NOW,
+            snoozedAt: NOW,
+            snoozedUntil: FUTURE,
+          },
+        ],
+      });
+
+      const waitFiber = yield* Effect.forkChild(
+        Effect.exit(
+          h.commands.waitOn.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: { threadId: THREAD_ID, reason: "monitoring, no response yet" },
+          }),
+        ),
+        { startImmediately: true },
+      );
+      const waitReq = yield* Queue.take(h.requests);
+      expect(waitReq.command).toMatchObject({
+        type: "thread.wait-on",
+        threadId: THREAD_ID,
+        reason: "monitoring, no response yet",
+      });
+      const optimisticallyWaiting = h.registry.get(h.visibleAtom)?.threads[0];
+      expect(optimisticallyWaiting?.waitingOnAt).not.toBeNull();
+      expect(optimisticallyWaiting?.waitingOnReason).toBe("monitoring, no response yet");
+      expect(optimisticallyWaiting?.snoozedAt).toBeNull();
+      expect(optimisticallyWaiting?.snoozedUntil).toBeNull();
+      expect(optimisticallyWaiting?.settledOverride).toBeNull();
+      expect(optimisticallyWaiting?.pinnedAt).toBeNull();
+      yield* Deferred.succeed(waitReq.reply, { sequence: 2 });
+      expect((yield* Fiber.join(waitFiber))._tag).toBe("Success");
+
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        snapshotSequence: 2,
+        threads: [
+          {
+            ...SNAPSHOT.threads[0]!,
+            waitingOnAt: NOW,
+            waitingOnReason: "monitoring, no response yet",
+          },
+        ],
+      });
+      const clearFiber = yield* Effect.forkChild(
+        Effect.exit(
+          h.commands.clearWaitingOn.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: { threadId: THREAD_ID, reason: "user" },
+          }),
+        ),
+        { startImmediately: true },
+      );
+      const clearReq = yield* Queue.take(h.requests);
+      expect(clearReq.command).toMatchObject({
+        type: "thread.clear-waiting-on",
+        threadId: THREAD_ID,
+        reason: "user",
+      });
+      const optimisticallyCleared = h.registry.get(h.visibleAtom)?.threads[0];
+      expect(optimisticallyCleared?.waitingOnAt).toBeNull();
+      expect(optimisticallyCleared?.waitingOnReason).toBeNull();
+      yield* Deferred.succeed(clearReq.reply, { sequence: 3 });
+      expect((yield* Fiber.join(clearFiber))._tag).toBe("Success");
+    }),
+  );
 });

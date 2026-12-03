@@ -1347,8 +1347,16 @@ it.effect("triggers DirectApnsService silent dismissal on visited and snoozed ev
       occurredAt: now,
       payload: { ...baseThread, snoozedAt: now, snoozedUntil: null },
     });
+    yield* emitEvent({
+      id: EventId.make("event:dismiss-waiting-on"),
+      type: "thread.waiting-on",
+      threadId: THREAD_ID,
+      occurredAt: now,
+      payload: { ...baseThread, waitingOnAt: now, waitingOnReason: "awaiting reply" },
+    });
     assert.deepEqual(dismissals, [
       { threadId: THREAD_ID, reason: "visited" },
+      { threadId: THREAD_ID, reason: "handled" },
       { threadId: THREAD_ID, reason: "handled" },
     ]);
   }),
@@ -1365,6 +1373,30 @@ it.effect("suppresses terminal completion alert when thread was already visited"
         status: "completed",
         latestRunCompletedAt: DateTime.makeUnsafe("2026-09-04T12:00:01.000Z"),
         lastVisitedAt: DateTime.makeUnsafe("2026-09-04T12:00:02.000Z"),
+      }),
+    );
+    yield* relay.publishThread(THREAD_ID);
+    yield* TestClock.adjust("5 seconds");
+    yield* relay.drain;
+    assert.deepEqual(
+      publications.map((publication) => publication.state?.phase ?? null),
+      ["running", null],
+    );
+  }),
+);
+
+it.effect("suppresses terminal completion alert when thread is marked Waiting On", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe(NOW)));
+    const { relay, currentShell, publications } = yield* makeTestRelay();
+    yield* relay.publishThread(THREAD_ID);
+    yield* Ref.set(
+      currentShell,
+      shell({
+        status: "completed",
+        waitingOnAt: DateTime.makeUnsafe(NOW),
+        waitingOnReason: "monitoring, no response yet",
+        latestRunCompletedAt: DateTime.makeUnsafe("2026-09-04T12:00:01.000Z"),
       }),
     );
     yield* relay.publishThread(THREAD_ID);

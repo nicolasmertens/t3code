@@ -38,23 +38,28 @@ export function invalidate(kind: string, threadKey: string) {
 export type ThreadUndoStep =
   | { readonly action: "unsettle"; readonly restoreUnsettledAt?: string | null }
   | { readonly action: "unsnooze" }
+  | { readonly action: "clearWaitingOn" }
   | { readonly action: "pin"; readonly orderKey?: string }
   | { readonly action: "reorderActive"; readonly orderKey: string }
-  | { readonly action: "snooze"; readonly snoozedUntil: string };
+  | { readonly action: "snooze"; readonly snoozedUntil: string }
+  | { readonly action: "waitOn"; readonly reason?: string | null };
 
 export type ThreadUndoPlan = readonly [ThreadUndoStep, ...ThreadUndoStep[]];
 
 export function planThreadUndo(
-  action: "settle" | "snooze" | "unpin",
+  action: "settle" | "snooze" | "unpin" | "waitOn",
   thread?: {
     readonly pinnedAt?: string | null;
     readonly pinOrderKey?: string | null;
     readonly activeOrderKey?: string | null;
     readonly unsettledAt?: string | null;
     readonly snoozedUntil?: string | null;
+    readonly waitingOnAt?: string | null;
+    readonly waitingOnReason?: string | null;
   } | null,
 ): ThreadUndoPlan {
   if (action === "snooze") return [{ action: "unsnooze" }];
+  if (action === "waitOn") return [{ action: "clearWaitingOn" }];
   const pin: ThreadUndoStep = {
     action: "pin",
     ...(thread?.pinOrderKey != null ? { orderKey: thread.pinOrderKey } : {}),
@@ -63,6 +68,15 @@ export function planThreadUndo(
   const snooze =
     thread?.snoozedUntil != null
       ? [{ action: "snooze" as const, snoozedUntil: thread.snoozedUntil }]
+      : [];
+  const waitingOn =
+    action === "settle" && thread?.waitingOnAt != null
+      ? [
+          {
+            action: "waitOn" as const,
+            ...(thread.waitingOnReason === undefined ? {} : { reason: thread.waitingOnReason }),
+          },
+        ]
       : [];
   if (action === "unpin") return [pin, ...snooze];
   // Settling clears a manual active position; pinned threads are placed by their pin instead.
@@ -76,7 +90,7 @@ export function planThreadUndo(
     thread == null
       ? { action: "unsettle" }
       : { action: "unsettle", restoreUnsettledAt: thread.unsettledAt ?? null };
-  return [unsettle, ...placement, ...snooze];
+  return [unsettle, ...placement, ...snooze, ...waitingOn];
 }
 
 export async function executeThreadUndo<Result>(

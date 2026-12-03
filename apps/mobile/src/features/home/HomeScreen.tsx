@@ -79,6 +79,7 @@ import {
   ThreadListV2SettledShelfHeader,
   ThreadListV2ShowMoreRow,
   ThreadListV2SnoozedShelfHeader,
+  ThreadListV2WaitingOnShelfHeader,
   ThreadListV2WorkingShelfHeader,
 } from "../threads/thread-list-v2-items";
 import {
@@ -150,6 +151,8 @@ interface HomeScreenProps {
     snoozedUntil: string,
   ) => Promise<boolean>;
   readonly onUnsnoozeThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
+  readonly onWaitOnThread?: (thread: EnvironmentThreadShell) => Promise<boolean>;
+  readonly onClearWaitingOnThread?: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly onUnsettleThread: (thread: EnvironmentThreadShell) => void;
   readonly onPinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly onUnpinThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
@@ -387,6 +390,8 @@ export function HomeScreen(props: HomeScreenProps) {
   const handleSettleThread = props.onSettleThread;
   const handleSnoozeThread = props.onSnoozeThread;
   const handleUnsnoozeThread = props.onUnsnoozeThread;
+  const handleWaitOnThread = props.onWaitOnThread;
+  const handleClearWaitingOnThread = props.onClearWaitingOnThread;
   const handleSnoozeProjectThreads = (
     threads: readonly EnvironmentThreadShell[],
     snoozedUntil: string,
@@ -418,9 +423,11 @@ export function HomeScreen(props: HomeScreenProps) {
   const {
     loaded: shelfPreferencesLoaded,
     settledShelfExpanded,
+    waitingOnShelfExpanded,
     snoozedShelfExpanded,
     workingShelfExpanded,
     toggleSettledShelf,
+    toggleWaitingOnShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
   } = useThreadListV2ShelfPreferences();
@@ -443,6 +450,7 @@ export function HomeScreen(props: HomeScreenProps) {
     machineByEnvironmentId,
     settlementEnvironmentIds,
     snoozeEnvironmentIds,
+    waitingOnEnvironmentIds,
     snoozePresetsByEnvironmentId,
     pinningEnvironmentIds,
     autoSettleOptOutEnvironmentIds,
@@ -471,6 +479,7 @@ export function HomeScreen(props: HomeScreenProps) {
     searchMatches: threadSearchMatchByKey,
     settlementEnvironmentIds,
     snoozeEnvironmentIds,
+    waitingOnEnvironmentIds,
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
     queuedThreadKeys,
@@ -480,6 +489,7 @@ export function HomeScreen(props: HomeScreenProps) {
     shelfPreferencesLoaded,
     workingShelfEnabled,
     workingShelfExpanded,
+    waitingOnShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,
@@ -573,11 +583,13 @@ export function HomeScreen(props: HomeScreenProps) {
           settlementEnvironmentIds={settlementEnvironmentIds}
           snoozeEnvironmentIds={snoozeEnvironmentIds}
           snoozePresetsByEnvironmentId={snoozePresetsByEnvironmentId}
+          waitingOnEnvironmentIds={waitingOnEnvironmentIds}
           pinningEnvironmentIds={pinningEnvironmentIds}
           onSelectThread={selectThread}
           onUnpinThread={handleUnpinThread}
           onSettleThread={handleSettleThread}
           onSnoozeThread={handleSnoozeThread}
+          {...(handleWaitOnThread ? { onWaitOnThread: handleWaitOnThread } : {})}
           onRenameThread={handleRenameThread}
           onDeleteThread={handleDeleteThread}
         />
@@ -641,6 +653,16 @@ export function HomeScreen(props: HomeScreenProps) {
         />
       );
     }
+    if (item.type === "v2-waiting-on-shelf") {
+      return (
+        <ThreadListV2WaitingOnShelfHeader
+          count={item.count}
+          disabled={item.disabled}
+          expanded={item.expanded}
+          onToggle={toggleWaitingOnShelf}
+        />
+      );
+    }
     if (item.type === "v2-snoozed-shelf") {
       return (
         <ThreadListV2SnoozedShelfHeader
@@ -672,6 +694,7 @@ export function HomeScreen(props: HomeScreenProps) {
         variant={item.item.variant}
         hasQueuedMessages={item.hasQueuedMessages}
         snoozed={item.item.snoozed}
+        {...(item.item.waitingOn ? { waitingOn: item.item.waitingOn } : {})}
         pinned={item.item.pinned}
         wokeAt={item.item.wokeAt}
         snoozePresetMinute={item.snoozePresetMinute ?? ""}
@@ -712,6 +735,7 @@ export function HomeScreen(props: HomeScreenProps) {
         onSettleThread={handleSettleThread}
         snoozeSupported={snoozeEnvironmentIds.has(thread.environmentId)}
         snoozePresets={snoozePresetsByEnvironmentId.get(thread.environmentId)}
+        waitingOnSupported={waitingOnEnvironmentIds.has(thread.environmentId)}
         pinningSupported={pinningEnvironmentIds.has(thread.environmentId)}
         autoSettleOptOutSupported={autoSettleOptOutEnvironmentIds.has(thread.environmentId)}
         reorderSupported={
@@ -723,6 +747,10 @@ export function HomeScreen(props: HomeScreenProps) {
         canMoveDown={item.canMoveDown}
         onSnoozeThread={handleSnoozeThread}
         onUnsnoozeThread={handleUnsnoozeThread}
+        {...(handleWaitOnThread ? { onWaitOnThread: handleWaitOnThread } : {})}
+        {...(handleClearWaitingOnThread
+          ? { onClearWaitingOnThread: handleClearWaitingOnThread }
+          : {})}
         onUnsettleThread={handleUnsettleThread}
         onPinThread={handlePinThread}
         onUnpinThread={handleUnpinThread}

@@ -471,4 +471,47 @@ describe("browneHubSnapshot", () => {
       expect("tightestQuotaPercent" in entry.props.stats).toBe(false);
     }
   });
+
+  it("hides quiet Waiting On threads from Done counts and Latest while surfacing approvals", () => {
+    const waitingQuiet = makeThreadShellFixture({
+      environmentId: ENV_1,
+      id: ThreadId.make("t-waiting"),
+      projectId: PROJ_A,
+      title: "Monitoring deploy",
+      waitingOnAt: "2026-11-26T10:00:00.000Z",
+      waitingOnReason: "monitoring, no response yet",
+      latestRun: {
+        runId: RunId.make("r-waiting"),
+        status: "completed",
+        requestedAt: "2026-11-26T11:00:00.000Z",
+        startedAt: "2026-11-26T11:00:01.000Z",
+        completedAt: "2026-11-26T11:00:10.000Z",
+        assistantMessageId: null,
+      },
+      updatedAt: "2026-11-26T11:00:10.000Z" as never,
+    });
+    const waitingApproval = makeThreadShellFixture({
+      environmentId: ENV_1,
+      id: ThreadId.make("t-waiting-approval"),
+      projectId: PROJ_A,
+      title: "Needs approval",
+      waitingOnAt: "2026-11-26T10:00:00.000Z",
+      hasPendingApprovals: true,
+      updatedAt: "2026-11-26T12:00:00.000Z" as never,
+    });
+
+    const snapshot = buildBrowneHubSnapshot({
+      threads: [waitingQuiet, waitingApproval],
+      projects: [makeProject({ id: PROJ_A, title: "Browne" })],
+      environmentLabelsById: new Map([[ENV_1, "agents"]]),
+      savedEnvironmentIds: new Set([ENV_1]),
+      connectedEnvCount: 1,
+      totalEnvCount: 1,
+      nowMs: NOW_MS,
+    });
+
+    expect(snapshot.stats.doneTodayCount).toBe(0);
+    expect(snapshot.urgentTopics.map((topic) => topic.threadId)).toEqual([waitingApproval.id]);
+    expect(snapshot.latestTopics.map((topic) => topic.threadId)).toEqual([waitingApproval.id]);
+  });
 });

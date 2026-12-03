@@ -1,4 +1,9 @@
-import { CommandId, type ModelSelection, type ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  TrimmedNonEmptyString,
+  type ModelSelection,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -53,6 +58,8 @@ import {
   setThreadTag,
   settleThread,
   snoozeThread,
+  waitOnThread,
+  clearWaitingOnThread,
   startThreadTurn,
   stopThreadSession,
   unarchiveThread,
@@ -251,6 +258,18 @@ export function createThreadEnvironmentAtoms<R, E>(
     unsnooze: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:unsnooze",
       execute: unsnoozeThread,
+      scheduler,
+      concurrency,
+    }),
+    waitOn: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:wait-on",
+      execute: waitOnThread,
+      scheduler,
+      concurrency,
+    }),
+    clearWaitingOn: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:clear-waiting-on",
+      execute: clearWaitingOnThread,
       scheduler,
       concurrency,
     }),
@@ -500,6 +519,8 @@ export function createThreadEnvironmentAtoms<R, E>(
     unsettle: rowAction(sent.unsettle),
     snooze: rowAction(sent.snooze),
     unsnooze: rowAction(sent.unsnooze),
+    waitOn: rowAction(sent.waitOn),
+    clearWaitingOn: rowAction(sent.clearWaitingOn),
     pin: rowAction(sent.pin),
     unpin: rowAction(sent.unpin),
     setTag: rowAction(sent.setTag),
@@ -556,12 +577,16 @@ export function createThreadEnvironmentAtoms<R, E>(
             pinOrderKey: null,
             snoozedAt: null,
             snoozedUntil: null,
+            waitingOnAt: null,
+            waitingOnReason: null,
           },
     ),
     unsettle: optimistic.wrap(commands.unsettle, (thread, input, now) => ({
       ...thread,
       settledOverride: input.reason === "user" ? "active" : null,
       settledAt: null,
+      waitingOnAt: null,
+      waitingOnReason: null,
       unsettledAt:
         thread.settledOverride === "active"
           ? (thread.unsettledAt ?? null)
@@ -582,6 +607,8 @@ export function createThreadEnvironmentAtoms<R, E>(
             ...thread,
             snoozedUntil: DateTime.makeUnsafe(input.snoozedUntil),
             snoozedAt: now,
+            waitingOnAt: null,
+            waitingOnReason: null,
           },
     ),
     unsnooze: optimistic.wrap(commands.unsnooze, (thread) => ({
@@ -589,6 +616,41 @@ export function createThreadEnvironmentAtoms<R, E>(
       snoozedUntil: null,
       snoozedAt: null,
     })),
+    waitOn: optimistic.wrap(commands.waitOn, (thread, input, now, accepted) => {
+      if (
+        !accepted &&
+        ((thread.pendingRuntimeRequest !== null &&
+          thread.pendingRuntimeRequest.kind !== "user_input") ||
+          (thread.pendingGuestMessageCount ?? 0) > 0)
+      ) {
+        return thread;
+      }
+      const trimmed = input.reason?.trim() ?? "";
+      return {
+        ...thread,
+        waitingOnAt: now,
+        waitingOnReason:
+          trimmed.length === 0 ? null : TrimmedNonEmptyString.make(trimmed.slice(0, 160)),
+        settledOverride: null,
+        settledAt: null,
+        unsettledAt: null,
+        activeOrderKey: null,
+        pinnedAt: null,
+        pinOrderKey: null,
+        snoozedUntil: null,
+        snoozedAt: null,
+      };
+    }),
+    clearWaitingOn: optimistic.wrap(commands.clearWaitingOn, (thread, _input, now) =>
+      thread.waitingOnAt == null
+        ? thread
+        : {
+            ...thread,
+            waitingOnAt: null,
+            waitingOnReason: null,
+            unsettledAt: now,
+          },
+    ),
     setAutoSettle: optimistic.wrap(commands.setAutoSettle, (thread, input, now) => ({
       ...thread,
       autoSettleDisabledAt: input.enabled ? null : (thread.autoSettleDisabledAt ?? now),
@@ -619,6 +681,8 @@ export function createThreadEnvironmentAtoms<R, E>(
         : {}),
       snoozedUntil: null,
       snoozedAt: null,
+      waitingOnAt: null,
+      waitingOnReason: null,
     })),
     unpin: optimistic.wrap(commands.unpin, (thread) => ({
       ...thread,

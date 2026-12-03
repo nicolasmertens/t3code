@@ -33,7 +33,7 @@ import {
 } from "@t3tools/contracts";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
-import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { canSnooze, canWaitOn } from "@t3tools/client-runtime/state/thread-settled";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
@@ -220,6 +220,16 @@ const SNOOZED_MENU_ACTIONS: MenuAction[] = [
   },
 ];
 
+const WAITING_ON_MENU_ACTIONS: MenuAction[] = [
+  { id: "clear-waiting-on", title: msg("Stop waiting"), image: "hourglass" },
+  {
+    id: "delete",
+    title: msg("Delete", { $context: "verb, thread action" }),
+    image: "trash",
+    attributes: { destructive: true },
+  },
+];
+
 const LEGACY_MENU_ACTIONS: MenuAction[] = [
   {
     id: "archive",
@@ -333,6 +343,14 @@ const SHELF_COPY = {
     collapse: msg("Collapses the working threads."),
     expand: msg("Expands the working threads."),
   },
+  waitingOn: {
+    label: msg("Waiting On", { $context: "thread list section" }),
+    count: msg(
+      "{count, plural, one {{count} thread in Waiting On} other {{count} threads in Waiting On}}",
+    ),
+    collapse: msg("Collapses the Waiting On threads."),
+    expand: msg("Expands the Waiting On threads."),
+  },
   snoozed: {
     label: msg("Snoozed", { $context: "thread list section" }),
     count: msg("{count, plural, one {{count} snoozed thread} other {{count} snoozed threads}}"),
@@ -374,6 +392,12 @@ export const ThreadListV2WorkingShelfHeader = memo(function ThreadListV2WorkingS
   props: ThreadListV2ShelfHeaderProps,
 ) {
   return <ThreadListV2ShelfHeader {...props} kind="working" />;
+});
+
+export const ThreadListV2WaitingOnShelfHeader = memo(function ThreadListV2WaitingOnShelfHeader(
+  props: ThreadListV2ShelfHeaderProps,
+) {
+  return <ThreadListV2ShelfHeader {...props} kind="waitingOn" />;
 });
 
 export const ThreadListV2SnoozedShelfHeader = memo(function ThreadListV2SnoozedShelfHeader(
@@ -749,6 +773,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly variant: "card" | "slim";
   readonly hasQueuedMessages?: boolean;
   readonly snoozed?: boolean;
+  readonly waitingOn?: boolean;
   readonly pinned?: boolean;
   readonly wokeAt: string | null;
   readonly snoozeWakeLabelText?: string;
@@ -778,6 +803,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly onSettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly onSnoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) => void;
   readonly onUnsnoozeThread: (thread: EnvironmentThreadShell) => void;
+  readonly onWaitOnThread?: (thread: EnvironmentThreadShell) => void;
+  readonly onClearWaitingOnThread?: (thread: EnvironmentThreadShell) => void;
   readonly onUnsettleThread: (thread: EnvironmentThreadShell) => void;
   readonly onArchiveThread: (thread: EnvironmentThreadShell) => void;
   readonly onPinThread: (thread: EnvironmentThreadShell) => void;
@@ -786,6 +813,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly settlementSupported: boolean;
   readonly snoozeSupported: boolean;
   readonly snoozePresets: ReadonlyArray<SnoozePresetSetting> | undefined;
+  readonly waitingOnSupported?: boolean;
   readonly pinningSupported: boolean;
   readonly autoSettleOptOutSupported: boolean;
   readonly titleRegenerationSupported: boolean;
@@ -828,6 +856,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     onSettleThread,
     onSnoozeThread,
     onUnsnoozeThread,
+    onWaitOnThread,
+    onClearWaitingOnThread,
     onUnsettleThread,
     onArchiveThread,
     onPinThread,
@@ -836,6 +866,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     onMoveThread,
   } = props;
   const snoozedRow = props.snoozed === true;
+  const waitingOnRow = props.waitingOn === true;
   const pinnedRow = props.pinned === true;
   const dormant = useSwipeRowDormant(props.activationKey);
 
@@ -874,7 +905,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
 
   const rawStatus = resolveThreadListV2Status(thread);
   const status = resolveThreadListV2RowStatus(thread);
-  const isUnread = status === "ready" && threadHasUnseenCompletion(thread);
+  const isUnread = !waitingOnRow && status === "ready" && threadHasUnseenCompletion(thread);
   const workingLabel = STATUS_LABEL_BY_STATUS[status];
   const showsWoke = status === "ready" && props.wokeAt !== null;
   const statusEntry =
@@ -907,7 +938,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             ? gt("Waiting", { $context: "thread status" })
             : gt("Working", { $context: "thread status" }))),
       timeLabel,
-      snoozeWakeLabel: snoozedRow ? snoozeWakeLabelText : undefined,
+      snoozeWakeLabel: snoozedRow
+        ? snoozeWakeLabelText
+        : waitingOnRow
+          ? (thread.waitingOnReason ?? undefined)
+          : undefined,
       providerNameLabel,
       hasQueuedMessages: props.hasQueuedMessages === true,
       regeneratingTitle: isRegeneratingTitle,
@@ -956,6 +991,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     [onSnoozeThread, thread],
   );
   const handleUnsnooze = useCallback(() => onUnsnoozeThread(thread), [onUnsnoozeThread, thread]);
+  const handleWaitOn = useCallback(() => onWaitOnThread?.(thread), [onWaitOnThread, thread]);
+  const handleClearWaitingOn = useCallback(
+    () => onClearWaitingOnThread?.(thread),
+    [onClearWaitingOnThread, thread],
+  );
   const handleUnsettle = useCallback(() => onUnsettleThread(thread), [onUnsettleThread, thread]);
   const handlePin = useCallback(() => onPinThread(thread), [onPinThread, thread]);
   const handleUnpin = useCallback(() => onUnpinThread(thread), [onUnpinThread, thread]);
@@ -983,6 +1023,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     snoozeSupported: props.snoozeSupported,
     snoozable: canSnooze(thread, { now: snoozeGateNow }),
     snoozed: snoozedRow,
+    waitingOn: waitingOnRow,
   });
   const snoozePresets = resolveThreadListV2SnoozePresets(
     {
@@ -1117,6 +1158,13 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       isRegeneratingTitle,
     ],
   );
+  const canOfferWaitOn =
+    !waitingOnRow &&
+    !snoozedRow &&
+    props.waitingOnSupported === true &&
+    onWaitOnThread !== undefined &&
+    canWaitOn(thread);
+  const canOfferClearWaitingOn = waitingOnRow && onClearWaitingOnThread !== undefined;
   const menuActions = useMemo<MenuAction[]>(() => {
     const nested = Platform.OS === "ios";
     const localized = (action: MenuAction): MenuAction => ({ ...action, title: m(action.title) });
@@ -1136,6 +1184,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         ? [{ id: "share-guest", title: gt("Share with guest"), image: "person.badge.plus" }]
         : []),
     ];
+    const waitOnMenuAction: MenuAction = {
+      id: "wait-on",
+      title: gt("Waiting On"),
+      image: "hourglass",
+    };
     if (snoozedRow) {
       return layoutThreadListV2RowMenuActions(
         {
@@ -1153,11 +1206,36 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         m,
       );
     }
+    if (waitingOnRow) {
+      return layoutThreadListV2RowMenuActions(
+        {
+          nested,
+          direct: [
+            ...direct,
+            ...(canOfferClearWaitingOn ? [localized(WAITING_ON_MENU_ACTIONS[0]!)] : []),
+            ...(props.settlementSupported ? [localized(CARD_MENU_ACTIONS[0]!)] : []),
+          ],
+          reorder: [],
+          pin: [],
+          secondary: [
+            ...titleMenuItems,
+            ...autoSettleMenuItems,
+            localized(LEGACY_MENU_ACTIONS[0]!),
+            localized(WAITING_ON_MENU_ACTIONS[1]!),
+          ],
+        },
+        m,
+      );
+    }
     if (!props.settlementSupported) {
       return layoutThreadListV2RowMenuActions(
         {
           nested,
-          direct: [...direct, localized(LEGACY_MENU_ACTIONS[0]!)],
+          direct: [
+            ...direct,
+            ...(canOfferWaitOn ? [waitOnMenuAction] : []),
+            localized(LEGACY_MENU_ACTIONS[0]!),
+          ],
           reorder: reorderMenuItems,
           pin: pinMenuItems,
           secondary: [...titleMenuItems, localized(LEGACY_MENU_ACTIONS[1]!)],
@@ -1169,7 +1247,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       return layoutThreadListV2RowMenuActions(
         {
           nested,
-          direct: [...direct, localized(SLIM_MENU_ACTIONS[0]!)],
+          direct: [
+            ...direct,
+            localized(SLIM_MENU_ACTIONS[0]!),
+            ...(canOfferWaitOn ? [waitOnMenuAction] : []),
+          ],
           reorder: reorderMenuItems.filter(
             (action) => action.id !== "move-up" && action.id !== "move-down",
           ),
@@ -1190,6 +1272,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         direct: [
           ...direct,
           localized(CARD_MENU_ACTIONS[0]!),
+          ...(canOfferWaitOn ? [waitOnMenuAction] : []),
           ...(swipeActions.secondary === "snooze"
             ? [
                 {
@@ -1214,6 +1297,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     );
   }, [
     autoSettleMenuItems,
+    canOfferClearWaitingOn,
+    canOfferWaitOn,
     canShareWithGuest,
     canUnsettle,
     pinMenuItems,
@@ -1221,6 +1306,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     reorderMenuItems,
     snoozePresetActions,
     snoozedRow,
+    waitingOnRow,
     gt,
     m,
     swipeActions.secondary,
@@ -1233,6 +1319,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       if (nativeEvent.event === "settle") handleSettle();
       if (nativeEvent.event === "unsettle") handleUnsettle();
       if (nativeEvent.event === "unsnooze") handleUnsnooze();
+      if (nativeEvent.event === "wait-on") handleWaitOn();
+      if (nativeEvent.event === "clear-waiting-on") handleClearWaitingOn();
       if (nativeEvent.event === "pin") handlePin();
       if (nativeEvent.event === "unpin") handleUnpin();
       if (nativeEvent.event === "auto-settle:enabled") handleSetAutoSettle(true);
@@ -1315,6 +1403,8 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       handleUnpin,
       handleUnsettle,
       handleUnsnooze,
+      handleWaitOn,
+      handleClearWaitingOn,
       markThreadUnread,
       setCustomSnoozeOpen,
       snoozePresets,
@@ -1342,6 +1432,16 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         onPress: handleUnsnooze,
       };
     }
+    if (swipeActions.primary === "clear-waiting-on") {
+      return {
+        accessibilityLabel: gt("Stop waiting {title}", { title: thread.title }),
+        icon: "hourglass" as const,
+        label: gt("Stop waiting"),
+        swipeHint: gt("Opens the thread. Swipe left to stop waiting."),
+        swipeSnoozeHint: gt("Opens the thread. Swipe left to stop waiting."),
+        onPress: handleClearWaitingOn,
+      };
+    }
     return swipeActions.primary === "unsettle"
       ? {
           accessibilityLabel: gt("Un-settle {title}", { title: thread.title }),
@@ -1362,6 +1462,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   }, [
     gt,
     handleArchive,
+    handleClearWaitingOn,
     handleSettle,
     handleUnsettle,
     handleUnsnooze,
@@ -1790,19 +1891,59 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             ) : null}
           </View>
           {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
-          <Text
-            className={cn(
-              "text-sm tabular-nums",
-              selected
-                ? selectedThreadRowColors.mutedForegroundClassName
-                : snoozedRow
-                  ? rowAppearance.mutedForegroundClassName
-                  : rowAppearance.tertiaryForegroundClassName,
-            )}
-            style={{ fontFamily: MONO_FONT }}
-          >
-            {snoozedRow && snoozeWakeLabelText !== undefined ? snoozeWakeLabelText : timeLabel}
-          </Text>
+          {waitingOnRow ? (
+            <View className="max-w-[150px] flex-row items-center gap-1">
+              <SymbolView
+                name="hourglass"
+                size={12}
+                tintColorClassName={
+                  selected
+                    ? selectedThreadRowColors.mutedIconTintClassName
+                    : rowAppearance.tertiaryIconTintClassName
+                }
+                type="monochrome"
+              />
+              {thread.waitingOnReason ? (
+                <Text
+                  className={cn(
+                    "shrink text-xs",
+                    selected
+                      ? selectedThreadRowColors.mutedForegroundClassName
+                      : rowAppearance.mutedForegroundClassName,
+                  )}
+                  numberOfLines={1}
+                >
+                  {thread.waitingOnReason}
+                </Text>
+              ) : (
+                <Text
+                  className={cn(
+                    "text-sm tabular-nums",
+                    selected
+                      ? selectedThreadRowColors.mutedForegroundClassName
+                      : rowAppearance.mutedForegroundClassName,
+                  )}
+                  style={{ fontFamily: MONO_FONT }}
+                >
+                  {timeLabel}
+                </Text>
+              )}
+            </View>
+          ) : (
+            <Text
+              className={cn(
+                "text-sm tabular-nums",
+                selected
+                  ? selectedThreadRowColors.mutedForegroundClassName
+                  : snoozedRow
+                    ? rowAppearance.mutedForegroundClassName
+                    : rowAppearance.tertiaryForegroundClassName,
+              )}
+              style={{ fontFamily: MONO_FONT }}
+            >
+              {snoozedRow && snoozeWakeLabelText !== undefined ? snoozeWakeLabelText : timeLabel}
+            </Text>
+          )}
         </View>
       </RowPressable>
     );
@@ -1830,7 +1971,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         onSwipeableWillOpen={props.onSwipeableWillOpen}
         primaryAction={primaryAction}
         secondaryAction={secondaryAction}
-        resetKey={`${thread.environmentId}:${thread.id}:${variant}:${snoozedRow}:${thread.settledAt}:${thread.unsettledAt}:${thread.snoozedUntil}:${thread.pinnedAt}`}
+        resetKey={`${thread.environmentId}:${thread.id}:${variant}:${snoozedRow}:${waitingOnRow}:${thread.settledAt}:${thread.unsettledAt}:${thread.snoozedUntil}:${thread.waitingOnAt}:${thread.pinnedAt}`}
         simultaneousWith={props.simultaneousSwipeGesture}
         threadTitle={thread.title}
       >

@@ -34,6 +34,8 @@ import {
   sortInboxThreadsByReturn,
   resolveSidebarDropTarget,
   planSidebarThreadDrop,
+  applySidebarThreadDrop,
+  resolveSidebarThreadSection,
   resolveSidebarReorderableThreadKeys,
   sortPinnedThreadsForSidebar,
   sortScopedProjectsForSidebar,
@@ -643,6 +645,22 @@ describe("resolveThreadStatusPill", () => {
           latestRun: { ...makeLatestRun(), status: "failed" },
           lastVisitedAt: "2026-03-09T10:06:00.000Z",
           runtime: { ...baseThread.runtime, status: "failed", activeRunId: null },
+        },
+      }),
+    ).toBeNull();
+  });
+
+  it("suppresses the completed pill when the thread is effectively Waiting On", () => {
+    expect(
+      resolveThreadStatusPill({
+        thread: {
+          ...baseThread,
+          interactionMode: "default",
+          latestRun: makeLatestRun(),
+          lastVisitedAt: "2026-03-09T10:04:00.000Z",
+          runtime: null,
+          waitingOnAt: "2026-03-09T10:03:00.000Z",
+          waitingOnReason: "monitoring, no response yet",
         },
       }),
     ).toBeNull();
@@ -1548,6 +1566,7 @@ describe("Working shelf (beta)", () => {
         unpin: true,
         unsettle: false,
         unsnooze: false,
+        clearWaitingOn: false,
       });
     });
   });
@@ -2193,5 +2212,97 @@ describe("filterSidebarV2VisibleThreads and resolveSidebarRouteReveal with tag e
       findThread,
     });
     expect(visibleReveal.widensScope).toBe(false);
+  });
+});
+
+describe("Waiting On sidebar logic", () => {
+  it("enforces shelf precedence snoozed > waiting-on > settled > pinned > active", () => {
+    expect(
+      resolveSidebarThreadSection({ snoozed: true, waitingOn: true, settled: true, pinned: true }),
+    ).toBe("snoozed");
+    expect(
+      resolveSidebarThreadSection({ snoozed: false, waitingOn: true, settled: true, pinned: true }),
+    ).toBe("waiting-on");
+    expect(
+      resolveSidebarThreadSection({
+        snoozed: false,
+        waitingOn: false,
+        settled: true,
+        pinned: true,
+      }),
+    ).toBe("settled");
+  });
+
+  it("navigates away when parking a thread into Waiting On and skips Waiting On fallback on delete", () => {
+    const deleted = makeThread({ id: ThreadId.make("deleted") });
+    const waiting = makeThread({
+      id: ThreadId.make("waiting"),
+      waitingOnAt: "2026-03-09T10:05:00.000Z",
+      waitingOnReason: "awaiting reply",
+    });
+    const fallback = makeThread({ id: ThreadId.make("fallback") });
+    expect(
+      shouldNavigateAfterThreadPark({
+        threadKey: `${waiting.environmentId}:${waiting.id}`,
+        currentThreadKey: `${waiting.environmentId}:${waiting.id}`,
+        action: "wait-on",
+        now: "2026-03-09T10:06:00.000Z",
+        thread: waiting,
+      }),
+    ).toBe(true);
+    expect(
+      getFallbackThreadIdAfterDelete({
+        threads: [deleted, waiting, fallback],
+        deletedThreadId: deleted.id,
+        sortOrder: "updated_at",
+        deletedThreadIds: new Set<ThreadId>(),
+        delegatedUnderParent: new Set<string>(),
+        now: "2026-03-09T10:06:00.000Z",
+      }),
+    ).toBe(fallback.id);
+  });
+
+  it("plans and applies drag transitions into and out of Waiting On", () => {
+    const dropIn = planSidebarThreadDrop({
+      activeKey: "a",
+      activeSection: "active",
+      supportsWaitingOn: true,
+      activeCanWaitOn: true,
+      target: { section: "waiting-on", pinnedOrder: [], activeOrder: [] },
+      pinnedOrder: [],
+      pinnedKeysById: new Map(),
+      activeOrder: ["a"],
+      activeKeysById: new Map(),
+    });
+    expect(dropIn).toEqual({ kind: "wait-on" });
+
+    const blockedDropIn = planSidebarThreadDrop({
+      activeKey: "a",
+      activeSection: "active",
+      supportsWaitingOn: true,
+      activeCanWaitOn: false,
+      target: { section: "waiting-on", pinnedOrder: [], activeOrder: [] },
+      pinnedOrder: [],
+      pinnedKeysById: new Map(),
+      activeOrder: ["a"],
+      activeKeysById: new Map(),
+    });
+    expect(blockedDropIn).toEqual({ kind: "none" });
+
+    const dropOut = planSidebarThreadDrop({
+      activeKey: "w",
+      activeSection: "waiting-on",
+      target: { section: "active", pinnedOrder: [], activeOrder: [] },
+      pinnedOrder: [],
+      pinnedKeysById: new Map(),
+      activeOrder: [],
+      activeKeysById: new Map(),
+    });
+    expect(dropOut).toMatchObject({ kind: "move-active", clearWaitingOn: true });
+
+    const thread = makeThread({ id: ThreadId.make("w"), waitingOnAt: "2026-03-09T10:05:00.000Z" });
+    const cleared = applySidebarThreadDrop(thread, "active", "2026-03-09T10:06:00.000Z");
+    expect(cleared.waitingOnAt).toBeNull();
+    expect(cleared.waitingOnReason).toBeNull();
   });
 });

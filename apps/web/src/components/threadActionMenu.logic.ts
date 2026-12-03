@@ -16,6 +16,8 @@ export type ThreadActionMenuId =
   | "unpin"
   | "settle"
   | "unsettle"
+  | "wait-on"
+  | "clear-waiting-on"
   | "auto-settle"
   | "auto-settle:enabled"
   | "auto-settle:disabled"
@@ -107,6 +109,8 @@ export interface ThreadActionMenuState {
   } | null;
   readonly isPinned: boolean;
   readonly isSettled: boolean;
+  readonly isWaitingOn?: boolean;
+  readonly canWaitOnNow?: boolean;
   readonly autoSettleEnabled: boolean;
   readonly isSnoozed: boolean;
   readonly canSnoozeNow: boolean;
@@ -118,6 +122,7 @@ export interface ThreadActionMenuState {
   readonly supports: {
     readonly settlement: boolean;
     readonly autoSettleOptOut: boolean;
+    readonly waitingOn?: boolean;
     readonly snooze: boolean;
     readonly pinning: boolean;
     readonly titleRegeneration: boolean;
@@ -183,6 +188,22 @@ export function buildThreadActionMenuItems(
                 icon: "circle-check",
               }
             : { id: "settle" as const, label: resolve(msg("Settle thread")), icon: "circle-check" },
+        ]
+      : []),
+    ...(state.supports.waitingOn
+      ? [
+          state.isWaitingOn
+            ? {
+                id: "clear-waiting-on" as const,
+                label: resolve(msg("Stop waiting")),
+                icon: "hourglass",
+              }
+            : {
+                id: "wait-on" as const,
+                label: resolve(msg("Waiting On")),
+                icon: "hourglass",
+                disabled: state.canWaitOnNow === false,
+              },
         ]
       : []),
     ...(state.supports.snooze

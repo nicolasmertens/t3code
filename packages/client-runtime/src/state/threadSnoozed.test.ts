@@ -8,16 +8,20 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   canSnooze,
+  canWaitOn,
   effectiveSnoozed,
+  effectiveWaitingOn,
   hasQueuedTurnStart,
   hasUnseenRunFailure,
   pickSnoozePreset,
   resolveSnoozePresets,
   snoozeWakeLabel,
   threadRaisedHandWhileSnoozed,
+  threadRaisedHandWhileWaitingOn,
   threadWokeAt,
   isThreadWokeUnseen,
   type ThreadSnoozeShell,
+  type ThreadWaitingOnShell,
 } from "./threadSettled.ts";
 
 const NOW = "2026-04-10T12:00:00.000Z";
@@ -539,4 +543,106 @@ it("dismisses a wake at its timestamp without hiding a later wake", () => {
   expect(isThreadWokeUnseen(state)).toBe(true);
   expect(isThreadWokeUnseen({ ...state, lastVisitedAt: firstWake })).toBe(false);
   expect(isThreadWokeUnseen({ ...state, lastVisitedAt: firstWake, wokeAt: NOW })).toBe(true);
+});
+
+describe("effectiveWaitingOn and canWaitOn", () => {
+  const WAITING_ON_AT = "2026-04-10T09:00:00.000Z";
+  const makeWaitingOnShell = (input: {
+    readonly waitingOnAt?: string | null;
+    readonly waitingOnReason?: string | null;
+    readonly sessionStatus?: "starting" | "running" | "ready" | "error";
+    readonly pending?: "approval" | "user-input";
+    readonly pendingUserInputAt?: string | null;
+    readonly pendingGuestMessageCount?: number;
+    readonly pendingSubagentRequest?: "approval" | "user_input" | null;
+    readonly turnCompletedAt?: string | null;
+  }): ThreadWaitingOnShell => {
+    const base = makeShell({
+      ...(input.sessionStatus !== undefined ? { sessionStatus: input.sessionStatus } : {}),
+      ...(input.pending !== undefined ? { pending: input.pending } : {}),
+      ...(input.pendingUserInputAt !== undefined
+        ? { pendingUserInputAt: input.pendingUserInputAt }
+        : {}),
+      ...(input.turnCompletedAt !== undefined ? { turnCompletedAt: input.turnCompletedAt } : {}),
+    });
+    return {
+      ...base,
+      ...(base.session != null && input.turnCompletedAt !== undefined
+        ? {
+            session: {
+              ...base.session,
+              updatedAt: input.turnCompletedAt ?? "2026-04-10T11:00:00.000Z",
+            },
+            latestTurn:
+              base.latestTurn != null && input.sessionStatus === "error"
+                ? { ...base.latestTurn, state: "error" as const }
+                : (base.latestTurn ?? null),
+          }
+        : {}),
+      waitingOnAt: input.waitingOnAt === undefined ? WAITING_ON_AT : input.waitingOnAt,
+      waitingOnReason: input.waitingOnReason ?? null,
+      pendingGuestMessageCount: input.pendingGuestMessageCount ?? 0,
+      pendingSubagentRequest: input.pendingSubagentRequest ?? null,
+    };
+  };
+
+  it("stays Waiting On while running or after a completed check unless a hand is raised", () => {
+    expect(effectiveWaitingOn(makeWaitingOnShell({ waitingOnAt: null }))).toBe(false);
+    expect(effectiveWaitingOn(makeWaitingOnShell({}))).toBe(true);
+    expect(
+      effectiveWaitingOn(
+        makeWaitingOnShell({
+          sessionStatus: "running",
+          turnCompletedAt: "2026-04-10T10:00:00.000Z",
+        }),
+      ),
+    ).toBe(true);
+  });
+
+  it("defers older questions and failures while newer questions, failures, approvals, and guest requests wake", () => {
+    const olderQuestion = makeWaitingOnShell({
+      pending: "user-input",
+      pendingUserInputAt: WAITING_ON_AT,
+    });
+    expect(effectiveWaitingOn(olderQuestion)).toBe(true);
+    expect(threadRaisedHandWhileWaitingOn(olderQuestion)).toBe(false);
+
+    const newerQuestion = makeWaitingOnShell({
+      pending: "user-input",
+      pendingUserInputAt: "2026-04-10T10:00:00.000Z",
+    });
+    expect(effectiveWaitingOn(newerQuestion)).toBe(false);
+    expect(threadRaisedHandWhileWaitingOn(newerQuestion)).toBe(true);
+
+    expect(effectiveWaitingOn(makeWaitingOnShell({ pending: "approval" }))).toBe(false);
+    expect(effectiveWaitingOn(makeWaitingOnShell({ pendingGuestMessageCount: 1 }))).toBe(false);
+    expect(effectiveWaitingOn(makeWaitingOnShell({ pendingSubagentRequest: "user_input" }))).toBe(
+      false,
+    );
+
+    expect(
+      effectiveWaitingOn(
+        makeWaitingOnShell({
+          sessionStatus: "error",
+          turnCompletedAt: "2026-04-10T08:00:00.000Z",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      effectiveWaitingOn(
+        makeWaitingOnShell({
+          sessionStatus: "error",
+          turnCompletedAt: "2026-04-10T10:00:00.000Z",
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it("forbids marking Waiting On when approvals, guest messages, or subagent waits are pending", () => {
+    expect(canWaitOn(makeWaitingOnShell({}))).toBe(true);
+    expect(canWaitOn(makeWaitingOnShell({ pending: "user-input" }))).toBe(true);
+    expect(canWaitOn(makeWaitingOnShell({ pending: "approval" }))).toBe(false);
+    expect(canWaitOn(makeWaitingOnShell({ pendingGuestMessageCount: 1 }))).toBe(false);
+    expect(canWaitOn(makeWaitingOnShell({ pendingSubagentRequest: "approval" }))).toBe(false);
+  });
 });

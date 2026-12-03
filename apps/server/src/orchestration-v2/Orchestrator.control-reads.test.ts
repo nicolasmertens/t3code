@@ -20,6 +20,7 @@ import {
   RunAttemptId,
   RunId,
   RuntimeRequestId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -3283,4 +3284,102 @@ it.each([
     assert.strictEqual(turn, findsFirstLegacy ? providerTurns[size - 2] : undefined);
     assert.isAtMost(reads.count, 2 * (size + size));
   },
+);
+
+it.effect(
+  "thread.wait-on sets Waiting On state cleanly, preserves across scheduled runs, and clears on human messages",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make("thread:waiting-on");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-waiting-on"),
+        threadId,
+        projectId: ProjectId.make("project:waiting-on"),
+        title: "Waiting On thread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.pin",
+        commandId: CommandId.make("pin-before-wait-on"),
+        threadId,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.snooze",
+        commandId: CommandId.make("snooze-before-wait-on"),
+        threadId,
+        snoozedUntil: "2099-01-01T00:00:00.000Z",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.wait-on",
+        commandId: CommandId.make("mark-wait-on"),
+        threadId,
+        reason: "  monitoring, no response yet  ",
+      });
+
+      const waiting = yield* projections.getThread(threadId);
+      assert.isNotNull(waiting.waitingOnAt);
+      assert.equal(waiting.waitingOnReason, "monitoring, no response yet");
+      assert.isNull(waiting.pinnedAt);
+      assert.isNull(waiting.snoozedAt);
+      assert.isNull(waiting.snoozedUntil);
+      assert.isNull(waiting.settledOverride);
+
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("scheduled-check"),
+        threadId,
+        messageId: MessageId.make("msg-scheduled"),
+        text: "Check status again",
+        attachments: [],
+        scheduledTaskId: ScheduledTaskId.make("schedule-1"),
+        dispatchMode: { type: "defer_start" },
+        createdBy: "agent",
+        creationSource: "mcp",
+      });
+      const afterScheduled = yield* projections.getThread(threadId);
+      assert.isNotNull(afterScheduled.waitingOnAt);
+      assert.equal(afterScheduled.waitingOnReason, "monitoring, no response yet");
+
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("human-reply"),
+        threadId,
+        messageId: MessageId.make("msg-human"),
+        text: "Following up myself",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const afterHuman = yield* projections.getThread(threadId);
+      assert.isNull(afterHuman.waitingOnAt);
+      assert.isNull(afterHuman.waitingOnReason);
+
+      yield* orchestrator.dispatch({
+        type: "thread.wait-on",
+        commandId: CommandId.make("wait-on-blank-reason"),
+        threadId,
+        reason: "   ",
+      });
+      assert.isNull((yield* projections.getThread(threadId)).waitingOnReason);
+
+      yield* orchestrator.dispatch({
+        type: "thread.clear-waiting-on",
+        commandId: CommandId.make("clear-wait-on"),
+        threadId,
+        reason: "user",
+      });
+      const cleared = yield* projections.getThread(threadId);
+      assert.isNull(cleared.waitingOnAt);
+      assert.isNull(cleared.waitingOnReason);
+    }).pipe(Effect.provide(layerTest)),
 );

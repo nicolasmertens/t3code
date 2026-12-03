@@ -13,6 +13,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
   canSnooze,
+  canWaitOn,
   hasQueuedTurnStart,
   QUEUED_TURN_START_GRACE_MS,
 } from "@t3tools/client-runtime/state/thread-settled";
@@ -50,6 +51,7 @@ import {
   FolderGit2Icon,
   FolderInputIcon,
   GitBranchIcon,
+  HourglassIcon,
   MessageCircleQuestionIcon,
   PinIcon,
   PinOffIcon,
@@ -341,6 +343,14 @@ function SidebarThreadTooltip({
             </div>
           </div>
         ) : null}
+        {thread.waitingOnAt != null ? (
+          <div className="flex min-w-0 items-start gap-2 text-muted-foreground">
+            <HourglassIcon aria-hidden className="mt-0.5 size-3 shrink-0 stroke-current" />
+            <div className="min-w-0 flex-1 wrap-break-word">
+              {thread.waitingOnReason ?? gt("Waiting On")}
+            </div>
+          </div>
+        ) : null}
         {driverKind ? (
           <div className="flex min-w-0 items-center gap-2">
             <ProviderInstanceIcon
@@ -466,7 +476,7 @@ export function SortableThreadRow(
   // Keyed by variant so a card/slim switch remounts the row.
   return <SidebarThreadRow key={rowProps.variant} {...rowProps} thread={thread} sortable={bag} />;
 }
-export type SidebarSweepAction = "settle" | "unsettle" | "unsnooze";
+export type SidebarSweepAction = "settle" | "unsettle" | "unsnooze" | "clear-waiting-on";
 const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
   pin: (
     <>
@@ -490,6 +500,18 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
     <>
       <Undo2Icon aria-hidden className="size-3" />
       <T>Un-settle</T>
+    </>
+  ),
+  "wait-on": (
+    <>
+      <HourglassIcon aria-hidden className="size-3" />
+      <T>Waiting On</T>
+    </>
+  ),
+  "stop-waiting": (
+    <>
+      <HourglassIcon aria-hidden className="size-3" />
+      <T>Stop waiting</T>
     </>
   ),
   wake: (
@@ -524,6 +546,7 @@ type SidebarThreadRowProps = {
   navigationParent?: string | undefined;
   variantAction: SidebarSweepAction;
   settlementSupported: boolean;
+  waitingOnSupported: boolean;
   snoozeSupported: boolean;
   pinningSupported: boolean;
   isPinned: boolean;
@@ -569,6 +592,8 @@ type SidebarThreadRowProps = {
     event: PointerEvent,
   ) => void;
   onUnsettle: (threadRef: ScopedThreadRef) => void;
+  onWaitOn: (threadRef: ScopedThreadRef) => void;
+  onClearWaitingOn: (threadRef: ScopedThreadRef) => void;
   onSnooze: (threadRef: ScopedThreadRef, preset: Pick<SnoozePreset, "snoozedUntil">) => void;
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
@@ -638,6 +663,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     onThreadActivate,
     onThreadClick,
     onUnsettle,
+    onWaitOn,
+    onClearWaitingOn,
     onUnsnooze,
     onUnpin,
     readOpensPullRequestsInRightPanel,
@@ -727,7 +754,8 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
-  const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
+  const isWaitingOnRow = variantAction === "clear-waiting-on";
+  const isUnread = !isWaitingOnRow && hasUnseenCompletion({ ...thread, lastVisitedAt });
   const status = resolveSidebarRowStatus({ ...thread, lastVisitedAt });
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
@@ -916,6 +944,16 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     event.stopPropagation();
     onUnsnooze(threadRef);
   };
+  const handleWaitOnClick = (event: ReactMouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onWaitOn(threadRef);
+  };
+  const handleClearWaitingOnClick = (event: ReactMouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onClearWaitingOn(threadRef);
+  };
   const handleUnpinClick = (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -952,6 +990,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   }
   const showSnoozeButton =
     canOperateThread && props.snoozeSupported && canSnooze(thread, { now: snoozeGateNow });
+  const showWaitingOnButton = canOperateThread && props.waitingOnSupported && canWaitOn(thread);
   // Closing here, not just masking, keeps the menu from reopening when the button returns.
   if (snoozeMenuOpenRaw && !showSnoozeButton) setSnoozeMenuOpen(false);
   const snoozeMenuOpen = snoozeMenuOpenRaw && showSnoozeButton;
@@ -1050,7 +1089,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     ? props.dropVerb
     : props.sweepAction === "unsnooze"
       ? "wake"
-      : props.sweepAction;
+      : props.sweepAction === "clear-waiting-on"
+        ? "stop-waiting"
+        : props.sweepAction;
   const dragDestination =
     destinationVerb !== null ? (
       <span
@@ -1418,6 +1459,26 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           <AlarmClockIcon aria-hidden className="size-3" />
                           {props.snoozeWakeLabelText}
                         </span>
+                      ) : isWaitingOnRow ? (
+                        status === "preparing" || status === "working" ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-medium text-info-foreground">
+                            <TopStatusIcon icon="working" className="size-3" />
+                            {topStatus?.label ?? gt("Working", { $context: "thread status" })}
+                          </span>
+                        ) : (
+                          <span className="inline-flex max-w-36 items-center gap-1 text-xs text-muted-foreground">
+                            <HourglassIcon aria-hidden className="size-3 shrink-0" />
+                            {thread.waitingOnReason ? (
+                              <span className="truncate">{thread.waitingOnReason}</span>
+                            ) : (
+                              <RelativeTimeLabel
+                                timestamp={
+                                  thread.waitingOnAt ?? resolveThreadActivityTimestamp(thread)
+                                }
+                              />
+                            )}
+                          </span>
+                        )
                       ) : (inFolder ? isWokeStatus : isWoke) ? (
                         <Tooltip>
                           <TooltipTrigger
@@ -1463,9 +1524,12 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       )}
                     </span>
                     {props.onQuickAssignProject ||
-                    (showSnoozeButton && variantAction === "settle") ||
+                    (variantAction === "settle" && (showSnoozeButton || showWaitingOnButton)) ||
                     (variantAction === "unsnooze" && props.snoozeSupported) ||
-                    (variantAction !== "unsnooze" && props.settlementSupported) ? (
+                    (isWaitingOnRow && (props.waitingOnSupported || props.settlementSupported)) ||
+                    (variantAction !== "unsnooze" &&
+                      !isWaitingOnRow &&
+                      props.settlementSupported) ? (
                       <span
                         className={cn(
                           "pointer-events-none absolute inset-y-0 right-0 -mr-1.5 flex items-center opacity-0 transition-opacity has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:static has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:static group-any-hover/sidebar-row:opacity-100",
@@ -1493,6 +1557,26 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                             </TooltipTrigger>
                             <TooltipPopup side="top">
                               <T>Move to project</T>
+                            </TooltipPopup>
+                          </Tooltip>
+                        ) : null}
+                        {variantAction === "settle" && showWaitingOnButton ? (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <button
+                                  type="button"
+                                  aria-label={gt("Move to Waiting On")}
+                                  onClick={handleWaitOnClick}
+                                  onPointerDown={(event) => event.stopPropagation()}
+                                  className="inline-flex h-full cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                                />
+                              }
+                            >
+                              <HourglassIcon className="size-3" />
+                            </TooltipTrigger>
+                            <TooltipPopup side="top">
+                              <T>Waiting On</T>
                             </TooltipPopup>
                           </Tooltip>
                         ) : null}
@@ -1530,6 +1614,49 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                               <AlarmClockOffIcon className="mb-px size-3" />
                             </button>
                           )
+                        ) : isWaitingOnRow ? (
+                          <>
+                            {props.waitingOnSupported ? (
+                              <Tooltip>
+                                <TooltipTrigger
+                                  render={
+                                    <button
+                                      type="button"
+                                      aria-label={gt("Stop waiting")}
+                                      onClick={handleClearWaitingOnClick}
+                                      onPointerDown={handleActionPointerDown}
+                                      className="inline-flex h-full cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                                    />
+                                  }
+                                >
+                                  <HourglassIcon className="mb-px size-3" />
+                                </TooltipTrigger>
+                                <TooltipPopup side="top">
+                                  <T>Stop waiting</T>
+                                </TooltipPopup>
+                              </Tooltip>
+                            ) : null}
+                            {props.settlementSupported ? (
+                              <Tooltip>
+                                <TooltipTrigger
+                                  render={
+                                    <button
+                                      type="button"
+                                      aria-label={gt("Settle thread")}
+                                      onClick={handleSettleClick}
+                                      onPointerDown={(event) => event.stopPropagation()}
+                                      className="inline-flex h-full cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                                    />
+                                  }
+                                >
+                                  <CheckIcon className="size-3" />
+                                </TooltipTrigger>
+                                <TooltipPopup side="top">
+                                  <T>Settle thread</T>
+                                </TooltipPopup>
+                              </Tooltip>
+                            ) : null}
+                          </>
                         ) : !props.settlementSupported ? null : variantAction === "unsettle" ? (
                           <Tooltip>
                             <TooltipTrigger
@@ -1729,6 +1856,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       )}
                     </span>
                     {props.settlementSupported ||
+                    showWaitingOnButton ||
                     showSnoozeButton ||
                     hasUnsentDraft ||
                     props.onQuickAssignProject ? (
@@ -1780,6 +1908,26 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                             </TooltipTrigger>
                             <TooltipPopup side="top">
                               <T>Discard draft</T>
+                            </TooltipPopup>
+                          </Tooltip>
+                        ) : null}
+                        {showWaitingOnButton ? (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <button
+                                  type="button"
+                                  aria-label={gt("Move to Waiting On")}
+                                  onClick={handleWaitOnClick}
+                                  onPointerDown={(event) => event.stopPropagation()}
+                                  className="inline-flex cursor-pointer items-center rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                                />
+                              }
+                            >
+                              <HourglassIcon className="size-3.5" />
+                            </TooltipTrigger>
+                            <TooltipPopup side="top">
+                              <T>Waiting On</T>
                             </TooltipPopup>
                           </Tooltip>
                         ) : null}

@@ -445,6 +445,16 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
         case "unsettle":
           command = { ...common, type: `thread.${input.action}`, reason: "user" };
           break;
+        case "wait_on":
+          command = {
+            ...common,
+            type: "thread.wait-on",
+            ...(input.waitingOnReason === undefined ? {} : { reason: input.waitingOnReason }),
+          };
+          break;
+        case "clear_waiting_on":
+          command = { ...common, type: "thread.clear-waiting-on", reason: "user" };
+          break;
         case "mark_unread":
           command = { ...common, type: "thread.mark-unread" };
           break;

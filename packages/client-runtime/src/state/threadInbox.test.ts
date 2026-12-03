@@ -202,6 +202,19 @@ describe("createInboxReturnTracker", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("does not grant grace to a Waiting On thread after completion", () => {
+    const tracker = createInboxReturnTracker();
+    const waiting = {
+      waitingOnAt: "1970-01-01T00:00:01.000Z",
+      waitingOnReason: "awaiting reply",
+    };
+    tracker.observe([{ ...thread("w", true), ...waiting }]);
+    const finished = { ...thread("w", false), ...waiting };
+    tracker.observe([finished]);
+    expect(tracker.isWorking(finished)).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("stamps only stable returns and sorts them in their actual return order", () => {
     const tracker = createInboxReturnTracker();
     const a = { ...thread("a", false), createdAt: "1970-01-01T00:00:00Z" };

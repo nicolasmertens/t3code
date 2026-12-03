@@ -4,6 +4,7 @@ import type { NavigationState } from "@react-navigation/native";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   effectiveSnoozed,
+  effectiveWaitingOn,
   threadRaisedHandWhileSnoozed,
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
@@ -187,6 +188,7 @@ function attentionRankForThread(
   const snoozed = effectiveSnoozed(thread, { now: nowIso });
   const raisedHand = threadRaisedHandWhileSnoozed(thread);
   const settled = thread.settledOverride === "settled" || thread.settledAt !== null;
+  if (effectiveWaitingOn(thread)) return null;
 
   switch (status) {
     case "approval":
@@ -309,7 +311,8 @@ export function selectIosShortcutThreads(input: {
         !seen.has(threadShortcutKey(thread.environmentId, thread.id)) &&
         thread.settledOverride !== "settled" &&
         thread.settledAt === null &&
-        !effectiveSnoozed(thread, { now: input.nowIso }),
+        !effectiveSnoozed(thread, { now: input.nowIso }) &&
+        !effectiveWaitingOn(thread),
     )
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 
