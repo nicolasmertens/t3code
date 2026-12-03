@@ -2339,3 +2339,100 @@ describe("substantial unphased earlier replies", () => {
     expect(activeZenIds).not.toContain("main-answer");
   });
 });
+
+describe("sideChatOutcome system_notice projection", () => {
+  it.each([
+    {
+      status: "running" as const,
+      noticeStatus: "running" as const,
+      level: "info" as const,
+      message: "Running in background…",
+      expectedIcon: "zap",
+      expectedStatus: "neutral",
+      expectedSummary: "Fix both now · Running in background…",
+      expectedLive: true,
+      expectedCanExpand: false,
+      expectedDetail: null,
+    },
+    {
+      status: "completed" as const,
+      noticeStatus: "completed" as const,
+      level: "info" as const,
+      message: "Patched iOS handler.\nAll checks passed.",
+      expectedIcon: "check",
+      expectedStatus: "success",
+      expectedSummary: "Fix both now · Patched iOS handler.",
+      expectedLive: undefined,
+      expectedCanExpand: true,
+      expectedDetail: "Patched iOS handler.\nAll checks passed.",
+    },
+    {
+      status: "failed" as const,
+      noticeStatus: "failed" as const,
+      level: "error" as const,
+      message: "Build exited with code 1",
+      expectedIcon: "alert",
+      expectedStatus: "failure",
+      expectedSummary: "Fix both now · Build exited with code 1",
+      expectedLive: undefined,
+      expectedCanExpand: true,
+      expectedDetail: "Build exited with code 1",
+    },
+  ])(
+    "projects %s sideChatOutcome notices in regular and zen modes",
+    ({
+      status,
+      noticeStatus,
+      level,
+      message,
+      expectedIcon,
+      expectedStatus,
+      expectedSummary,
+      expectedLive,
+      expectedCanExpand,
+      expectedDetail,
+    }) => {
+      const at = "2026-12-03T01:05:00.000Z";
+      const notice: OrchestrationV2TurnItem = {
+        ...base(`side-chat-${status}`, at, 1),
+        runId: null,
+        status: noticeStatus,
+        type: "system_notice",
+        title: "Fix both now",
+        message,
+        level,
+        sideChatOutcome: {
+          sideChatThreadId: ThreadId.make("side-chat-thread-1"),
+          sideChatRunId: RunId.make("side-chat-run-1"),
+          actionLabel: "Fix both now",
+          status,
+        },
+      };
+
+      const feed = buildThreadFeed([projected(userMessage(at), 0), projected(notice, 1)]);
+      const rows = deriveThreadFeedPresentation(
+        feed,
+        null,
+        new Set(),
+        new Set(),
+        null,
+        false,
+        undefined,
+        { toolCallVisibility: "zen", revealedMessageId: null },
+      );
+
+      const activity = rows
+        .flatMap((entry) => (entry.type === "activity-group" ? entry.activities : []))
+        .find((entry) => entry.projectedItem.item.id === notice.id);
+
+      expect(activity).toBeDefined();
+      expect(activity?.icon).toBe(expectedIcon);
+      expect(activity?.status).toBe(expectedStatus);
+      expect(activity?.summary).toBe(expectedSummary);
+      expect(workEntryRowLabel(activity!.workEntry)).toBe(expectedSummary);
+      expect(activity?.live).toBe(expectedLive);
+      expect(activity?.canExpand).toBe(expectedCanExpand);
+      expect(activity?.getFullDetail()).toBe(expectedDetail);
+    },
+  );
+});

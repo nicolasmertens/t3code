@@ -16,8 +16,10 @@ import {
   formatComposerContextHref,
   parseComposerContextHref,
 } from "@t3tools/shared/composerContextReferences";
+import { parseBlockActionHref } from "@t3tools/shared/blockActions";
 import { hasThreadLinks, parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { EXTENSIONLESS_FILE_NAMES } from "@t3tools/shared/markdownLinks";
+import type { MobileBlockActionStatus } from "./blockActionLinks";
 
 export function enrichedContextLinkPresentation(
   href: string,
@@ -46,6 +48,38 @@ export function enrichedThreadLinkPresentation(
   return {
     ...(presentation.accent ? { accent: presentation.accent } : {}),
     icon: contextChipIcon(presentation, ""),
+  };
+}
+
+export function enrichedBlockActionPresentation(
+  href: string,
+  options?: {
+    readonly status?: MobileBlockActionStatus;
+    readonly disabled?: boolean;
+  },
+):
+  | {
+      readonly accent: string;
+      readonly icon: ContextChipIconRef;
+      readonly status: MobileBlockActionStatus;
+      readonly disabled: boolean;
+    }
+  | undefined {
+  if (parseBlockActionHref(href) === null) return undefined;
+  const status = options?.status ?? "idle";
+  if (status === "started") {
+    return {
+      accent: "#009f6e",
+      icon: { kind: "chip", name: "check" },
+      status: "started",
+      disabled: false,
+    };
+  }
+  return {
+    accent: contextChipPresentation("action").accent ?? "#0090cd",
+    icon: { kind: "chip", name: "zap" },
+    status,
+    disabled: Boolean(options?.disabled),
   };
 }
 

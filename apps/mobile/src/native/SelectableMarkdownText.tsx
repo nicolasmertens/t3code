@@ -40,16 +40,16 @@ export function SelectableMarkdownText(props: SelectableMarkdownTextProps) {
         textStyle={textStyle}
         onLinkPress={
           hasCitations
-            ? (href) => {
+            ? (href, label) => {
                 const quote = parseAssistantCitationHref(href);
                 if (quote) setCitation(quote);
-                else props.onLinkPress?.(href);
+                else props.onLinkPress?.(href, label);
               }
             : props.onLinkPress
         }
         fileContextMenu={
           hasCitations
-            ? (href) =>
+            ? (href, label) =>
                 parseAssistantCitationHref(href)
                   ? {
                       title: gt("Assistant quote"),
@@ -58,17 +58,17 @@ export function SelectableMarkdownText(props: SelectableMarkdownTextProps) {
                         { id: "copy-quote", title: gt("Copy quote") },
                       ],
                     }
-                  : props.fileContextMenu?.(href)
+                  : props.fileContextMenu?.(href, label)
             : props.fileContextMenu
         }
         onFileContextMenuAction={
           hasCitations
-            ? (href, actionId) => {
+            ? (href, actionId, label) => {
                 const quote = parseAssistantCitationHref(href);
                 if (quote) {
                   if (actionId === "open-quote") setCitation(quote);
                   else if (actionId === "copy-quote") copyTextWithHaptic(quote.text);
-                } else props.onFileContextMenuAction?.(href, actionId);
+                } else props.onFileContextMenuAction?.(href, actionId, label);
               }
             : props.onFileContextMenuAction
         }

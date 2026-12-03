@@ -615,6 +615,79 @@ describe("mobile task permissions", () => {
     expect(Alert.alert).toHaveBeenCalledOnce();
   });
 
+  it("launches silent background block actions with parent outcome reporting and checks availability", async () => {
+    state.grantedEnvironments.add("secondary");
+    state.serverConfig = {
+      ...state.serverConfig,
+      environment: { capabilities: { sideChats: true } },
+    } as ServerConfig;
+    const selection: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.4",
+    };
+    state.draft = {
+      ...state.draft,
+      modelSelection: selection,
+      runtimeMode: "approval-required",
+    };
+    const startSideChat = vi.fn(async () => true);
+    const composer = useThreadComposerState({ startSideChat });
+
+    expect(
+      await composer.onRunBlockAction({
+        label: "Fix both now",
+        title: "Fix both now",
+        prompt: "Implement both fixes and report back.",
+      }),
+    ).toBe(true);
+    expect(startSideChat).toHaveBeenCalledExactlyOnceWith(
+      { environmentId: "secondary", threadId: "thread" },
+      {
+        text: "Implement both fixes and report back.",
+        attachments: [],
+        titleSeed: "Fix both now",
+      },
+      {
+        runtimeMode: "approval-required",
+        modelSelection: selection,
+        titleOverride: "Fix both now",
+        openThread: false,
+        reportOutcomeToParent: true,
+      },
+    );
+
+    vi.clearAllMocks();
+    state.serverConfig = {
+      ...state.serverConfig,
+      environment: { capabilities: { sideChats: false } },
+    } as ServerConfig;
+    expect(
+      await useThreadComposerState({ startSideChat }).onRunBlockAction({
+        label: "Fix both now",
+        title: "Fix both now",
+        prompt: "Implement both fixes.",
+      }),
+    ).toBe(false);
+    expect(startSideChat).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledOnce();
+
+    vi.clearAllMocks();
+    state.serverConfig = {
+      ...state.serverConfig,
+      environment: { capabilities: { sideChats: true } },
+      providers: [{ instanceId: "codex", driver: "codex", enabled: false }],
+    } as unknown as ServerConfig;
+    expect(
+      await useThreadComposerState({ startSideChat }).onRunBlockAction({
+        label: "Fix both now",
+        title: "Fix both now",
+        prompt: "Implement both fixes.",
+      }),
+    ).toBe(false);
+    expect(startSideChat).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledOnce();
+  });
+
   it("rechecks a retained send callback before clearing or queueing the draft", async () => {
     state.grantedEnvironments.add("secondary");
     const composer = useThreadComposerState(NO_SIDE_CHATS);

@@ -34,6 +34,7 @@ if (!skillSvg) {
 
 const lucideIcons = [
   "bot",
+  "check",
   "circle-dashed",
   "film",
   "folder-code",
@@ -47,6 +48,7 @@ const lucideIcons = [
   "mouse-pointer-click",
   "server",
   "terminal",
+  "zap",
 ];
 
 async function lucideSvg(name) {
