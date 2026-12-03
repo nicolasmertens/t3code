@@ -116,7 +116,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
+import { isSnoozed, isWaitingOn } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -919,6 +919,18 @@ function threadSnooze(
   };
 }
 
+function threadWaitingOn(
+  thread: Parameters<typeof isWaitingOn>[0] & Pick<OrchestrationV2ThreadShell, "waitingOnReason">,
+): Pick<OrchestratorMcpThreadListItem, "waitingOn" | "waitingOnAt" | "waitingOnReason"> {
+  const waitingOn = isWaitingOn(thread);
+  return {
+    waitingOn,
+    waitingOnAt:
+      waitingOn && thread.waitingOnAt != null ? DateTime.formatIso(thread.waitingOnAt) : null,
+    waitingOnReason: waitingOn ? (thread.waitingOnReason ?? null) : null,
+  };
+}
+
 // Provider-internal links (parentTaskId, providerInstanceId) stay out of agent results.
 function threadBackgroundWork(
   thread: Pick<OrchestrationV2ThreadShell, "blockedOnThreadWait" | "pendingBackgroundTasks">,
@@ -1017,6 +1029,7 @@ function listItemFromShell(
     ...threadPullRequests(shell.pullRequests),
     ...threadSettlement(shell),
     ...threadSnooze(shell, nowMs),
+    ...threadWaitingOn(shell),
     pinned: shell.pinnedAt != null,
     ...threadBackgroundWork(shell),
     parentThreadId: shell.lineage.parentThreadId,
@@ -1085,6 +1098,7 @@ function threadDetail(
     archived: projection.thread.archivedAt !== null,
     ...threadSettlement(projection.thread),
     ...threadSnooze(shell, nowMs),
+    ...threadWaitingOn(shell),
     pinned: shell.pinnedAt != null,
     ...threadBackgroundWork(shell),
     createdAt: DateTime.formatIso(projection.thread.createdAt),
@@ -3546,7 +3560,8 @@ const make = Effect.gen(function* () {
           (thread) =>
             input.snoozed !== true ||
             (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs),
-        );
+        )
+        .filter((thread) => input.waitingOn !== true || thread.waitingOnAt != null);
       // Shells are the costly part, so build them only for the threads the page needs.
       const shellsOf = (threads: ReadonlyArray<{ readonly id: ThreadId }>) =>
         threads.length === 0
@@ -3564,15 +3579,18 @@ const make = Effect.gen(function* () {
       const limit = input.limit ?? DEFAULT_THREAD_LIST_LIMIT;
       let page: ReadonlyArray<OrchestrationV2ThreadShell>;
       let total: number;
-      if (statuses === null && input.snoozed === undefined) {
+      if (statuses === null && input.snoozed === undefined && input.waitingOn === undefined) {
         total = candidates.length;
         page = yield* shellsOf(candidates.slice(cursor, cursor + limit));
       } else {
-        // Status and snooze state are derived from the shell.
+        // Status, snooze, and waiting-on state are derived from the shell.
         const filtered = (yield* shellsOf(candidates))
           .filter((thread) => statuses === null || statuses.has(listedThreadStatus(thread)))
           .filter(
             (thread) => input.snoozed === undefined || isSnoozed(thread, nowMs) === input.snoozed,
+          )
+          .filter(
+            (thread) => input.waitingOn === undefined || isWaitingOn(thread) === input.waitingOn,
           );
         total = filtered.length;
         page = filtered.slice(cursor, cursor + limit);

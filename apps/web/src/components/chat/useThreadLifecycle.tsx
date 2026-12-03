@@ -28,6 +28,7 @@ import {
 } from "@t3tools/contracts";
 import {
   effectiveSnoozed,
+  effectiveWaitingOn,
   snoozeWakeLabel,
   threadWokeAt,
 } from "@t3tools/client-runtime/state/thread-settled";
@@ -50,7 +51,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { useUiStateStore } from "../../uiStateStore";
 import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
-import { AlarmClockIcon, CheckCircle2Icon } from "lucide-react";
+import { AlarmClockIcon, CheckCircle2Icon, HourglassIcon } from "lucide-react";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { titleRegenerationToast } from "../threadTitleRegenerationToast";
 import { newMessageId } from "~/lib/utils";
@@ -59,7 +60,12 @@ import { composerDraftHasUserContent, useComposerDraftStore } from "../../compos
 import { useEnvironmentScope } from "~/state/session";
 import { threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
-import { useChildThreadInputs, readThreadShell, waitForThreadShell } from "../../state/entities";
+import {
+  useChildThreadInputs,
+  readEnvironmentSupportsWaitingOn,
+  readThreadShell,
+  waitForThreadShell,
+} from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { environmentShell } from "../../state/shell";
 import { ThreadStatusLine } from "./ThreadStatusLine";
@@ -218,6 +224,11 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     activeThreadShell !== null &&
     serverConfigLoaded &&
     effectiveSnoozed(activeThreadShell, { now: snoozeClock });
+  const activeThreadWaitingOn =
+    activeThreadShell !== null &&
+    readEnvironmentSupportsWaitingOn(environmentId) &&
+    effectiveWaitingOn(activeThreadShell);
+  const activeThreadWaitingOnReason = activeThreadShell?.waitingOnReason ?? null;
   const activeThreadWokeAt =
     activeThreadShell !== null && serverConfigLoaded
       ? threadWokeAt(activeThreadShell, { now: snoozeClock })
@@ -319,6 +330,39 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     setUnsnoozingThreadKey((current) => (current === threadKey ? null : current));
   };
   const handleUnsnoozeActiveThreadStable = useStableCallback(handleUnsnoozeActiveThread);
+  const clearWaitingOnThreadMutation = useOrchestrationCommand(threadEnvironment.clearWaitingOn, {
+    reportFailure: false,
+  });
+  const [clearingWaitingOnThreadKey, setClearingWaitingOnThreadKey] = useState<string | null>(null);
+  const isClearingWaitingOn =
+    clearingWaitingOnThreadKey !== null && clearingWaitingOnThreadKey === activeThreadKey;
+  const handleClearWaitingOnActiveThread = async () => {
+    if (
+      !activeThreadRef ||
+      !readEnvironmentScope(activeThreadRef.environmentId, AuthOrchestrationOperateScope)
+    )
+      return;
+    const threadKey = scopedThreadKey(activeThreadRef);
+    setClearingWaitingOnThreadKey(threadKey);
+    const result = await clearWaitingOnThreadMutation({
+      environmentId: activeThreadRef.environmentId,
+      input: { threadId: activeThreadRef.threadId, reason: "user" },
+    });
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+      const error = squashAtomCommandFailure(result);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: m(msg("Failed to stop waiting")),
+          description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+        }),
+      );
+    }
+    setClearingWaitingOnThreadKey((current) => (current === threadKey ? null : current));
+  };
+  const handleClearWaitingOnActiveThreadStable = useStableCallback(
+    handleClearWaitingOnActiveThread,
+  );
   const [restoringBranchThreadKeys, setRestoringBranchThreadKeys] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -673,6 +717,19 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         onAction={() => void handleUnsnoozeActiveThreadStable()}
       />
     )
+  ) : activeThreadWaitingOn ? (
+    <ThreadStatusLine
+      icon={<HourglassIcon />}
+      label={
+        activeThreadWaitingOnReason
+          ? gt("Waiting On: {reason}", { reason: activeThreadWaitingOnReason })
+          : gt("Waiting On", { $context: "thread state" })
+      }
+      clockMinute={nowMinute}
+      actionLabel={isClearingWaitingOn ? gt("Stopping...") : gt("Stop waiting")}
+      actionDisabled={!canOperateThread || isClearingWaitingOn}
+      onAction={() => void handleClearWaitingOnActiveThreadStable()}
+    />
   ) : activeThreadSettled ? (
     <ThreadStatusLine
       icon={<CheckCircle2Icon />}

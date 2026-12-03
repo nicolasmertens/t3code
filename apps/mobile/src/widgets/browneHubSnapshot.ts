@@ -4,6 +4,7 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import {
   effectiveSnoozed,
+  effectiveWaitingOn,
   threadRaisedHandWhileSnoozed,
 } from "@t3tools/client-runtime/state/thread-settled";
 import { isListedThreadLineage } from "@t3tools/contracts";
@@ -216,6 +217,7 @@ function urgentRankForStatus(
   thread: EnvironmentThreadShell,
   nowIso: string,
 ): { readonly kind: BrowneHubTopicKind; readonly rank: number } | null {
+  if (effectiveWaitingOn(thread)) return null;
   const snoozed = effectiveSnoozed(thread, { now: nowIso });
   const raisedHand = threadRaisedHandWhileSnoozed(thread);
   const settled = thread.settledOverride === "settled" || thread.settledAt !== null;
@@ -387,6 +389,7 @@ export function buildBrowneHubSnapshot(input: BuildBrowneHubSnapshotInput): Brow
     readonly topic: BrowneHubTopic;
     readonly urgentRank: number | null;
     readonly isRunning: boolean;
+    readonly isWaitingOn: boolean;
     readonly isDoneToday: boolean;
     readonly activityMs: number;
   }
@@ -403,6 +406,7 @@ export function buildBrowneHubSnapshot(input: BuildBrowneHubSnapshotInput): Brow
     const status = resolveThreadListV2Status(thread);
     const urgent = urgentRankForStatus(status, thread, nowIso);
     const running = urgent === null && isActivelyRunningStatus(status, thread);
+    const waitingOn = urgent === null && effectiveWaitingOn(thread);
 
     const kind: BrowneHubTopicKind = urgent ? urgent.kind : running ? "running" : "done";
 
@@ -417,7 +421,7 @@ export function buildBrowneHubSnapshot(input: BuildBrowneHubSnapshotInput): Brow
         thread.runtime?.updatedAt ??
         thread.updatedAt,
     );
-    const isDoneToday = kind === "done" && completedAtMs >= midnightMs;
+    const isDoneToday = !waitingOn && kind === "done" && completedAtMs >= midnightMs;
     if (isDoneToday) doneTodayCount += 1;
 
     const updatedAt = threadActivityIso(thread);
@@ -440,6 +444,7 @@ export function buildBrowneHubSnapshot(input: BuildBrowneHubSnapshotInput): Brow
       topic,
       urgentRank: urgent?.rank ?? null,
       isRunning: running,
+      isWaitingOn: waitingOn,
       isDoneToday,
       activityMs: parseTimestamp(updatedAt),
     };
@@ -462,7 +467,8 @@ export function buildBrowneHubSnapshot(input: BuildBrowneHubSnapshotInput): Brow
     .slice(0, MAX_RUNNING_TOPICS)
     .map((entry) => entry.topic);
 
-  const latestTopics = [...classified]
+  const latestTopics = classified
+    .filter((entry) => !entry.isWaitingOn || entry.isRunning)
     .sort((left, right) => right.activityMs - left.activityMs)
     .slice(0, MAX_LATEST_TOPICS)
     .map((entry) => entry.topic);
@@ -500,7 +506,9 @@ export function buildBrowneHubSnapshot(input: BuildBrowneHubSnapshotInput): Brow
     if (entry.isRunning) group.runningCount += 1;
     if (entry.isDoneToday) group.doneTodayCount += 1;
     if (entry.activityMs > group.latestActivityMs) group.latestActivityMs = entry.activityMs;
-    group.entries.push(entry);
+    if (!entry.isWaitingOn || entry.isRunning || entry.urgentRank !== null) {
+      group.entries.push(entry);
+    }
   }
 
   const projects: BrowneHubProjectSummary[] = [...projectGroups.values()]

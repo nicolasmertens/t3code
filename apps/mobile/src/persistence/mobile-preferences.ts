@@ -177,6 +177,7 @@ export interface Preferences {
     readonly model: string;
   }>;
   readonly threadListSettledShelfExpanded?: boolean;
+  readonly threadListWaitingOnShelfExpanded?: boolean;
   readonly threadListSnoozedShelfExpanded?: boolean;
   readonly threadListWorkingShelfExpanded?: boolean;
   readonly threadListGroupMode?: SidebarQueueGroupMode;
@@ -273,6 +274,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     lastThreadProject?: typeof ThreadProject.Type;
     modelFavorites?: Preferences["modelFavorites"];
     threadListSettledShelfExpanded?: boolean;
+    threadListWaitingOnShelfExpanded?: boolean;
     threadListSnoozedShelfExpanded?: boolean;
     threadListWorkingShelfExpanded?: boolean;
     threadListGroupMode?: SidebarQueueGroupMode;
@@ -432,6 +434,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.threadListSettledShelfExpanded === "boolean") {
     preferences.threadListSettledShelfExpanded = parsed.threadListSettledShelfExpanded;
+  }
+  if (typeof parsed.threadListWaitingOnShelfExpanded === "boolean") {
+    preferences.threadListWaitingOnShelfExpanded = parsed.threadListWaitingOnShelfExpanded;
   }
   if (typeof parsed.threadListSnoozedShelfExpanded === "boolean") {
     preferences.threadListSnoozedShelfExpanded = parsed.threadListSnoozedShelfExpanded;

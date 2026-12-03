@@ -391,6 +391,8 @@ const make = Effect.gen(function* () {
             unsettledAt: null,
             snoozedUntil: null,
             snoozedAt: null,
+            waitingOnAt: null,
+            waitingOnReason: null,
             pinnedAt: null,
             pinOrderKey: null,
             activeOrderKey: null,

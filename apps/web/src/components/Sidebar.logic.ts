@@ -33,8 +33,10 @@ import type { SidebarProjectSortOrder, SidebarThreadSortOrder } from "@t3tools/c
 import type { AsyncResult } from "effect/reactivity";
 import {
   effectiveSnoozed,
+  effectiveWaitingOn,
   hasUnseenRunFailure,
   type ThreadSnoozeShell,
+  type ThreadWaitingOnShell,
 } from "@t3tools/client-runtime/state/thread-settled";
 import {
   getThreadSortTimestamp,
@@ -63,16 +65,20 @@ import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 export function shouldNavigateAfterThreadPark(input: {
   readonly threadKey: string;
   readonly currentThreadKey: string | null;
-  readonly action: "settle" | "snooze";
+  readonly action: "settle" | "snooze" | "wait-on";
   readonly now: string;
-  readonly thread: (ThreadSnoozeShell & Pick<SidebarThreadSummary, "settledOverride">) | null;
+  readonly thread:
+    | (ThreadSnoozeShell & ThreadWaitingOnShell & Pick<SidebarThreadSummary, "settledOverride">)
+    | null;
 }): boolean {
   return (
     input.threadKey === input.currentThreadKey &&
     input.thread !== null &&
     (input.action === "settle"
       ? input.thread.settledOverride === "settled"
-      : effectiveSnoozed(input.thread, { now: input.now }))
+      : input.action === "wait-on"
+        ? effectiveWaitingOn(input.thread)
+        : effectiveSnoozed(input.thread, { now: input.now }))
   );
 }
 
@@ -202,14 +208,16 @@ export const animateSidebarLayoutChanges: AnimateLayoutChanges = (args) =>
 
 // Snoozed rows cannot accept drops without a wake time. Working rows only drag out as chat context.
 
-export type SidebarSection = "pinned" | "active" | "working" | "snoozed" | "settled";
+export type SidebarSection = "pinned" | "active" | "working" | "waiting-on" | "snoozed" | "settled";
 
 export function resolveSidebarThreadSection(input: {
   readonly snoozed: boolean;
+  readonly waitingOn?: boolean;
   readonly settled: boolean;
   readonly pinned: boolean;
 }): SidebarSection {
   if (input.snoozed) return "snoozed";
+  if (input.waitingOn) return "waiting-on";
   if (input.settled) return "settled";
   if (input.pinned) return "pinned";
   return "active";
@@ -223,6 +231,7 @@ export type SidebarListMarker =
   | "settled-placeholder"
   | "pinned-divider"
   | "working-header"
+  | "waiting-on-header"
   | "snoozed-header"
   | "settled-header";
 
@@ -245,6 +254,7 @@ function sectionAtSidebarSlot(items: readonly SidebarListItem[], index: number):
     if (item.kind !== "marker") continue;
     if (item.marker === "pinned-divider") section = "active";
     else if (item.marker === "working-header") section = "working";
+    else if (item.marker === "waiting-on-header") section = "waiting-on";
     else if (item.marker === "snoozed-header") section = "snoozed";
     else if (item.marker === "settled-header") section = "settled";
   }
@@ -252,7 +262,7 @@ function sectionAtSidebarSlot(items: readonly SidebarListItem[], index: number):
 }
 
 type SidebarDropTarget = {
-  readonly section: "pinned" | "active" | "settled";
+  readonly section: "pinned" | "active" | "waiting-on" | "settled";
   readonly pinnedOrder: readonly string[];
   readonly activeOrder: readonly string[];
 };
@@ -277,6 +287,7 @@ export function resolveSidebarDropTarget(
       if (item.marker === "pinned-divider") currentSection = "active";
       else if (
         item.marker === "working-header" ||
+        item.marker === "waiting-on-header" ||
         item.marker === "snoozed-header" ||
         item.marker === "settled-header"
       )
@@ -307,10 +318,19 @@ type SidebarThreadDropPlan =
       readonly unpin: boolean;
       readonly unsettle: boolean;
       readonly unsnooze: boolean;
+      readonly clearWaitingOn: boolean;
     }
+  | { readonly kind: "wait-on" }
   | { readonly kind: "settle" };
 
-export type SidebarDropVerb = "pin" | "unpin" | "settle" | "unsettle" | "wake";
+export type SidebarDropVerb =
+  | "pin"
+  | "unpin"
+  | "settle"
+  | "unsettle"
+  | "wait-on"
+  | "stop-waiting"
+  | "wake";
 
 export function resolveSidebarDropVerb(
   from: SidebarSection,
@@ -318,8 +338,10 @@ export function resolveSidebarDropVerb(
 ): SidebarDropVerb | null {
   if (to === null || to === from || to === "working" || to === "snoozed") return null;
   if (to === "pinned") return "pin";
+  if (to === "waiting-on") return "wait-on";
   if (to === "settled") return "settle";
   if (from === "pinned") return "unpin";
+  if (from === "waiting-on") return "stop-waiting";
   if (from === "settled") return "unsettle";
   return "wake";
 }
@@ -379,6 +401,8 @@ export function planSidebarThreadDrop(input: {
   readonly activePinned?: boolean;
   readonly activeSettled?: boolean;
   readonly supportsSettlement?: boolean;
+  readonly supportsWaitingOn?: boolean;
+  readonly activeCanWaitOn?: boolean;
   readonly target: SidebarDropTarget;
   readonly pinnedOrder: readonly string[];
   readonly pinnedKeysById: ReadonlyMap<string, string | null | undefined>;
@@ -403,6 +427,12 @@ export function planSidebarThreadDrop(input: {
   } = input;
   if (activeSection === "working") return { kind: "none" };
   if (input.supportsSettlement === false && (target.section === "settled" || activeSettled)) {
+    return { kind: "none" };
+  }
+  if (
+    target.section === "waiting-on" &&
+    (input.supportsWaitingOn === false || input.activeCanWaitOn === false)
+  ) {
     return { kind: "none" };
   }
   const arrange = (
@@ -452,6 +482,7 @@ export function planSidebarThreadDrop(input: {
               unpin: activePinned,
               unsettle: activeSettled,
               unsnooze: activeSection === "snoozed",
+              clearWaitingOn: activeSection === "waiting-on",
             };
       }
       const order = target.activeOrder;
@@ -471,8 +502,11 @@ export function planSidebarThreadDrop(input: {
         unpin: activePinned,
         unsettle: activeSettled,
         unsnooze: activeSection === "snoozed",
+        clearWaitingOn: activeSection === "waiting-on",
       };
     }
+    case "waiting-on":
+      return activeSection === "waiting-on" ? { kind: "none" } : { kind: "wait-on" };
     case "settled":
       return activeSection === "settled" ? { kind: "none" } : { kind: "settle" };
     case "pinned": {
@@ -511,16 +545,37 @@ export function applySidebarThreadDrop<
     | "activeOrderKey"
     | "snoozedAt"
     | "snoozedUntil"
+    | "waitingOnAt"
+    | "waitingOnReason"
     | "settledAt"
     | "settledOverride"
     | "unsettledAt"
   >,
->(thread: T, section: "pinned" | "active" | "settled", now: string, orderKey?: string): T {
+>(
+  thread: T,
+  section: "pinned" | "active" | "waiting-on" | "settled",
+  now: string,
+  orderKey?: string,
+): T {
   const wasSettled = thread.settledOverride === "settled";
   const awake = { ...thread, snoozedAt: null, snoozedUntil: null };
-  if (section === "settled") {
+  if (section === "waiting-on") {
     return {
       ...awake,
+      waitingOnAt: now,
+      waitingOnReason: null,
+      settledOverride: null,
+      settledAt: null,
+      unsettledAt: null,
+      pinnedAt: null,
+      pinOrderKey: null,
+      activeOrderKey: null,
+    };
+  }
+  const notWaitingOn = { ...awake, waitingOnAt: null, waitingOnReason: null };
+  if (section === "settled") {
+    return {
+      ...notWaitingOn,
       pinnedAt: null,
       pinOrderKey: null,
       activeOrderKey: null,
@@ -530,8 +585,10 @@ export function applySidebarThreadDrop<
     };
   }
   const resumed = wasSettled
-    ? { ...awake, settledOverride: "active" as const, settledAt: null, unsettledAt: now }
-    : awake;
+    ? { ...notWaitingOn, settledOverride: "active" as const, settledAt: null, unsettledAt: now }
+    : thread.waitingOnAt != null
+      ? { ...notWaitingOn, unsettledAt: now }
+      : notWaitingOn;
   return {
     ...resumed,
     pinnedAt: section === "pinned" ? (thread.pinnedAt ?? now) : null,
@@ -729,6 +786,10 @@ type ThreadStatusInput = Pick<
   lastVisitedAt?: string | null | undefined;
   pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
   blockedOnThreadWait?: boolean | undefined;
+  waitingOnAt?: string | null | undefined;
+  waitingOnReason?: string | null | undefined;
+  pendingUserInputAt?: string | null | undefined;
+  source?: Pick<SidebarThreadSummary["source"], "pendingRuntimeRequest"> | undefined;
 };
 
 // Read at event time: subscribing Sidebar to terminal or modifier state re-renders every row.
@@ -1387,7 +1448,7 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (hasUnseenCompletion(thread)) {
+  if (!effectiveWaitingOn(thread) && hasUnseenCompletion(thread)) {
     return {
       label: msg("Completed"),
       colorClass: "text-emerald-600 dark:text-emerald-300/90",
@@ -1406,6 +1467,7 @@ export function getFallbackThreadIdAfterDelete<
   > &
     ThreadSortInput &
     ThreadSnoozeShell &
+    ThreadWaitingOnShell &
     Pick<Thread, "environmentId">,
 >(input: {
   threads: readonly T[];
@@ -1431,6 +1493,7 @@ export function getFallbackThreadIdAfterDelete<
           !deletedThreadIds?.has(thread.id) &&
           thread.settledOverride !== "settled" &&
           !effectiveSnoozed(thread, { now }) &&
+          !effectiveWaitingOn(thread) &&
           !isShownUnderParent(
             { environmentId: thread.environmentId, threadId: thread.id },
             thread.lineage,
@@ -1665,10 +1728,11 @@ export function isPointInSidebarEmptySpace(
 }
 
 const SIDEBAR_EMPTY_SPACE_EXCLUDED_SELECTOR =
-  'button, a, input, textarea, select, [role="button"], [role="textbox"], [role="option"], [role="menuitem"], [data-sidebar-row], [data-thread-item], [data-testid="sidebar-draft-row"], [data-testid="sidebar-pinned-strip"], [data-testid="sidebar-working-header"], [data-testid="sidebar-snoozed-header"], [data-testid="sidebar-settled-header"], [data-sidebar-empty-ignore]';
+  'button, a, input, textarea, select, [role="button"], [role="textbox"], [role="option"], [role="menuitem"], [data-sidebar-row], [data-thread-item], [data-testid="sidebar-draft-row"], [data-testid="sidebar-pinned-strip"], [data-testid="sidebar-working-header"], [data-testid="sidebar-waiting-on-header"], [data-testid="sidebar-snoozed-header"], [data-testid="sidebar-settled-header"], [data-sidebar-empty-ignore]';
 
 const SIDEBAR_SHELF_HEADER_TEST_IDS = new Set([
   "sidebar-working-header",
+  "sidebar-waiting-on-header",
   "sidebar-snoozed-header",
   "sidebar-settled-header",
 ]);

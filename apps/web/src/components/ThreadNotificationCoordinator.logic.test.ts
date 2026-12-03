@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   createThreadNotificationGate,
   isSnoozedForNotification,
+  isWaitingOnForNotification,
   RELEASED_COMPLETION_GRACE_MS,
   type ThreadNotificationObservation,
 } from "./ThreadNotificationCoordinator.logic";
@@ -242,5 +243,35 @@ describe("isSnoozedForNotification", () => {
     ],
   ])("a completion %s is suppressed: %s", (_name, shell, completedAt, now, expected) => {
     expect(isSnoozedForNotification(shell, completedAt, now)).toBe(expected);
+  });
+});
+
+describe("isWaitingOnForNotification", () => {
+  const waitingOnAt = "2026-01-01T11:00:00.000Z";
+  const base = {
+    waitingOnAt,
+    waitingOnReason: "monitoring, no response yet",
+    hasPendingApprovals: false,
+    hasPendingUserInput: false,
+  };
+
+  it("suppresses completion notifications while Waiting On unless the thread raised its hand", () => {
+    expect(isWaitingOnForNotification({ ...base, waitingOnAt: null })).toBe(false);
+    expect(isWaitingOnForNotification(base)).toBe(true);
+    expect(isWaitingOnForNotification({ ...base, hasPendingApprovals: true })).toBe(false);
+    expect(
+      isWaitingOnForNotification({
+        ...base,
+        hasPendingUserInput: true,
+        pendingUserInputAt: waitingOnAt,
+      }),
+    ).toBe(true);
+    expect(
+      isWaitingOnForNotification({
+        ...base,
+        hasPendingUserInput: true,
+        pendingUserInputAt: "2026-01-01T12:00:00.000Z",
+      }),
+    ).toBe(false);
   });
 });

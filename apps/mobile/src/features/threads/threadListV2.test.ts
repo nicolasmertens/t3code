@@ -1364,12 +1364,14 @@ describe("cross-section thread drops", () => {
       unpin: true,
       unsettle: true,
       unsnooze: true,
+      clearWaitingOn: false,
     });
     expect(threadDropLifecycle(thread, "pinned", NOW)).toEqual({
       pin: true,
       unpin: false,
       unsettle: false,
       unsnooze: false,
+      clearWaitingOn: false,
     });
   });
 });
@@ -2406,5 +2408,157 @@ describe("project folder threads and equality", () => {
     }
     expect(threadListV2ListItemsAreEqual(firstFolder, changedFolder)).toBe(false);
     expect(threadListV2ListItemsAreEqual(firstShelfFolder, changedShelfFolder)).toBe(false);
+  });
+});
+
+describe("Waiting On shelf", () => {
+  it("places Waiting On between Working and Snoozed and hides them from pinned/active ordered sections", () => {
+    const waitingOlder = makeThread({
+      id: ThreadId.make("waiting-older"),
+      title: "Waiting older",
+      pinnedAt: "2026-06-01T10:00:00.000Z",
+      settledOverride: "settled",
+      waitingOnAt: "2026-06-01T11:00:00.000Z",
+      waitingOnReason: "first check",
+    });
+    const waitingNewer = makeThread({
+      id: ThreadId.make("waiting-newer"),
+      title: "Waiting newer",
+      waitingOnAt: "2026-06-01T12:00:00.000Z",
+      waitingOnReason: "monitoring, no response yet",
+    });
+    const snoozedAndWaiting = makeThread({
+      id: ThreadId.make("snoozed"),
+      title: "Snoozed takes precedence",
+      waitingOnAt: "2026-06-01T12:30:00.000Z",
+      snoozedAt: "2026-06-01T12:35:00.000Z",
+      snoozedUntil: "2026-06-03T09:00:00.000Z",
+    });
+    const active = makeThread({ id: ThreadId.make("active"), title: "Active" });
+    const working = makeThread({
+      id: ThreadId.make("working"),
+      title: "Working",
+      runtime: {
+        status: "running",
+        activeRunId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: NOW,
+      },
+    });
+    const settled = makeThread({
+      id: ThreadId.make("settled"),
+      title: "Settled",
+      settledOverride: "settled",
+      settledAt: NOW,
+    });
+    const allThreads = [waitingOlder, waitingNewer, snoozedAndWaiting, active, working, settled];
+
+    expect(
+      getThreadListV2OrderedSection({
+        threads: allThreads,
+        section: "pinned",
+        now: NOW,
+      }).map((thread) => thread.id),
+    ).toEqual([]);
+    expect(
+      getThreadListV2OrderedSection({
+        threads: allThreads,
+        section: "active",
+        now: NOW,
+      }).map((thread) => thread.id),
+    ).toEqual(["active", "working"]);
+
+    const layout = buildThreadListV2Items({
+      threads: allThreads,
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      workingShelfEnabled: true,
+      workingShelfExpanded: true,
+      waitingOnShelfExpanded: true,
+      snoozedShelfExpanded: true,
+      settledShelfExpanded: true,
+    });
+
+    expect(layout.items.map((item) => item.thread.id)).toEqual([
+      "active",
+      "working",
+      "waiting-newer",
+      "waiting-older",
+      "snoozed",
+      "settled",
+    ]);
+    expect(layout.waitingOnCount).toBe(2);
+
+    const listItems = buildThreadListV2ListItems({
+      items: layout.items,
+      pendingTasks: [],
+      workingCount: layout.workingCount,
+      workingShelfExpanded: true,
+      workingShelfHeaderIndex: layout.workingShelfHeaderIndex,
+      waitingOnCount: layout.waitingOnCount,
+      waitingOnShelfExpanded: true,
+      waitingOnShelfHeaderIndex: layout.waitingOnShelfHeaderIndex,
+      snoozedCount: layout.snoozedCount,
+      snoozedShelfExpanded: true,
+      snoozedShelfHeaderIndex: layout.snoozedShelfHeaderIndex,
+      settledCount: layout.settledCount,
+      settledShelfExpanded: true,
+      settledShelfHeaderIndex: layout.settledShelfHeaderIndex,
+    });
+    expect(
+      listItems.filter((item) => item.type.endsWith("-shelf")).map((item) => item.type),
+    ).toEqual(["v2-working-shelf", "v2-waiting-on-shelf", "v2-snoozed-shelf", "v2-settled-shelf"]);
+
+    const shelfItem = listItems.find((item) => item.type === "v2-waiting-on-shelf");
+    expect(shelfItem).toBeDefined();
+    expect(threadListV2ListItemsAreEqual(shelfItem!, { ...shelfItem! })).toBe(true);
+    expect(threadListV2ListItemsAreEqual(shelfItem!, { ...shelfItem!, count: 99 })).toBe(false);
+
+    const searchLayout = buildThreadListV2Items({
+      threads: allThreads,
+      environmentId: null,
+      searchQuery: "Waiting newer",
+      now: NOW,
+    });
+    expect(searchLayout.items[0]).toMatchObject({
+      variant: "slim",
+      waitingOn: true,
+      snoozed: false,
+    });
+  });
+
+  it("uses clear-waiting-on as the primary swipe action and clears Waiting On on drop to Active", () => {
+    expect(
+      resolveThreadListV2SwipeActions({
+        variant: "slim",
+        settlementSupported: true,
+        snoozeSupported: true,
+        snoozable: false,
+        waitingOn: true,
+      }),
+    ).toEqual({ primary: "clear-waiting-on", secondary: null });
+
+    const waiting = makeThread({
+      id: ThreadId.make("waiting"),
+      title: "Waiting",
+      waitingOnAt: "2026-06-01T12:00:00.000Z",
+    });
+    expect(threadDropLifecycle(waiting, "active", NOW)).toEqual({
+      pin: false,
+      unpin: false,
+      unsettle: false,
+      unsnooze: false,
+      clearWaitingOn: true,
+    });
+    expect(threadDropLifecycle(waiting, "pinned", NOW)).toEqual({
+      pin: true,
+      unpin: false,
+      unsettle: false,
+      unsnooze: false,
+      clearWaitingOn: false,
+    });
   });
 });

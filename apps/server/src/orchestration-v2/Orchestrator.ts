@@ -34,6 +34,7 @@ import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
   MessageId,
+  pendingGuestMessageCount,
   type NodeId,
   type ModelSelection,
   OrchestrationV2Command,
@@ -664,6 +665,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.unsettle":
     case "thread.snooze":
     case "thread.unsnooze":
+    case "thread.wait-on":
+    case "thread.clear-waiting-on":
     case "thread.auto-settle.set":
     case "thread.pin":
     case "thread.unpin":
@@ -4161,6 +4164,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       settledAt: null,
       snoozedUntil: null,
       snoozedAt: null,
+      waitingOnAt: null,
+      waitingOnReason: null,
       lastVisitedAt: null,
       deletedAt: null,
     };
@@ -4469,6 +4474,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.unsettle"
           | "thread.snooze"
           | "thread.unsnooze"
+          | "thread.wait-on"
+          | "thread.clear-waiting-on"
           | "thread.auto-settle.set"
           | "thread.pin"
           | "thread.unpin"
@@ -4632,6 +4639,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.type === "thread.unsettle" ||
         command.type === "thread.snooze" ||
         command.type === "thread.unsnooze" ||
+        command.type === "thread.wait-on" ||
+        command.type === "thread.clear-waiting-on" ||
         command.type === "thread.auto-settle.set" ||
         command.type === "thread.pin" ||
         command.type === "thread.unpin" ||
@@ -5035,6 +5044,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       snoozedUntil = parsedSnoozedUntil.value;
     }
+    let waitingOnReason: (typeof TrimmedNonEmptyString)["Type"] | null = null;
+    if (command.type === "thread.wait-on") {
+      if (pendingGuestMessageCount(thread.guestShare) > 0) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Thread ${command.threadId} has a pending guest message and cannot be marked Waiting On.`,
+        });
+      }
+      const projection = yield* loadProjectionForCommand(command, ["runtimeRequests"], {
+        turnItemTypes: [],
+      });
+      if (
+        projection.runtimeRequests.some(
+          (request) => request.status === "pending" && request.kind !== "user_input",
+        )
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Thread ${command.threadId} has a pending approval and cannot be marked Waiting On.`,
+        });
+      }
+      const trimmed = command.reason?.trim() ?? "";
+      waitingOnReason = trimmed.length === 0 ? null : TrimmedNonEmptyString.make(trimmed);
+    }
     let markUnreadVisitedAt: DateTime.Utc | null = null;
     if (command.type === "thread.mark-unread") {
       const shell = yield* projectionStore
@@ -5086,8 +5121,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             activeOrderKey: null,
             snoozedUntil: null,
             snoozedAt: null,
+            waitingOnAt: null,
+            waitingOnReason: null,
             updatedAt:
-              alreadySettled && thread.snoozedUntil == null && thread.snoozedAt == null
+              alreadySettled &&
+              thread.snoozedUntil == null &&
+              thread.snoozedAt == null &&
+              thread.waitingOnAt == null &&
+              thread.waitingOnReason == null
                 ? thread.updatedAt
                 : now,
           };
@@ -5098,12 +5139,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             settledOverride: "active",
             settledAt: null,
+            waitingOnAt: null,
+            waitingOnReason: null,
             unsettledAt: alreadyPinnedActive
               ? (thread.unsettledAt ?? null)
               : restoredUnsettledAt === undefined
                 ? now
                 : restoredUnsettledAt,
-            updatedAt: alreadyPinnedActive ? thread.updatedAt : now,
+            updatedAt: alreadyPinnedActive && thread.waitingOnAt == null ? thread.updatedAt : now,
           };
         }
         case "thread.snooze": {
@@ -5113,6 +5156,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             snoozedUntil,
             limitRecovery: thread.limitRecovery ? { ...thread.limitRecovery, snooze: false } : null,
             snoozedAt: now,
+            waitingOnAt: null,
+            waitingOnReason: null,
             updatedAt: now,
           };
         }
@@ -5126,6 +5171,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             updatedAt: alreadyAwake ? thread.updatedAt : now,
           };
         }
+        case "thread.wait-on": {
+          return {
+            ...thread,
+            waitingOnAt: now,
+            waitingOnReason,
+            settledOverride: null,
+            settledAt: null,
+            unsettledAt: null,
+            pinnedAt: null,
+            pinOrderKey: null,
+            activeOrderKey: null,
+            snoozedUntil: null,
+            snoozedAt: null,
+            limitRecovery: thread.limitRecovery ? { ...thread.limitRecovery, snooze: false } : null,
+            updatedAt: now,
+          };
+        }
+        case "thread.clear-waiting-on": {
+          const notWaiting = thread.waitingOnAt == null;
+          return {
+            ...thread,
+            waitingOnAt: null,
+            waitingOnReason: null,
+            ...(notWaiting ? {} : { unsettledAt: now }),
+            updatedAt: notWaiting ? thread.updatedAt : now,
+          };
+        }
         case "thread.auto-settle.set": {
           const unchanged = command.enabled === (thread.autoSettleDisabledAt == null);
           return {
@@ -5136,7 +5208,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         case "thread.pin": {
           const alreadyPinned = thread.pinnedAt != null;
-          const promotes = thread.settledOverride === "settled" || thread.snoozedUntil != null;
+          const promotes =
+            thread.settledOverride === "settled" ||
+            thread.snoozedUntil != null ||
+            thread.waitingOnAt != null;
           return {
             ...thread,
             pinnedAt: alreadyPinned ? thread.pinnedAt : now,
@@ -5149,6 +5224,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(thread.settledOverride === "settled" ? { unsettledAt: now } : {}),
             snoozedUntil: null,
             snoozedAt: null,
+            waitingOnAt: null,
+            waitingOnReason: null,
             lastSnoozeWakeAt: thread.snoozedUntil == null ? thread.lastSnoozeWakeAt : now,
             updatedAt: alreadyPinned && !promotes ? thread.updatedAt : now,
           };
@@ -5196,6 +5273,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             lastVisitedAt: markUnreadVisitedAt,
+            waitingOnAt: null,
+            waitingOnReason: null,
             ...(snoozeExpired
               ? { snoozedUntil: null, snoozedAt: null, lastSnoozeWakeAt: thread.snoozedUntil }
               : {}),
@@ -5644,6 +5723,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.snoozed" as const;
         case "thread.unsnooze":
           return "thread.unsnoozed" as const;
+        case "thread.wait-on":
+          return "thread.waiting-on" as const;
+        case "thread.clear-waiting-on":
+          return "thread.waiting-on-cleared" as const;
         case "thread.auto-settle.set":
           return "thread.auto-settle-set" as const;
         case "thread.pin":
@@ -7714,6 +7797,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command,
       )({
         type: "thread.unsnoozed",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: thread,
+      });
+      projection = applyToProjection(projection, event);
+    }
+    const preservesWaitingOn = automaticWake || command.scheduledTaskId !== undefined;
+    if (projection.thread.waitingOnAt != null && !preservesWaitingOn) {
+      const now = yield* DateTime.now;
+      const thread: OrchestrationV2AppThread = {
+        ...projection.thread,
+        waitingOnAt: null,
+        waitingOnReason: null,
+        unsettledAt: now,
+        updatedAt: now,
+      };
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.waiting-on-cleared",
         threadId: command.threadId,
         providerInstanceId: thread.providerInstanceId,
         occurredAt: now,
@@ -11443,6 +11548,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           occurredAt: now,
           payload: { ...projection.thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
         });
+      } else if (
+        !unchanged &&
+        command.secretStatus === "saved" &&
+        projection.thread.waitingOnAt != null
+      ) {
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.waiting-on-cleared",
+          threadId: command.threadId,
+          providerInstanceId: projection.thread.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            ...projection.thread,
+            waitingOnAt: null,
+            waitingOnReason: null,
+            unsettledAt: now,
+            updatedAt: now,
+          },
+        });
       }
       yield* emit(
         events,
@@ -11669,6 +11795,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           providerInstanceId: projection.thread.providerInstanceId,
           occurredAt: now,
           payload: { ...projection.thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
+        });
+      } else if (
+        !unchanged &&
+        command.linkStatus === "linked" &&
+        projection.thread.waitingOnAt != null
+      ) {
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.waiting-on-cleared",
+          threadId: command.threadId,
+          providerInstanceId: projection.thread.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            ...projection.thread,
+            waitingOnAt: null,
+            waitingOnReason: null,
+            unsettledAt: now,
+            updatedAt: now,
+          },
         });
       }
       yield* emit(
@@ -12154,6 +12301,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerInstanceId: thread.providerInstanceId,
             occurredAt: now,
             payload: { ...thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
+          });
+        } else if (thread.waitingOnAt != null) {
+          yield* emitEvent({
+            type: "thread.waiting-on-cleared",
+            threadId: command.threadId,
+            providerInstanceId: thread.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              ...thread,
+              waitingOnAt: null,
+              waitingOnReason: null,
+              unsettledAt: now,
+              updatedAt: now,
+            },
           });
         }
       }
@@ -16349,6 +16510,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.unsettle":
       case "thread.snooze":
       case "thread.unsnooze":
+      case "thread.wait-on":
+      case "thread.clear-waiting-on":
       case "thread.auto-settle.set":
       case "thread.pin":
       case "thread.unpin":

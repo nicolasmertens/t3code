@@ -5,7 +5,7 @@ import { canSnooze } from "./threadSettled.ts";
 
 export type SidebarTriageFilter = "all" | "attention" | "done" | "no-project";
 export type SidebarStatusBucketKey = "attention" | "active" | "done";
-export type SidebarShelfKey = "working" | "snoozed" | "settled";
+export type SidebarShelfKey = "working" | "waiting-on" | "snoozed" | "settled";
 
 export type SidebarThreadTriageStatus =
   | "approval"

@@ -1,6 +1,6 @@
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { effectiveSnoozed, effectiveWaitingOn } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Notifications from "expo-notifications";
 import { useEffect } from "react";
@@ -43,7 +43,17 @@ export type DismissCheckThreadShell = Pick<
   | "pendingSubagentRequest"
   | "runtime"
   | "latestRun"
->;
+> &
+  Partial<
+    Pick<
+      EnvironmentThreadShell,
+      | "waitingOnAt"
+      | "waitingOnReason"
+      | "pendingUserInputAt"
+      | "pendingGuestMessageCount"
+      | "source"
+    >
+  >;
 
 const RECONCILE_DEBOUNCE_MS = 250;
 const TIMESTAMP_SKEW_TOLERANCE_MS = 1_000;
@@ -129,6 +139,9 @@ function shouldDismissForShellState(input: {
     return true;
   }
   if (effectiveSnoozed(shell, { now: new Date(nowMs).toISOString() })) {
+    return true;
+  }
+  if (effectiveWaitingOn(shell)) {
     return true;
   }
   const snoozedAtMs = parseTimestampMs(shell.snoozedAt);

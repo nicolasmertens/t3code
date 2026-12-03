@@ -193,8 +193,36 @@ export function isAutoSettlementCandidate(
   // Settling ends a watch, which would silently drop a reviewer's later comments.
   if (pendingTasks.some(isPullRequestWatchTask)) return false;
   if (threadHasQueuedTurnStart(thread, nowMs)) return false;
+  if (isWaitingOn(thread)) return false;
   // Interrupted runs must keep the same snooze protection the sidebar shows.
   return !isSnoozed(thread, nowMs);
+}
+
+/** Match client effectiveWaitingOn so agents, server, and sidebar agree. */
+export function isWaitingOn(
+  thread: Pick<
+    ProjectionStore.ProjectionSettlementCandidate,
+    | "waitingOnAt"
+    | "latestRunCompletedAt"
+    | "status"
+    | "pendingRuntimeRequest"
+    | "pendingGuestMessageCount"
+  >,
+): boolean {
+  const waitingOnAtMs = toMillis(thread.waitingOnAt);
+  if (waitingOnAtMs === null) return false;
+  if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
+  if (
+    thread.pendingRuntimeRequest !== null &&
+    (thread.pendingRuntimeRequest.kind !== "user_input" ||
+      DateTime.toEpochMillis(thread.pendingRuntimeRequest.createdAt) > waitingOnAtMs)
+  ) {
+    return false;
+  }
+  const completedAtMs = toMillis(thread.latestRunCompletedAt);
+  const wokeOnError =
+    thread.status === "failed" && completedAtMs !== null && completedAtMs > waitingOnAtMs;
+  return !wokeOnError;
 }
 
 /** Match client effectiveSnoozed so agents and sidebar agree. */

@@ -140,6 +140,14 @@ export interface UnsnoozeThreadInput extends ThreadCommandInput {
   readonly reason: "user";
 }
 
+export interface WaitOnThreadInput extends ThreadCommandInput {
+  readonly reason?: string | null;
+}
+
+export interface ClearWaitingOnThreadInput extends ThreadCommandInput {
+  readonly reason: "user";
+}
+
 export interface VisitThreadInput extends ThreadCommandInput {
   readonly visitedAt: string;
   /** Counts toward search frecency; `searchQuery` is the palette query that picked it. */
@@ -707,6 +715,28 @@ export const unsnoozeThread = Effect.fn("EnvironmentCommands.unsnoozeThread")(fu
     reason: input.reason,
   });
 });
+
+export const waitOnThread = Effect.fn("EnvironmentCommands.waitOnThread")(function* (
+  input: WaitOnThreadInput,
+) {
+  return yield* dispatch({
+    type: "thread.wait-on",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    ...(input.reason === undefined ? {} : { reason: input.reason }),
+  });
+});
+
+export const clearWaitingOnThread = Effect.fn("EnvironmentCommands.clearWaitingOnThread")(
+  function* (input: ClearWaitingOnThreadInput) {
+    return yield* dispatch({
+      type: "thread.clear-waiting-on",
+      commandId: yield* allocateCommandId(input),
+      threadId: input.threadId,
+      reason: input.reason,
+    });
+  },
+);
 
 export const visitThread = Effect.fn("EnvironmentCommands.visitThread")(function* (
   input: VisitThreadInput,

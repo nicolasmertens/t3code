@@ -13,7 +13,7 @@ import {
 } from "@t3tools/client-runtime/state/sidebar-grouping";
 import { AuthOrchestrationOperateScope, ProjectId, type EnvironmentId } from "@t3tools/contracts";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
-import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { canSnooze, canWaitOn } from "@t3tools/client-runtime/state/thread-settled";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
@@ -109,11 +109,13 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
   readonly settlementSupported: boolean;
   readonly snoozeSupported: boolean;
   readonly snoozePresets: ReadonlyArray<SnoozePresetSetting> | undefined;
+  readonly waitingOnSupported?: boolean;
   readonly pinningSupported: boolean;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
   readonly onUnpinThread: (thread: EnvironmentThreadShell) => void;
   readonly onSettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly onSnoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) => void;
+  readonly onWaitOnThread?: (thread: EnvironmentThreadShell) => void;
   readonly onRenameThread: (thread: EnvironmentThreadShell) => void;
   readonly onDeleteThread: (thread: EnvironmentThreadShell) => void;
 }) {
@@ -145,6 +147,9 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
   const snoozeGateNowMs = useNowAfter(snoozeGateExpiryMs === null ? null : snoozeGateExpiryMs + 1);
   const snoozeGateNow = new Date(snoozeGateNowMs).toISOString();
   const snoozable = props.snoozeSupported && canSnooze(thread, { now: snoozeGateNow });
+  const canWaitOnThread = Boolean(
+    props.waitingOnSupported && props.onWaitOnThread && canWaitOn(thread),
+  );
   const snoozePresets = resolveThreadListV2SnoozePresets(
     {
       secondary: snoozable ? "snooze" : null,
@@ -182,6 +187,15 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
               id: "settle",
               title: gt("Settle", { $context: "verb, thread action" }),
               image: "checkmark",
+            } satisfies MenuAction,
+          ]
+        : []),
+      ...(canWaitOnThread
+        ? [
+            {
+              id: "wait-on",
+              title: gt("Waiting On"),
+              image: "hourglass",
             } satisfies MenuAction,
           ]
         : []),
@@ -251,6 +265,7 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
     moveProjectTargets,
     props.pinningSupported,
     props.settlementSupported,
+    canWaitOnThread,
     snoozable,
     snoozePresetActions,
     thread.latestRun,
@@ -264,6 +279,7 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
   }) => {
     if (nativeEvent.event === "unpin") props.onUnpinThread(thread);
     if (nativeEvent.event === "settle") void props.onSettleThread(thread);
+    if (nativeEvent.event === "wait-on") props.onWaitOnThread?.(thread);
     if (nativeEvent.event === "rename") props.onRenameThread(thread);
     if (nativeEvent.event === "delete") props.onDeleteThread(thread);
     if (nativeEvent.event === "turn-into-project") void turnThreadIntoProject(thread);
@@ -426,11 +442,13 @@ export const ThreadListV2PinnedStrip = memo(function ThreadListV2PinnedStrip(pro
   readonly settlementEnvironmentIds: ReadonlySet<string>;
   readonly snoozeEnvironmentIds: ReadonlySet<string>;
   readonly snoozePresetsByEnvironmentId: ReadonlyMap<string, ReadonlyArray<SnoozePresetSetting>>;
+  readonly waitingOnEnvironmentIds?: ReadonlySet<string>;
   readonly pinningEnvironmentIds: ReadonlySet<string>;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
   readonly onUnpinThread: (thread: EnvironmentThreadShell) => void;
   readonly onSettleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly onSnoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) => void;
+  readonly onWaitOnThread?: (thread: EnvironmentThreadShell) => void;
   readonly onRenameThread: (thread: EnvironmentThreadShell) => void;
   readonly onDeleteThread: (thread: EnvironmentThreadShell) => void;
 }) {
@@ -493,11 +511,13 @@ export const ThreadListV2PinnedStrip = memo(function ThreadListV2PinnedStrip(pro
             settlementSupported={props.settlementEnvironmentIds.has(thread.environmentId)}
             snoozeSupported={props.snoozeEnvironmentIds.has(thread.environmentId)}
             snoozePresets={props.snoozePresetsByEnvironmentId.get(thread.environmentId)}
+            waitingOnSupported={props.waitingOnEnvironmentIds?.has(thread.environmentId) ?? false}
             pinningSupported={props.pinningEnvironmentIds.has(thread.environmentId)}
             onSelectThread={props.onSelectThread}
             onUnpinThread={props.onUnpinThread}
             onSettleThread={props.onSettleThread}
             onSnoozeThread={props.onSnoozeThread}
+            {...(props.onWaitOnThread ? { onWaitOnThread: props.onWaitOnThread } : {})}
             onRenameThread={props.onRenameThread}
             onDeleteThread={props.onDeleteThread}
           />

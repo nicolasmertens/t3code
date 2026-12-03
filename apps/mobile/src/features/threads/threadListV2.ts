@@ -2,6 +2,7 @@ import { msg } from "gt-react-native";
 import {
   canSnooze,
   effectiveSnoozed,
+  effectiveWaitingOn,
   hasQueuedTurnStart,
   pickSnoozePreset,
   QUEUED_TURN_START_GRACE_MS,
@@ -103,7 +104,13 @@ export type ThreadListV2Status =
   | "failed"
   | "limited"
   | "ready";
-export type ThreadListV2SwipeAction = "archive" | "settle" | "unsettle" | "snooze" | "unsnooze";
+export type ThreadListV2SwipeAction =
+  | "archive"
+  | "settle"
+  | "unsettle"
+  | "snooze"
+  | "unsnooze"
+  | "clear-waiting-on";
 
 /**
  * Presets for a row's snooze menu, read at the list's minute instead of the
@@ -153,12 +160,16 @@ export function resolveThreadListV2SwipeActions(input: {
   readonly snoozeSupported: boolean;
   readonly snoozable: boolean;
   readonly snoozed?: boolean;
+  readonly waitingOn?: boolean;
 }): {
   readonly primary: Exclude<ThreadListV2SwipeAction, "snooze">;
   readonly secondary: "snooze" | null;
 } {
   if (input.snoozed === true) {
     return { primary: "unsnooze", secondary: null };
+  }
+  if (input.waitingOn === true) {
+    return { primary: "clear-waiting-on", secondary: null };
   }
   const primary = input.settlementSupported
     ? input.variant === "slim"
@@ -416,6 +427,7 @@ export function getThreadListV2OrderedSection(input: {
   readonly now: string;
   readonly settlementEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly snoozeEnvironmentIds?: ReadonlySet<EnvironmentId>;
+  readonly waitingOnEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly queuedThreadKeys?: ReadonlySet<string>;
 }): EnvironmentThreadShell[] {
   const queuedThreadKeys = input.queuedThreadKeys?.size ? input.queuedThreadKeys : undefined;
@@ -431,6 +443,12 @@ export function getThreadListV2OrderedSection(input: {
     if (
       (input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true) &&
       effectiveSnoozed(thread, { now: input.now })
+    ) {
+      return false;
+    }
+    if (
+      (input.waitingOnEnvironmentIds?.has(thread.environmentId) ?? true) &&
+      effectiveWaitingOn(thread)
     ) {
       return false;
     }
@@ -451,6 +469,7 @@ export interface ThreadListV2Item {
   readonly thread: EnvironmentThreadShell;
   readonly variant: "card" | "slim";
   readonly snoozed: boolean;
+  readonly waitingOn?: boolean;
   readonly pinned: boolean;
   readonly wokeAt: string | null;
   readonly isLast: boolean;
@@ -463,6 +482,8 @@ export interface ThreadListV2Layout {
   readonly listedSettledThreads: ReadonlyArray<EnvironmentThreadShell>;
   readonly workingCount: number;
   readonly workingShelfHeaderIndex: number | null;
+  readonly waitingOnCount: number;
+  readonly waitingOnShelfHeaderIndex: number | null;
   readonly snoozedCount: number;
   readonly snoozedShelfHeaderIndex: number | null;
   readonly settledCount: number;
@@ -568,6 +589,14 @@ export interface ThreadListV2WorkingShelfListItem {
   readonly disabled: boolean;
 }
 
+export interface ThreadListV2WaitingOnShelfListItem {
+  readonly type: "v2-waiting-on-shelf";
+  readonly key: "v2-waiting-on-shelf";
+  readonly count: number;
+  readonly expanded: boolean;
+  readonly disabled: boolean;
+}
+
 export interface ThreadListV2SnoozedShelfListItem {
   readonly type: "v2-snoozed-shelf";
   readonly key: "v2-snoozed-shelf";
@@ -594,6 +623,7 @@ export type ThreadListV2ListItem =
   | ThreadListV2TriageEmptyListItem
   | ThreadListV2PendingListItem
   | ThreadListV2WorkingShelfListItem
+  | ThreadListV2WaitingOnShelfListItem
   | ThreadListV2SnoozedShelfListItem
   | ThreadListV2SettledShelfListItem;
 
@@ -609,6 +639,7 @@ export function isThreadListV2ListItem(value: {
     value.type === "v2-triage-empty" ||
     value.type === "v2-pending" ||
     value.type === "v2-working-shelf" ||
+    value.type === "v2-waiting-on-shelf" ||
     value.type === "v2-snoozed-shelf" ||
     value.type === "v2-settled-shelf"
   );
@@ -643,6 +674,7 @@ export function threadListV2ListItemsAreEqual(
         previous.item.thread === item.item.thread &&
         previous.item.variant === item.item.variant &&
         previous.item.snoozed === item.item.snoozed &&
+        Boolean(previous.item.waitingOn) === Boolean(item.item.waitingOn) &&
         previous.item.pinned === item.item.pinned &&
         previous.item.wokeAt === item.item.wokeAt &&
         previous.snoozeWakeLabelText === item.snoozeWakeLabelText &&
@@ -722,6 +754,13 @@ export function threadListV2ListItemsAreEqual(
         previous.expanded === item.expanded &&
         previous.disabled === item.disabled
       );
+    case "v2-waiting-on-shelf":
+      return (
+        previous.type === "v2-waiting-on-shelf" &&
+        previous.count === item.count &&
+        previous.expanded === item.expanded &&
+        previous.disabled === item.disabled
+      );
     case "v2-snoozed-shelf":
       return (
         previous.type === "v2-snoozed-shelf" &&
@@ -744,7 +783,7 @@ function resolveThreadListV2ItemTimeLabel(
   showSnoozeWakeLabel: boolean,
   resolve: MessageResolver,
 ): string {
-  const { thread, variant, snoozed } = item;
+  const { thread, variant, snoozed, waitingOn } = item;
   if (showSnoozeWakeLabel) return "";
   if (
     variant === "card" &&
@@ -753,10 +792,14 @@ function resolveThreadListV2ItemTimeLabel(
       threadHasUnseenCompletion(thread))
   )
     return "";
+  const waitingOnTimestamp = variant === "slim" && waitingOn ? (thread.waitingOnAt ?? null) : null;
   const settledTimestamp =
-    variant === "slim" && !snoozed ? resolveSettledThreadTimestamp(thread) : null;
+    variant === "slim" && !snoozed && !waitingOn ? resolveSettledThreadTimestamp(thread) : null;
   return relativeTime(
-    settledTimestamp ?? resolveThreadActivityTimestamp(thread) ?? thread.createdAt,
+    waitingOnTimestamp ??
+      settledTimestamp ??
+      resolveThreadActivityTimestamp(thread) ??
+      thread.createdAt,
     undefined,
     resolve,
   );
@@ -787,6 +830,9 @@ export interface BuildThreadListV2ListItemsInput {
   readonly workingCount?: number;
   readonly workingShelfExpanded?: boolean;
   readonly workingShelfHeaderIndex?: number | null;
+  readonly waitingOnCount?: number;
+  readonly waitingOnShelfExpanded?: boolean;
+  readonly waitingOnShelfHeaderIndex?: number | null;
   readonly snoozedCount?: number;
   readonly snoozedShelfExpanded?: boolean;
   readonly snoozedShelfHeaderIndex?: number | null;
@@ -910,6 +956,7 @@ export function buildThreadListV2ListState(input: BuildThreadListV2ListItemsInpu
     // Put the clock on items so recycler equality limits ticks to rows displaying snooze preset times.
     const snoozePresetMinute =
       !item.snoozed &&
+      !item.waitingOn &&
       input.snoozeLabelNow !== undefined &&
       (input.snoozeEnvironmentIds?.has(item.thread.environmentId) ?? true) &&
       canSnooze(item.thread, { now: input.snoozeLabelNow })
@@ -944,12 +991,15 @@ export function buildThreadListV2ListState(input: BuildThreadListV2ListItemsInpu
 
   const workingCount = input.workingCount ?? 0;
   const workingShelfHeaderIndex = input.workingShelfHeaderIndex ?? null;
+  const waitingOnCount = input.waitingOnCount ?? 0;
+  const waitingOnShelfHeaderIndex = input.waitingOnShelfHeaderIndex ?? null;
   const snoozedCount = input.snoozedCount ?? 0;
   const snoozedShelfHeaderIndex = input.snoozedShelfHeaderIndex ?? null;
   const settledCount = input.settledCount ?? 0;
   const settledShelfHeaderIndex = input.settledShelfHeaderIndex ?? null;
   const snoozedEnd = settledShelfHeaderIndex ?? threadItems.length;
-  const workingEnd = snoozedShelfHeaderIndex ?? snoozedEnd;
+  const waitingOnEnd = snoozedShelfHeaderIndex ?? snoozedEnd;
+  const workingEnd = waitingOnShelfHeaderIndex ?? waitingOnEnd;
   const activeEnd = workingShelfHeaderIndex ?? workingEnd;
 
   const projectScopes = input.projectScopes ?? [];
@@ -1158,6 +1208,27 @@ export function buildThreadListV2ListState(input: BuildThreadListV2ListItemsInpu
       shelfFolderKeys,
     });
   }
+  if (waitingOnShelfHeaderIndex !== null && waitingOnCount > 0) {
+    result.push({
+      type: "v2-waiting-on-shelf",
+      key: "v2-waiting-on-shelf",
+      count: waitingOnCount,
+      expanded: input.waitingOnShelfExpanded === true,
+      disabled: shelfDisabled,
+    });
+    appendShelfProjectEntries({
+      shelf: "waiting-on",
+      shelfEntries: threadItems.slice(waitingOnShelfHeaderIndex, waitingOnEnd),
+      shelfExpanded: input.waitingOnShelfExpanded === true,
+      groupMode,
+      projectScopes,
+      collapsedShelfProjectGroups,
+      compactRow,
+      searchActive,
+      result,
+      shelfFolderKeys,
+    });
+  }
   if (snoozedShelfHeaderIndex !== null && snoozedCount > 0) {
     result.push({
       type: "v2-snoozed-shelf",
@@ -1261,12 +1332,14 @@ export function buildThreadListV2Items(input: {
   readonly matchedThreadKeys?: ReadonlySet<string>;
   readonly settlementEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly snoozeEnvironmentIds?: ReadonlySet<EnvironmentId>;
+  readonly waitingOnEnvironmentIds?: ReadonlySet<EnvironmentId>;
   readonly settledLimit?: number;
   readonly now: string;
   readonly workingShelfEnabled?: boolean;
   readonly workingShelfExpanded?: boolean;
   readonly isWorking?: (thread: EnvironmentThreadShell) => boolean;
   readonly inboxReturnAt?: (thread: EnvironmentThreadShell) => number | undefined;
+  readonly waitingOnShelfExpanded?: boolean;
   readonly snoozedShelfExpanded?: boolean;
   readonly settledShelfExpanded?: boolean;
   readonly selectedThreadKey?: string | null;
@@ -1298,6 +1371,7 @@ export function buildThreadListV2Items(input: {
   const pinned: EnvironmentThreadShell[] = [];
   const active: EnvironmentThreadShell[] = [];
   const working: EnvironmentThreadShell[] = [];
+  const waitingOn: EnvironmentThreadShell[] = [];
   const settled: EnvironmentThreadShell[] = [];
   const snoozed: EnvironmentThreadShell[] = [];
   let nextSnoozeWakeAt: string | null = null;
@@ -1335,6 +1409,7 @@ export function buildThreadListV2Items(input: {
     }
     const supportsSettlement = input.settlementEnvironmentIds?.has(thread.environmentId) ?? true;
     const supportsSnooze = input.snoozeEnvironmentIds?.has(thread.environmentId) ?? true;
+    const supportsWaitingOn = input.waitingOnEnvironmentIds?.has(thread.environmentId) ?? true;
     if (supportsSnooze && effectiveSnoozed(thread, { now })) {
       snoozed.push(thread);
       if (
@@ -1348,7 +1423,9 @@ export function buildThreadListV2Items(input: {
     }
     const hasQueuedMessages =
       queuedThreadKeys?.has(`${thread.environmentId}:${thread.id}`) === true;
-    if (supportsSettlement && thread.settledOverride === "settled" && !hasQueuedMessages) {
+    if (supportsWaitingOn && effectiveWaitingOn(thread) && !hasQueuedMessages) {
+      waitingOn.push(thread);
+    } else if (supportsSettlement && thread.settledOverride === "settled" && !hasQueuedMessages) {
       settled.push(thread);
     } else if (thread.pinnedAt != null) {
       pinned.push(thread);
@@ -1363,8 +1440,9 @@ export function buildThreadListV2Items(input: {
     // Searching lists every match by rank across shelves, as the palette and
     // the web sidebar do, then threads listed for their messages in the
     // server's order. Each row keeps its shelf's look.
-    const slim = new Set([...snoozed, ...settled]);
+    const slim = new Set([...waitingOn, ...snoozed, ...settled]);
     const snoozedThreads = new Set(snoozed);
+    const waitingOnThreads = new Set(waitingOn);
     const pinnedThreads = new Set(pinned);
     const threadByKey = new Map(
       listedThreads.map((thread) => [
@@ -1382,6 +1460,7 @@ export function buildThreadListV2Items(input: {
         thread,
         variant: slim.has(thread) ? "slim" : "card",
         snoozed: snoozedThreads.has(thread),
+        waitingOn: waitingOnThreads.has(thread),
         pinned: pinnedThreads.has(thread),
         wokeAt: slim.has(thread) ? null : resolveThreadListV2WokeAt(thread, { now }),
         isLast: index === results.length - 1,
@@ -1390,6 +1469,8 @@ export function buildThreadListV2Items(input: {
       listedSettledThreads: [],
       workingCount: 0,
       workingShelfHeaderIndex: null,
+      waitingOnCount: 0,
+      waitingOnShelfHeaderIndex: null,
       snoozedCount: 0,
       snoozedShelfHeaderIndex: null,
       settledCount: 0,
@@ -1403,6 +1484,11 @@ export function buildThreadListV2Items(input: {
     ? sortInboxThreadsByReturn(active, input.inboxReturnAt)
     : applyPendingThreadOrder(sortThreadsForListV2(active), "active", pending);
   const orderedWorking = sortWorkingThreadsBySend(working);
+  const orderedWaitingOn = [...waitingOn].sort(
+    (left, right) =>
+      parseTimestampMs(right.waitingOnAt ?? right.updatedAt) -
+      parseTimestampMs(left.waitingOnAt ?? left.updatedAt),
+  );
   const orderedSnoozed = [...snoozed].sort(
     (left, right) =>
       parseTimestampMs(left.snoozedUntil ?? "") - parseTimestampMs(right.snoozedUntil ?? ""),
@@ -1412,6 +1498,12 @@ export function buildThreadListV2Items(input: {
     input.workingShelfExpanded === true
       ? orderedWorking
       : orderedWorking.filter(
+          (thread) => `${thread.environmentId}:${thread.id}` === selectedThreadKey,
+        );
+  const visibleWaitingOn =
+    input.waitingOnShelfExpanded === true
+      ? orderedWaitingOn
+      : orderedWaitingOn.filter(
           (thread) => `${thread.environmentId}:${thread.id}` === selectedThreadKey,
         );
   const visibleSnoozed =
@@ -1481,6 +1573,18 @@ export function buildThreadListV2Items(input: {
       isLast: false,
     });
   }
+  const waitingOnShelfHeaderIndex = orderedWaitingOn.length > 0 ? items.length : null;
+  for (const thread of visibleWaitingOn) {
+    items.push({
+      thread,
+      variant: "slim",
+      snoozed: false,
+      waitingOn: true,
+      pinned: false,
+      wokeAt: null,
+      isLast: false,
+    });
+  }
   const snoozedShelfHeaderIndex = orderedSnoozed.length > 0 ? items.length : null;
   for (const thread of visibleSnoozed) {
     items.push({
@@ -1513,6 +1617,8 @@ export function buildThreadListV2Items(input: {
     listedSettledThreads: listedSettled,
     workingCount: orderedWorking.length,
     workingShelfHeaderIndex,
+    waitingOnCount: orderedWaitingOn.length,
+    waitingOnShelfHeaderIndex,
     snoozedCount: orderedSnoozed.length,
     snoozedShelfHeaderIndex,
     settledCount: settledTotal,
