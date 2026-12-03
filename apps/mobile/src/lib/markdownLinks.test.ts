@@ -79,8 +79,12 @@ describe("resolveMarkdownLinkPresentation", () => {
     });
   });
 
-  it("does not style app routes as file links", () => {
+  it("does not style app routes or action links as external or file links", () => {
     expect(resolveMarkdownLinkPresentation("/chat/settings")).toEqual({
+      kind: "link",
+      href: null,
+    });
+    expect(resolveMarkdownLinkPresentation("t3-action://run?prompt=Fix%20it")).toEqual({
       kind: "link",
       href: null,
     });

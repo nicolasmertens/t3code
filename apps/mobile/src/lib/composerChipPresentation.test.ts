@@ -12,6 +12,7 @@ const CHIP_ACCENTS = [
   ...new Set(
     [
       ...[
+        "action",
         "image",
         "video",
         "file",

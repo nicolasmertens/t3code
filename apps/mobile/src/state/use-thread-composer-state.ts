@@ -227,6 +227,12 @@ export function useThreadDraftForThread(input: {
   };
 }
 
+export interface RunMobileBlockActionInput {
+  readonly label: string;
+  readonly title: string;
+  readonly prompt: string;
+}
+
 export function useThreadComposerState(input: {
   /** Forks the thread into a side chat that gets `message`; resolves false when it did not start. */
   readonly startSideChat: (
@@ -236,6 +242,8 @@ export function useThreadComposerState(input: {
       readonly runtimeMode: RuntimeMode;
       readonly modelSelection: ModelSelection;
       readonly titleOverride?: string | undefined;
+      readonly openThread?: boolean | undefined;
+      readonly reportOutcomeToParent?: boolean | undefined;
     },
   ) => Promise<boolean>;
 }) {
@@ -1088,6 +1096,62 @@ export function useThreadComposerState(input: {
     removeComposerDraftAttachment(threadKey, imageId);
   };
 
+  const onRunBlockAction = async (action: RunMobileBlockActionInput): Promise<boolean> => {
+    if (!selectedThreadShell || selectedThreadCreation !== null) {
+      return false;
+    }
+    const thread = selectedThreadShell;
+    if (
+      selectedEnvironmentRuntime?.connectionState === "connected" &&
+      !readEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope)
+    ) {
+      return false;
+    }
+    if (sideChatUnavailableReason !== null) {
+      Dialog.alert(m(msg("Action not started")), sideChatUnavailableReason);
+      return false;
+    }
+    const threadKey = scopedThreadKey(thread.environmentId, thread.id);
+    const draft = getComposerDraftSnapshot(threadKey);
+    const targetModelSelection = draft.modelSelection ?? thread.modelSelection;
+    const targetRuntimeMode = draft.runtimeMode ?? thread.runtimeMode;
+    const serverConfig = selectedEnvironmentRuntime?.serverConfig;
+    if (
+      selectedEnvironmentRuntime?.connectionState === "connected" &&
+      isModelSelectionUnavailable(serverConfig, targetModelSelection, thread.projectId)
+    ) {
+      const { title, detail } = describeUnavailableModelSelection(
+        serverConfig,
+        targetModelSelection,
+        thread.projectId,
+      );
+      Dialog.alert(title, detail);
+      return false;
+    }
+    const started = await settlePromise(() =>
+      input.startSideChat(
+        { environmentId: thread.environmentId, threadId: thread.id },
+        { text: action.prompt, attachments: [], titleSeed: action.title },
+        {
+          runtimeMode: targetRuntimeMode,
+          modelSelection: targetModelSelection,
+          titleOverride: action.title,
+          openThread: false,
+          reportOutcomeToParent: true,
+        },
+      ),
+    );
+    if (AsyncResult.isFailure(started)) {
+      const error = squashAtomCommandFailure(started);
+      Dialog.alert(
+        m(msg("Action not started")),
+        error instanceof Error ? error.message : m(msg("Could not start a background action.")),
+      );
+      return false;
+    }
+    return started.value;
+  };
+
   return {
     feedbackSubmissions,
     dismissFeedback,
@@ -1138,6 +1202,7 @@ export function useThreadComposerState(input: {
     onRemoveDraftImage,
     onSendMessage,
     onSendCommand,
+    onRunBlockAction,
     sideChatUnavailableReason,
   };
 }
