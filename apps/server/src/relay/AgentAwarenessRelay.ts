@@ -51,7 +51,7 @@ import {
 import { EnvironmentSigningKey } from "../cloud/environmentKeys.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
+import { isSnoozed, isWaitingOn } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as DirectApnsService from "../push/DirectApnsService.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -78,6 +78,7 @@ function directApnsDismissReasonForEvent(
     case "thread.visit-recorded":
       return "visited";
     case "thread.snoozed":
+    case "thread.waiting-on":
     case "thread.settled":
     case "thread.archived":
     case "thread.deleted":
@@ -130,6 +131,8 @@ function shouldPublishAgentAwarenessEvent(
     case "thread.guest-share-updated":
     case "thread.snoozed":
     case "thread.unsnoozed":
+    case "thread.waiting-on":
+    case "thread.waiting-on-cleared":
     case "thread.auto-settle-set":
     case "thread.pinned":
     case "thread.unpinned":
@@ -384,7 +387,9 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
   return {
     projectId: input.thread.value.projectId,
     state:
-      snoozedCompletion(input.thread.value, state) || visitedTerminal(input.thread.value, state)
+      snoozedCompletion(input.thread.value, state) ||
+      waitingOnCompletion(input.thread.value, state) ||
+      visitedTerminal(input.thread.value, state)
         ? null
         : sanitizeRelayAgentActivityState(state),
     subagentWait: childDrivesWait ? input.pendingSubagentRequest : null,
@@ -403,6 +408,14 @@ function snoozedCompletion(
     return false;
   }
   return isSnoozed(thread, completedAt);
+}
+
+function waitingOnCompletion(
+  thread: AgentAwarenessThread,
+  state: { readonly phase: string } | null,
+): boolean {
+  if (state?.phase !== "completed") return false;
+  return isWaitingOn(thread);
 }
 
 // A terminal result the user already read (e.g. while watching the thread during the 5s hold)

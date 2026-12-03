@@ -19,6 +19,7 @@ import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import {
   effectiveSnoozed,
+  effectiveWaitingOn,
   threadWokeAt,
   isThreadWokeUnseen,
   snoozeWakeLabel,
@@ -78,6 +79,7 @@ import {
 import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
 import { isProviderNativeSubagentThread } from "@t3tools/contracts";
 import type { QueuedRunEdit } from "../../state/queued-run-edit";
+import type { RunMobileBlockActionInput } from "../../state/use-thread-composer-state";
 import type { FollowUpBehavior } from "../../lib/followUpBehavior";
 import type { ActiveTurnComposerAction } from "@t3tools/client-runtime/state/composer-dispatch";
 import * as Haptics from "expo-haptics";
@@ -318,6 +320,7 @@ export interface ThreadDetailScreenProps {
   ) => Promise<MessageId | null>;
   /** Queues a standalone text command, such as `/goal clear`, without touching the draft. */
   readonly onSendCommand: (text: string) => Promise<MessageId | null>;
+  readonly onRunBlockAction?: ((action: RunMobileBlockActionInput) => Promise<boolean>) | undefined;
   readonly onReconnectEnvironment: () => void;
   readonly canSwitchThreadProvider: boolean;
   readonly onRespondToApproval: ApprovalResponder;
@@ -561,6 +564,9 @@ function ThreadDetailBody(
     reportFailure: false,
   });
   const unsnoozeThread = useAtomCommand(threadEnvironment.unsnooze, { reportFailure: false });
+  const clearWaitingOnThread = useAtomCommand(threadEnvironment.clearWaitingOn, {
+    reportFailure: false,
+  });
   const unsettleThread = useAtomCommand(threadEnvironment.unsettle, { reportFailure: false });
   const updateMetadata = useAtomCommand(threadEnvironment.updateMetadata, { reportFailure: false });
   const visitThread = useAtomCommand(threadEnvironment.visit, { reportFailure: false });
@@ -652,6 +658,11 @@ function ThreadDetailBody(
       recovery: props.selectedThread.limitRecovery,
       snoozedUntil,
     });
+  const waitingOn =
+    configLoaded &&
+    props.serverConfig?.environment.capabilities.threadWaitingOn === true &&
+    effectiveWaitingOn(props.selectedThread);
+  const waitingOnReason = props.selectedThread.waitingOnReason ?? null;
   const settled = configLoaded && props.selectedThread.settledOverride === "settled";
   const wokeAt = configLoaded ? threadWokeAt(props.selectedThread, { now: lifecycleNow }) : null;
   const woke = isThreadWokeUnseen({
@@ -660,7 +671,9 @@ function ThreadDetailBody(
     lastVisitedAt: props.selectedThread.lastVisitedAt,
     latestRunCompletedAt: props.selectedThread.latestRun?.completedAt ?? null,
   });
-  const runStatusAction = async (action: "stop" | "wake" | "unsettle" | "dismiss") => {
+  const runStatusAction = async (
+    action: "stop" | "wake" | "clearWaitingOn" | "unsettle" | "dismiss",
+  ) => {
     if (statusPending || !props.canOperateThread) return;
     const request: BackgroundWorkStopRequest = {
       threadKey: selectedThreadKey,
@@ -698,12 +711,14 @@ function ThreadDetailBody(
                 },
               })
             : await unsnoozeThread({ ...target, input: { ...target.input, reason: "user" } })
-          : action === "unsettle"
-            ? await unsettleThread({ ...target, input: { ...target.input, reason: "user" } })
-            : await visitThread({
-                ...target,
-                input: { ...target.input, visitedAt: wokeAt ?? lifecycleNow },
-              });
+          : action === "clearWaitingOn"
+            ? await clearWaitingOnThread({ ...target, input: { ...target.input, reason: "user" } })
+            : action === "unsettle"
+              ? await unsettleThread({ ...target, input: { ...target.input, reason: "user" } })
+              : await visitThread({
+                  ...target,
+                  input: { ...target.input, visitedAt: wokeAt ?? lifecycleNow },
+                });
     props.setStatusRequests((current) =>
       current[request.threadKey] !== request
         ? current
@@ -774,40 +789,61 @@ function ThreadDetailBody(
     };
   })();
   const lifecycleLine = ((): ThreadStatusLineModel | null => {
-    if (contentPresentationKind !== "ready" || !(lifecycleSnoozed || settled || woke)) return null;
-    const actionLabel = lifecycleSnoozed
-      ? gt("Wake now")
-      : settled
-        ? gt("Un-settle", { $context: "verb, thread action" })
-        : gt("Dismiss");
-    const wake =
-      lifecycleSnoozed &&
-      snoozedUntil !== null &&
-      Date.parse(snoozedUntil) > Date.parse(lifecycleNow)
-        ? snoozeWakeLabel(snoozedUntil, { now: lifecycleNow }, messages)
-        : null;
+    if (
+      contentPresentationKind !== "ready" ||
+      !(lifecycleSnoozed || waitingOn || settled || woke)
+    ) {
+      return null;
+    }
+    if (lifecycleSnoozed) {
+      const actionLabel = gt("Wake now");
+      const wake =
+        snoozedUntil !== null && Date.parse(snoozedUntil) > Date.parse(lifecycleNow)
+          ? snoozeWakeLabel(snoozedUntil, { now: lifecycleNow }, messages)
+          : null;
+      return {
+        key: "lifecycle",
+        icon: "alarm",
+        label:
+          wake === null
+            ? gt("Snoozed", { $context: "thread state" })
+            : gt("Snoozed, {time} left", { time: wake }),
+        action: {
+          label: statusPending ? gt("Waking...") : actionLabel,
+          accessibilityLabel: actionLabel,
+          disabled: !props.canOperateThread || statusPending,
+          onPress: () => void runStatusAction("wake"),
+        },
+      };
+    }
+    if (waitingOn) {
+      const actionLabel = gt("Stop waiting");
+      return {
+        key: "lifecycle",
+        icon: "hourglass",
+        label: waitingOnReason
+          ? gt("Waiting On: {reason}", { reason: waitingOnReason })
+          : gt("Waiting On", { $context: "thread state" }),
+        action: {
+          label: statusPending ? gt("Stopping...") : actionLabel,
+          accessibilityLabel: actionLabel,
+          disabled: !props.canOperateThread || statusPending,
+          onPress: () => void runStatusAction("clearWaitingOn"),
+        },
+      };
+    }
+    const actionLabel = settled
+      ? gt("Un-settle", { $context: "verb, thread action" })
+      : gt("Dismiss");
     return {
       key: "lifecycle",
-      icon: settled && !lifecycleSnoozed ? "checkmark.circle" : "alarm",
-      label: lifecycleSnoozed
-        ? wake === null
-          ? gt("Snoozed", { $context: "thread state" })
-          : gt("Snoozed, {time} left", { time: wake })
-        : settled
-          ? gt("Settled", { $context: "thread state" })
-          : gt("Woke from snooze"),
+      icon: settled ? "checkmark.circle" : "alarm",
+      label: settled ? gt("Settled", { $context: "thread state" }) : gt("Woke from snooze"),
       action: {
-        label: statusPending
-          ? lifecycleSnoozed
-            ? gt("Waking...")
-            : settled
-              ? gt("Un-settling...")
-              : gt("Dismissing...")
-          : actionLabel,
+        label: statusPending ? (settled ? gt("Un-settling...") : gt("Dismissing...")) : actionLabel,
         accessibilityLabel: actionLabel,
         disabled: !props.canOperateThread || statusPending,
-        onPress: () =>
-          void runStatusAction(lifecycleSnoozed ? "wake" : settled ? "unsettle" : "dismiss"),
+        onPress: () => void runStatusAction(settled ? "unsettle" : "dismiss"),
       },
     };
   })();
@@ -1592,6 +1628,7 @@ function ThreadDetailBody(
                   skills={selectedProviderSkills}
                   onCiteAssistantText={canCiteAssistantText ? handleCiteAssistantText : undefined}
                   onUseArtifactTemplate={handleUseArtifactTemplate}
+                  onRunBlockAction={props.onRunBlockAction}
                 />
               </ColumnWidth>
             </WorkspaceMutationIdProvider>

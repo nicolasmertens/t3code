@@ -58,6 +58,8 @@ export function useStartSideChat() {
       readonly runtimeMode: RuntimeMode;
       readonly modelSelection: ModelSelection;
       readonly titleOverride?: string | undefined;
+      readonly openThread?: boolean | undefined;
+      readonly reportOutcomeToParent?: boolean | undefined;
     },
   ): Promise<boolean> => {
     const targetThreadId = ThreadId.make(uuidv4());
@@ -67,6 +69,7 @@ export function useStartSideChat() {
         sourceThreadId: source.threadId,
         targetThreadId,
         title: settings.titleOverride ?? m(msg("Side chat")),
+        ...(settings.reportOutcomeToParent ? { reportOutcomeToParent: true } : {}),
         creationSource: "mobile",
       },
     });
@@ -128,7 +131,9 @@ export function useStartSideChat() {
       discard();
       return false;
     }
-    openLinkedThread({ environmentId: source.environmentId, threadId: targetThreadId });
+    if (settings.openThread !== false) {
+      openLinkedThread({ environmentId: source.environmentId, threadId: targetThreadId });
+    }
     return true;
   };
 }

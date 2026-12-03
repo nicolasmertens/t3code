@@ -6,11 +6,11 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { effectiveWaitingOn } from "@t3tools/client-runtime/state/thread-settled";
 import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import {
   buildFallbackDiscussEmailsPrompt,
   type EnvironmentId,
-  type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -44,11 +44,9 @@ const COMPOSER_FOCUS_FRAMES = 60;
 function dockLabels(): DockMenuLabels {
   return {
     needsYou: m(msg("Needs you", { $context: "dock menu section header" })),
-    recent: m(msg("Recent", { $context: "dock menu section header, recent threads" })),
     newBlank: m(msg("New blank thread")),
     newFromClipboard: m(msg("New thread from clipboard")),
     discussEmails: m(msg("Discuss emails")),
-    newInProject: m(msg("New thread in", { $context: "dock submenu, followed by project names" })),
     attention: {
       approval: m(msg("approval", { $context: "dock menu, thread waits for an approval" })),
       input: m(msg("question", { $context: "dock menu, thread waits for an answer" })),
@@ -122,8 +120,11 @@ export function installDesktopDockMenu(router: AnyRouter): () => void {
         threadId: thread.id,
         projectKey: scopedProjectKey(scopeProjectRef(thread.environmentId, thread.projectId)),
         title: thread.title,
-        attention:
-          status === "approval" || status === "input" || status === "request" ? status : null,
+        attention: effectiveWaitingOn(thread)
+          ? null
+          : status === "approval" || status === "input" || status === "request"
+            ? status
+            : null,
         activityAt: Number.isFinite(activityAt) ? activityAt : 0,
       });
     }
@@ -134,8 +135,6 @@ export function installDesktopDockMenu(router: AnyRouter): () => void {
         continue;
       }
       projects.push({
-        environmentId: project.environmentId,
-        projectId: project.id,
         projectKey: scopedProjectKey(scopeProjectRef(project.environmentId, project.id)),
         title: project.title,
       });
@@ -236,12 +235,6 @@ export function installDesktopDockMenu(router: AnyRouter): () => void {
             threadId: parsed.threadId as ThreadId,
           },
         });
-        return;
-      case "new-in-project":
-        await handleNewThread(
-          scopeProjectRef(parsed.environmentId as EnvironmentId, parsed.projectId as ProjectId),
-        );
-        await focusComposerWhenReady();
         return;
       case "new-blank":
         await startBlank();

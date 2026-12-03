@@ -16,6 +16,7 @@ type Layout = Parameters<SortingStrategy>[0];
 const isShelfHeader = (item: SidebarListItem | undefined) =>
   item?.kind === "marker" &&
   (item.marker === "working-header" ||
+    item.marker === "waiting-on-header" ||
     item.marker === "snoozed-header" ||
     item.marker === "settled-header");
 
@@ -56,7 +57,9 @@ export function createSidebarCollisionDetection(
       if (pointer.x >= boundary.left && pointer.x <= boundary.right) {
         if (pointer.y < previousY && pointer.y <= boundary.bottom) boundarySection = "pinned";
         else if (pointer.y > previousY && pointer.y >= boundary.top) boundarySection = "active";
-        const nextHeader = (["working-header", "snoozed-header", "settled-header"] as const)
+        const nextHeader = (
+          ["working-header", "waiting-on-header", "snoozed-header", "settled-header"] as const
+        )
           .map((marker) =>
             args.droppableContainers.find((container) => container.id === sidebarMarkerId(marker)),
           )
@@ -94,6 +97,9 @@ export function createSidebarSortingStrategy(input: {
   enabled?: boolean;
   settledOrder: readonly string[];
   activeOrder?: readonly string[];
+  waitingOnOrder?: readonly string[];
+  waitingOnExpanded?: boolean;
+  waitingOnThreadCount?: number;
   settledExpanded: boolean;
   settledVisibleCount?: number;
   routeThreadKey?: string | null;
@@ -118,6 +124,7 @@ export function createSidebarSortingStrategy(input: {
       pinned: [],
       active: [],
       working: [],
+      "waiting-on": [],
       snoozed: [],
       settled: [],
     };
@@ -148,7 +155,9 @@ export function createSidebarSortingStrategy(input: {
         ? target.pinnedOrder
         : target.section === "settled"
           ? input.settledOrder
-          : (input.activeOrder ?? target.activeOrder);
+          : target.section === "waiting-on"
+            ? (input.waitingOnOrder ?? [])
+            : (input.activeOrder ?? target.activeOrder);
     const ranks = new Map(order.map((key, index) => [key, index]));
     const rank = ranks.get(active.key) ?? Number.POSITIVE_INFINITY;
     const index = group.findIndex(
@@ -166,6 +175,18 @@ export function createSidebarSortingStrategy(input: {
       visible.push(routeKey);
     }
     groups.settled = visible.map((key) => ({ kind: "thread", key, section: "settled" }));
+    if (input.waitingOnExpanded === false) {
+      const waitingOnOrder = (
+        input.waitingOnOrder && input.waitingOnOrder.length > 0
+          ? input.waitingOnOrder
+          : groups["waiting-on"].map((item) => item.key)
+      ).filter((key) => key !== active.key || target.section === "waiting-on");
+      const visibleWaitingOn =
+        routeKey && waitingOnOrder.includes(routeKey)
+          ? [{ kind: "thread" as const, key: routeKey, section: "waiting-on" as const }]
+          : [];
+      groups["waiting-on"] = visibleWaitingOn;
+    }
     const projected: SidebarListItem[] = [];
     const marker = (name: SidebarListMarker) => projected.push({ kind: "marker", marker: name });
     const section = (name: "active" | "settled") => {
@@ -179,6 +200,14 @@ export function createSidebarSortingStrategy(input: {
     if (items.some((item) => item.kind === "marker" && item.marker === "working-header")) {
       marker("working-header");
       projected.push(...groups.working);
+    }
+    if (
+      groups["waiting-on"].length > 0 ||
+      ((active.section !== "waiting-on" || (input.waitingOnThreadCount ?? 0) > 1) &&
+        items.some((item) => item.kind === "marker" && item.marker === "waiting-on-header"))
+    ) {
+      marker("waiting-on-header");
+      projected.push(...groups["waiting-on"]);
     }
     if (
       groups.snoozed.length > 0 ||

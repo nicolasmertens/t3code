@@ -1,6 +1,8 @@
 import {
   effectiveSnoozed,
+  effectiveWaitingOn,
   type ThreadSnoozeShell,
+  type ThreadWaitingOnShell,
 } from "@t3tools/client-runtime/state/thread-settled";
 
 export type ThreadNotificationKind = "input" | "completion";
@@ -34,6 +36,10 @@ export function isSnoozedForNotification(
   if (completedAt === null) return false;
   if (thread.snoozedAt != null && completedAt < Date.parse(thread.snoozedAt)) return false;
   return effectiveSnoozed(thread, { now: new Date(completedAt).toISOString() });
+}
+
+export function isWaitingOnForNotification(thread: ThreadWaitingOnShell): boolean {
+  return effectiveWaitingOn(thread);
 }
 
 export function createThreadNotificationGate<Key>(

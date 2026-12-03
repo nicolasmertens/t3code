@@ -193,6 +193,14 @@ describe("deliveredNotificationIdentifiersToDismiss", () => {
         }),
       ],
       [
+        `${ENV_1}:waiting-on-thread`,
+        makeShell({
+          id: ThreadId.make("waiting-on-thread"),
+          waitingOnAt: "2026-11-25T11:56:00.000Z",
+          waitingOnReason: "monitoring, no response yet",
+        }),
+      ],
+      [
         `${ENV_1}:visited-thread`,
         makeShell({
           id: ThreadId.make("visited-thread"),
@@ -248,6 +256,11 @@ describe("deliveredNotificationIdentifiersToDismiss", () => {
       makePresented("snoozed", {
         environmentId: ENV_1,
         threadId: "snoozed-thread",
+        updatedAt: "2026-11-25T11:55:00.000Z",
+      }),
+      makePresented("waiting-on", {
+        environmentId: ENV_1,
+        threadId: "waiting-on-thread",
         updatedAt: "2026-11-25T11:55:00.000Z",
       }),
       // APNs delivery landed 3s after completion while user visited 1s after completion.
@@ -307,6 +320,7 @@ describe("deliveredNotificationIdentifiersToDismiss", () => {
       "archived",
       "settled",
       "snoozed",
+      "waiting-on",
       "visited-with-apns-lag",
       "running",
       "interrupted",

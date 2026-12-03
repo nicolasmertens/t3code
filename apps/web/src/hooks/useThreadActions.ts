@@ -6,7 +6,7 @@ import {
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
+import { canSnooze, canWaitOn, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import {
   AuthOrchestrationOperateScope,
@@ -49,6 +49,7 @@ import {
   readDelegatedUnderParent,
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
+  readEnvironmentSupportsWaitingOn,
   readEnvironmentThreadRefs,
   readProject,
   readProjects,
@@ -125,6 +126,38 @@ export class ThreadSnoozeBlockedError extends Schema.TaggedError<ThreadSnoozeBlo
   override get message(): string {
     return m(
       msg("This thread is waiting on you. Respond to the pending request before snoozing it."),
+    );
+  }
+}
+
+export class ThreadWaitingOnUnsupportedError extends Schema.TaggedError<ThreadWaitingOnUnsupportedError>()(
+  "ThreadWaitingOnUnsupportedError",
+  {
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+  },
+) {
+  override get message(): string {
+    return m(
+      msg(
+        "This environment's server does not support Waiting On yet. Update the server to use Waiting On.",
+      ),
+    );
+  }
+}
+
+export class ThreadWaitingOnBlockedError extends Schema.TaggedError<ThreadWaitingOnBlockedError>()(
+  "ThreadWaitingOnBlockedError",
+  {
+    environmentId: EnvironmentId,
+    threadId: ThreadId,
+  },
+) {
+  override get message(): string {
+    return m(
+      msg(
+        "This thread has a pending approval or guest request. Respond to it before marking Waiting On.",
+      ),
     );
   }
 }
@@ -355,6 +388,12 @@ export function useThreadActions() {
     reportFailure: false,
   });
   const unsnoozeThreadMutation = useOrchestrationCommand(threadEnvironment.unsnooze, {
+    reportFailure: false,
+  });
+  const waitOnThreadMutation = useOrchestrationCommand(threadEnvironment.waitOn, {
+    reportFailure: false,
+  });
+  const clearWaitingOnThreadMutation = useOrchestrationCommand(threadEnvironment.clearWaitingOn, {
     reportFailure: false,
   });
   const markThreadUnread = useMarkThreadUnread();
@@ -771,6 +810,7 @@ export function useThreadActions() {
       );
     }
     ThreadUndo.invalidate("settle", scopedThreadKey(target));
+    ThreadUndo.invalidate("waitOn", scopedThreadKey(target));
     // reason "user" pins active until real activity, suppressing auto-settle.
     return unsettleThreadMutation({
       environmentId: target.environmentId,
@@ -815,6 +855,7 @@ export function useThreadActions() {
     // Pinning clears snooze, so older Settled or Snoozed undos would fight this pin.
     ThreadUndo.invalidate("settle", scopedThreadKey(target));
     ThreadUndo.invalidate("snooze", scopedThreadKey(target));
+    ThreadUndo.invalidate("waitOn", scopedThreadKey(target));
     return pinThreadMutation({
       environmentId: target.environmentId,
       input: {
@@ -881,6 +922,7 @@ export function useThreadActions() {
     // treats either as a promotion that un-settles; settling supersedes them.
     ThreadUndo.invalidate("pin", scopedThreadKey(target));
     ThreadUndo.invalidate("snooze", scopedThreadKey(target));
+    ThreadUndo.invalidate("waitOn", scopedThreadKey(target));
     const action = ThreadUndo.begin("settle", scopedThreadKey(target));
     const result = await settleThreadMutation({
       environmentId: target.environmentId,
@@ -974,6 +1016,72 @@ export function useThreadActions() {
     });
   };
 
+  const clearWaitingOnThread = async (target: ScopedThreadRef) => {
+    if (!readEnvironmentSupportsWaitingOn(target.environmentId)) {
+      return AsyncResult.failure(
+        Cause.fail(
+          new ThreadWaitingOnUnsupportedError({
+            environmentId: target.environmentId,
+            threadId: target.threadId,
+          }),
+        ),
+      );
+    }
+    ThreadUndo.invalidate("waitOn", scopedThreadKey(target));
+    return clearWaitingOnThreadMutation({
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId, reason: "user" },
+    });
+  };
+
+  const waitOnThread = async (target: ScopedThreadRef, reason?: string | null) => {
+    if (!readEnvironmentSupportsWaitingOn(target.environmentId)) {
+      return AsyncResult.failure(
+        Cause.fail(
+          new ThreadWaitingOnUnsupportedError({
+            environmentId: target.environmentId,
+            threadId: target.threadId,
+          }),
+        ),
+      );
+    }
+    const resolved = resolveThreadTarget(target);
+    if (resolved && !canWaitOn(resolved.thread)) {
+      return AsyncResult.failure(
+        Cause.fail(
+          new ThreadWaitingOnBlockedError({
+            environmentId: resolved.threadRef.environmentId,
+            threadId: resolved.threadRef.threadId,
+          }),
+        ),
+      );
+    }
+    const threadKey = scopedThreadKey(target);
+    ThreadUndo.invalidate("pin", threadKey);
+    ThreadUndo.invalidate("snooze", threadKey);
+    ThreadUndo.invalidate("settle", threadKey);
+    const action = ThreadUndo.begin("waitOn", threadKey);
+    const trimmed = reason?.trim() ?? "";
+    const result = await waitOnThreadMutation({
+      environmentId: target.environmentId,
+      input: {
+        threadId: target.threadId,
+        ...(trimmed.length > 0 ? { reason: trimmed } : {}),
+      },
+    });
+    if (result._tag !== "Success") {
+      action.finish();
+      return result;
+    }
+    showThreadUndoNotice({
+      action: "WaitingOn",
+      claim: action,
+      undo: () => runUndoPlan(target, ThreadUndo.planThreadUndo("waitOn")),
+      failureTitle: m(msg("Failed to undo Waiting On")),
+    });
+    return result;
+  };
+
   const snoozeThread = async (target: ScopedThreadRef, snoozedUntil: string) => {
     if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
       return AsyncResult.failure(
@@ -997,7 +1105,9 @@ export function useThreadActions() {
         ),
       );
     }
-    const action = ThreadUndo.begin("snooze", scopedThreadKey(target));
+    const threadKey = scopedThreadKey(target);
+    ThreadUndo.invalidate("waitOn", threadKey);
+    const action = ThreadUndo.begin("snooze", threadKey);
     const result = await snoozeThreadMutation({
       environmentId: target.environmentId,
       input: { threadId: target.threadId, snoozedUntil },
@@ -1032,6 +1142,16 @@ export function useThreadActions() {
             return snoozeThreadMutation({
               environmentId: target.environmentId,
               input: { threadId: target.threadId, snoozedUntil: step.snoozedUntil },
+            });
+          case "clearWaitingOn":
+            return clearWaitingOnThread(target);
+          case "waitOn":
+            return waitOnThreadMutation({
+              environmentId: target.environmentId,
+              input: {
+                threadId: target.threadId,
+                ...(step.reason != null && step.reason.length > 0 ? { reason: step.reason } : {}),
+              },
             });
         }
       },
@@ -1075,6 +1195,8 @@ export function useThreadActions() {
     confirmAndDeleteThread,
     settleThread,
     unsettleThread,
+    waitOnThread,
+    clearWaitingOnThread,
     snoozeThread,
     unsnoozeThread,
     pinThread,

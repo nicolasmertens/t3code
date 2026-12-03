@@ -2537,3 +2537,66 @@ describe("isSnoozed", () => {
     ).toBeNull();
   });
 });
+
+describe("isWaitingOn", () => {
+  const waitingOnAt = at(-2 * DAY_MS);
+
+  it("defers older questions and failures while newer questions, failures, approvals, and guest messages wake", () => {
+    const request = {
+      id: RuntimeRequestId.make("question"),
+      kind: "user_input" as const,
+      createdAt: waitingOnAt,
+    };
+    expect(ThreadSettlementService.isWaitingOn(shell({ waitingOnAt: null }))).toBe(false);
+    expect(ThreadSettlementService.isWaitingOn(shell({ waitingOnAt }))).toBe(true);
+    expect(
+      ThreadSettlementService.isWaitingOn(shell({ waitingOnAt, pendingRuntimeRequest: request })),
+    ).toBe(true);
+    expect(
+      ThreadSettlementService.isWaitingOn(
+        shell({ waitingOnAt, pendingRuntimeRequest: { ...request, createdAt: at(-DAY_MS) } }),
+      ),
+    ).toBe(false);
+    expect(
+      ThreadSettlementService.isWaitingOn(
+        shell({ waitingOnAt, pendingRuntimeRequest: { ...request, kind: "command" } }),
+      ),
+    ).toBe(false);
+    expect(
+      ThreadSettlementService.isWaitingOn(shell({ waitingOnAt, pendingGuestMessageCount: 1 })),
+    ).toBe(false);
+    expect(
+      ThreadSettlementService.isWaitingOn(
+        shell({ waitingOnAt, status: "failed", latestRunCompletedAt: at(-3 * DAY_MS) }),
+      ),
+    ).toBe(true);
+    expect(
+      ThreadSettlementService.isWaitingOn(
+        shell({ waitingOnAt, status: "failed", latestRunCompletedAt: at(-DAY_MS) }),
+      ),
+    ).toBe(false);
+  });
+
+  it("excludes Waiting On threads from auto-settlement even after completed checks and merged PRs", () => {
+    const thread = shell({
+      waitingOnAt,
+      waitingOnReason: "monitoring, no response yet",
+      status: "completed",
+      latestRunRequestedAt: at(-2 * DAY_MS + 1),
+      latestRunStartedAt: at(-DAY_MS - 1),
+      latestRunCompletedAt: at(-DAY_MS),
+    });
+
+    expect(ThreadSettlementService.isWaitingOn(thread)).toBe(true);
+    expect(ThreadSettlementService.isAutoSettlementCandidate(thread, NOW_MS)).toBe(false);
+    expect(
+      ThreadSettlementService.resolveAutoSettlementAt({
+        thread,
+        pullRequest: { state: "merged", mergedAt: DateTime.formatIso(at(-1)) },
+        nowMs: NOW_MS,
+        autoSettleAfterDays: null,
+        autoSettleOnMerge: true,
+      }),
+    ).toBeNull();
+  });
+});

@@ -1771,3 +1771,138 @@ it.effect(
     );
   },
 );
+
+it.effect("t3_thread_list filters threads by waitingOn", () => {
+  const active = McpToolAccessTestkit.liveThreadShell(ThreadId.make("active-thread"));
+  const waiting = {
+    ...McpToolAccessTestkit.liveThreadShell(ThreadId.make("waiting-thread")),
+    waitingOnAt: DateTime.makeUnsafe("2026-10-18T00:00:00.000Z"),
+    waitingOnReason: "monitoring, no response yet",
+  } as const;
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const callTool = (arguments_: Record<string, unknown>) =>
+      server
+        .callTool({ name: "t3_thread_list", arguments: arguments_ })
+        .pipe(
+          Effect.provideService(
+            McpInvocationContext.McpInvocationContext,
+            clientScope("full-access"),
+          ),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+
+    const onlyWaiting = yield* callTool({
+      projectId: active.projectId,
+      waitingOn: true,
+    });
+    expect(onlyWaiting.isError).toBe(false);
+    expect(onlyWaiting.structuredContent).toMatchObject({
+      threads: [
+        {
+          threadId: waiting.id,
+          waitingOn: true,
+          waitingOnReason: "monitoring, no response yet",
+        },
+      ],
+      total: 1,
+    });
+
+    const notWaiting = yield* callTool({
+      projectId: active.projectId,
+      waitingOn: false,
+    });
+    expect(notWaiting.isError).toBe(false);
+    expect(notWaiting.structuredContent).toMatchObject({
+      threads: [{ threadId: active.id, waitingOn: false, waitingOnReason: null }],
+      total: 1,
+    });
+  }).pipe(
+    Effect.provide(
+      layerOrchestratorToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            listProjectThreads: () => Effect.succeed([active, waiting]),
+            getShellSnapshot: () => Effect.succeed({ threads: [active, waiting] } as never),
+          }),
+        ),
+        Layer.provide(ServerSettings.layerTest()),
+        Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),
+        Layer.provide(Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({})),
+        Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
+        Layer.provide(
+          Layer.mock(ProjectService.ProjectService)({
+            getById: (projectId) =>
+              Effect.succeedSome({
+                id: projectId,
+                title: "MCP test",
+                workspaceRoot: "/repo",
+                defaultModelSelection: null,
+                scripts: [],
+                createdAt: "2026-10-18T00:00:00.000Z",
+                updatedAt: "2026-10-18T00:00:00.000Z",
+                deletedAt: null,
+              }),
+          }),
+        ),
+        Layer.provide(Layer.mock(SecretRequests.SecretRequests)({})),
+        Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
+        Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
+        Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
+        Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
+      ),
+    ),
+  );
+});
+
+it.effect("t3_thread_organize dispatches wait_on and clear_waiting_on", () => {
+  const dispatched: Array<unknown> = [];
+  return Effect.gen(function* () {
+    const server = yield* McpServer.McpServer;
+    const callTool = (arguments_: Record<string, unknown>) =>
+      server
+        .callTool({ name: "t3_thread_organize", arguments: arguments_ })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+
+    const markResult = yield* callTool({
+      action: "wait_on",
+      waitingOnReason: "awaiting CI webhook",
+    });
+    expect(markResult.isError).toBe(false);
+
+    const clearResult = yield* callTool({
+      action: "clear_waiting_on",
+    });
+    expect(clearResult.isError).toBe(false);
+
+    expect(dispatched).toMatchObject([
+      { type: "thread.wait-on", reason: "awaiting CI webhook" },
+      { type: "thread.clear-waiting-on", reason: "user" },
+    ]);
+  }).pipe(
+    Effect.provide(
+      layerThreadToolkit.pipe(
+        Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+        Layer.provide(NodeCrypto.layer),
+        Layer.provide(
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+            getProjectThreadRecords: ({ threadId: id }) =>
+              Effect.succeed(
+                McpToolAccessTestkit.idleThreadProjection(McpToolAccessTestkit.liveThreadShell(id)),
+              ),
+            dispatch: (command) => {
+              dispatched.push(command);
+              return Effect.succeed({ sequence: dispatched.length } as never);
+            },
+          }),
+        ),
+      ),
+    ),
+  );
+});

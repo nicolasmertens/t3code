@@ -34,6 +34,7 @@ import {
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
   MessageId,
+  pendingGuestMessageCount,
   type NodeId,
   type ModelSelection,
   OrchestrationV2Command,
@@ -664,6 +665,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.unsettle":
     case "thread.snooze":
     case "thread.unsnooze":
+    case "thread.wait-on":
+    case "thread.clear-waiting-on":
     case "thread.auto-settle.set":
     case "thread.pin":
     case "thread.unpin":
@@ -769,6 +772,14 @@ function hasTitleSetBeforeFirstMessage(
 ): boolean {
   if (thread.titleRenamed === true) return true;
   const title = thread.title.trim();
+  if (thread.lineage.sideChat === true && thread.lineage.reportOutcomeToParent === true) {
+    return (
+      title.length > 0 &&
+      title !== "Side chat" &&
+      title !== "New thread" &&
+      !isPlaceholderThreadTitle(title)
+    );
+  }
   return (
     thread.forkedFrom === null &&
     thread.lineage.sideChat !== true &&
@@ -4161,6 +4172,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       settledAt: null,
       snoozedUntil: null,
       snoozedAt: null,
+      waitingOnAt: null,
+      waitingOnReason: null,
       lastVisitedAt: null,
       deletedAt: null,
     };
@@ -4469,6 +4482,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.unsettle"
           | "thread.snooze"
           | "thread.unsnooze"
+          | "thread.wait-on"
+          | "thread.clear-waiting-on"
           | "thread.auto-settle.set"
           | "thread.pin"
           | "thread.unpin"
@@ -4632,6 +4647,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.type === "thread.unsettle" ||
         command.type === "thread.snooze" ||
         command.type === "thread.unsnooze" ||
+        command.type === "thread.wait-on" ||
+        command.type === "thread.clear-waiting-on" ||
         command.type === "thread.auto-settle.set" ||
         command.type === "thread.pin" ||
         command.type === "thread.unpin" ||
@@ -5035,6 +5052,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       snoozedUntil = parsedSnoozedUntil.value;
     }
+    let waitingOnReason: (typeof TrimmedNonEmptyString)["Type"] | null = null;
+    if (command.type === "thread.wait-on") {
+      if (pendingGuestMessageCount(thread.guestShare) > 0) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Thread ${command.threadId} has a pending guest message and cannot be marked Waiting On.`,
+        });
+      }
+      const projection = yield* loadProjectionForCommand(command, ["runtimeRequests"], {
+        turnItemTypes: [],
+      });
+      if (
+        projection.runtimeRequests.some(
+          (request) => request.status === "pending" && request.kind !== "user_input",
+        )
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Thread ${command.threadId} has a pending approval and cannot be marked Waiting On.`,
+        });
+      }
+      const trimmed = command.reason?.trim() ?? "";
+      waitingOnReason = trimmed.length === 0 ? null : TrimmedNonEmptyString.make(trimmed);
+    }
     let markUnreadVisitedAt: DateTime.Utc | null = null;
     if (command.type === "thread.mark-unread") {
       const shell = yield* projectionStore
@@ -5086,8 +5129,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             activeOrderKey: null,
             snoozedUntil: null,
             snoozedAt: null,
+            waitingOnAt: null,
+            waitingOnReason: null,
             updatedAt:
-              alreadySettled && thread.snoozedUntil == null && thread.snoozedAt == null
+              alreadySettled &&
+              thread.snoozedUntil == null &&
+              thread.snoozedAt == null &&
+              thread.waitingOnAt == null &&
+              thread.waitingOnReason == null
                 ? thread.updatedAt
                 : now,
           };
@@ -5098,12 +5147,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...thread,
             settledOverride: "active",
             settledAt: null,
+            waitingOnAt: null,
+            waitingOnReason: null,
             unsettledAt: alreadyPinnedActive
               ? (thread.unsettledAt ?? null)
               : restoredUnsettledAt === undefined
                 ? now
                 : restoredUnsettledAt,
-            updatedAt: alreadyPinnedActive ? thread.updatedAt : now,
+            updatedAt: alreadyPinnedActive && thread.waitingOnAt == null ? thread.updatedAt : now,
           };
         }
         case "thread.snooze": {
@@ -5113,6 +5164,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             snoozedUntil,
             limitRecovery: thread.limitRecovery ? { ...thread.limitRecovery, snooze: false } : null,
             snoozedAt: now,
+            waitingOnAt: null,
+            waitingOnReason: null,
             updatedAt: now,
           };
         }
@@ -5126,6 +5179,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             updatedAt: alreadyAwake ? thread.updatedAt : now,
           };
         }
+        case "thread.wait-on": {
+          return {
+            ...thread,
+            waitingOnAt: now,
+            waitingOnReason,
+            settledOverride: null,
+            settledAt: null,
+            unsettledAt: null,
+            pinnedAt: null,
+            pinOrderKey: null,
+            activeOrderKey: null,
+            snoozedUntil: null,
+            snoozedAt: null,
+            limitRecovery: thread.limitRecovery ? { ...thread.limitRecovery, snooze: false } : null,
+            updatedAt: now,
+          };
+        }
+        case "thread.clear-waiting-on": {
+          const notWaiting = thread.waitingOnAt == null;
+          return {
+            ...thread,
+            waitingOnAt: null,
+            waitingOnReason: null,
+            ...(notWaiting ? {} : { unsettledAt: now }),
+            updatedAt: notWaiting ? thread.updatedAt : now,
+          };
+        }
         case "thread.auto-settle.set": {
           const unchanged = command.enabled === (thread.autoSettleDisabledAt == null);
           return {
@@ -5136,7 +5216,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         case "thread.pin": {
           const alreadyPinned = thread.pinnedAt != null;
-          const promotes = thread.settledOverride === "settled" || thread.snoozedUntil != null;
+          const promotes =
+            thread.settledOverride === "settled" ||
+            thread.snoozedUntil != null ||
+            thread.waitingOnAt != null;
           return {
             ...thread,
             pinnedAt: alreadyPinned ? thread.pinnedAt : now,
@@ -5149,6 +5232,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(thread.settledOverride === "settled" ? { unsettledAt: now } : {}),
             snoozedUntil: null,
             snoozedAt: null,
+            waitingOnAt: null,
+            waitingOnReason: null,
             lastSnoozeWakeAt: thread.snoozedUntil == null ? thread.lastSnoozeWakeAt : now,
             updatedAt: alreadyPinned && !promotes ? thread.updatedAt : now,
           };
@@ -5196,6 +5281,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             lastVisitedAt: markUnreadVisitedAt,
+            waitingOnAt: null,
+            waitingOnReason: null,
             ...(snoozeExpired
               ? { snoozedUntil: null, snoozedAt: null, lastSnoozeWakeAt: thread.snoozedUntil }
               : {}),
@@ -5644,6 +5731,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.snoozed" as const;
         case "thread.unsnooze":
           return "thread.unsnoozed" as const;
+        case "thread.wait-on":
+          return "thread.waiting-on" as const;
+        case "thread.clear-waiting-on":
+          return "thread.waiting-on-cleared" as const;
         case "thread.auto-settle.set":
           return "thread.auto-settle-set" as const;
         case "thread.pin":
@@ -7714,6 +7805,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command,
       )({
         type: "thread.unsnoozed",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: thread,
+      });
+      projection = applyToProjection(projection, event);
+    }
+    const preservesWaitingOn = automaticWake || command.scheduledTaskId !== undefined;
+    if (projection.thread.waitingOnAt != null && !preservesWaitingOn) {
+      const now = yield* DateTime.now;
+      const thread: OrchestrationV2AppThread = {
+        ...projection.thread,
+        waitingOnAt: null,
+        waitingOnReason: null,
+        unsettledAt: now,
+        updatedAt: now,
+      };
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.waiting-on-cleared",
         threadId: command.threadId,
         providerInstanceId: thread.providerInstanceId,
         occurredAt: now,
@@ -11443,6 +11556,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           occurredAt: now,
           payload: { ...projection.thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
         });
+      } else if (
+        !unchanged &&
+        command.secretStatus === "saved" &&
+        projection.thread.waitingOnAt != null
+      ) {
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.waiting-on-cleared",
+          threadId: command.threadId,
+          providerInstanceId: projection.thread.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            ...projection.thread,
+            waitingOnAt: null,
+            waitingOnReason: null,
+            unsettledAt: now,
+            updatedAt: now,
+          },
+        });
       }
       yield* emit(
         events,
@@ -11669,6 +11803,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           providerInstanceId: projection.thread.providerInstanceId,
           occurredAt: now,
           payload: { ...projection.thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
+        });
+      } else if (
+        !unchanged &&
+        command.linkStatus === "linked" &&
+        projection.thread.waitingOnAt != null
+      ) {
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.waiting-on-cleared",
+          threadId: command.threadId,
+          providerInstanceId: projection.thread.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            ...projection.thread,
+            waitingOnAt: null,
+            waitingOnReason: null,
+            unsettledAt: now,
+            updatedAt: now,
+          },
         });
       }
       yield* emit(
@@ -12154,6 +12309,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerInstanceId: thread.providerInstanceId,
             occurredAt: now,
             payload: { ...thread, snoozedUntil: null, snoozedAt: null, updatedAt: now },
+          });
+        } else if (thread.waitingOnAt != null) {
+          yield* emitEvent({
+            type: "thread.waiting-on-cleared",
+            threadId: command.threadId,
+            providerInstanceId: thread.providerInstanceId,
+            occurredAt: now,
+            payload: {
+              ...thread,
+              waitingOnAt: null,
+              waitingOnReason: null,
+              unsettledAt: now,
+              updatedAt: now,
+            },
           });
         }
       }
@@ -16349,6 +16518,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.unsettle":
       case "thread.snooze":
       case "thread.unsnooze":
+      case "thread.wait-on":
+      case "thread.clear-waiting-on":
       case "thread.auto-settle.set":
       case "thread.pin":
       case "thread.unpin":
@@ -17122,10 +17293,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       return;
     }
+    if (terminalStatus !== null && (yield* awaitsRestartContinuation(childRun))) {
+      return;
+    }
 
     const parentThreadId = childShell.lineage.parentThreadId;
     const outcomeStatus = terminalStatus ?? ("running" as const);
     const actionLabel = TrimmedNonEmptyString.make(childShell.title.trim() || "Background action");
+
+    let outcomeRunId = childRun.id;
+    if (childRun.restartContinuationOfRunId !== undefined) {
+      const { runs: childRuns } = yield* projectionStore.getThreadRecords(childThreadId, ["runs"]);
+      const childRunById = new Map(childRuns.map((run) => [run.id, run]));
+      const visited = new Set<RunId>([childRun.id]);
+      let cursor: OrchestrationV2Run | undefined = childRun;
+      while (cursor?.restartContinuationOfRunId !== undefined) {
+        const parentRunId = cursor.restartContinuationOfRunId;
+        if (visited.has(parentRunId)) break;
+        visited.add(parentRunId);
+        outcomeRunId = parentRunId;
+        cursor = childRunById.get(parentRunId);
+      }
+    }
 
     const outcomeText =
       terminalStatus !== null
@@ -17157,6 +17346,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? ("warning" as const)
           : ("info" as const);
 
+    const latestRunByOrdinal = (runs: ReadonlyArray<OrchestrationV2Run>) =>
+      runs.reduce<OrchestrationV2Run | undefined>(
+        (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
+        undefined,
+      );
+
     // Read child records before locking the parent so two thread locks never nest.
     yield* threadDispatch.withLock(
       parentThreadId,
@@ -17171,28 +17366,58 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
 
         const turnItemId = TurnItemId.make(
-          `turn-item:side-chat-outcome:${childThreadId}:${childRun.id}`,
+          `turn-item:side-chat-outcome:${childThreadId}:${outcomeRunId}`,
         );
         const handoffId = ContextHandoffId.make(
-          `handoff:side-chat-outcome:${childThreadId}:${childRun.id}`,
+          `handoff:side-chat-outcome:${childThreadId}:${outcomeRunId}`,
         );
         const existing = parentProjection.turnItems.find((item) => item.id === turnItemId);
-        const handoffExists = parentProjection.contextHandoffs.some(
+        const existingHandoff = parentProjection.contextHandoffs.find(
           (handoff) => handoff.id === handoffId,
         );
+        const summaryText = `- [${outcomeStatus}] ${actionLabel} (side chat ${childThreadId}): ${outcomeText}`;
+        const handoffNeedsWrite =
+          terminalStatus !== null &&
+          (existingHandoff === undefined ||
+            (existingHandoff.delivery === undefined &&
+              existingHandoff.status === "ready" &&
+              existingHandoff.summaryText !== summaryText));
 
-        if (terminalStatus === null && existing !== undefined) {
+        if (
+          terminalStatus === null &&
+          existing !== undefined &&
+          existing.type === "system_notice" &&
+          existing.sideChatOutcome !== undefined &&
+          existing.sideChatOutcome.status !== "running" &&
+          existing.sideChatOutcome.sideChatRunId === childRun.id
+        ) {
           return;
         }
+
+        const anchorRun =
+          latestRunByOrdinal(
+            parentProjection.runs.filter(
+              (run) =>
+                run.status !== "queued" &&
+                run.status !== "rolled_back" &&
+                !(run.status === "cancelled" && run.startedAt === null),
+            ),
+          ) ??
+          latestRunByOrdinal(parentProjection.runs.filter((run) => run.status !== "rolled_back")) ??
+          null;
+        const targetRunId = existing?.runId ?? anchorRun?.id ?? null;
 
         const noticeUpToDate =
           existing !== undefined &&
           existing.type === "system_notice" &&
+          existing.runId === targetRunId &&
+          existing.title === actionLabel &&
           existing.status === outcomeStatus &&
           existing.message === outcomeText &&
-          existing.sideChatOutcome?.status === outcomeStatus;
+          existing.sideChatOutcome?.status === outcomeStatus &&
+          existing.sideChatOutcome?.sideChatRunId === childRun.id;
 
-        if (noticeUpToDate && (terminalStatus === null || handoffExists)) {
+        if (noticeUpToDate && !handoffNeedsWrite) {
           return;
         }
 
@@ -17204,12 +17429,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           events.push({
             type: "turn-item.updated" as const,
             threadId: parentThreadId,
+            ...(targetRunId === null ? {} : { runId: targetRunId }),
             providerInstanceId: childRun.providerInstanceId,
             occurredAt: now,
             payload: {
               id: turnItemId,
               threadId: parentThreadId,
-              runId: null,
+              runId: targetRunId,
               nodeId: null,
               providerThreadId: null,
               providerTurnId: null,
@@ -17234,12 +17460,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         }
 
-        if (terminalStatus !== null && !handoffExists) {
+        if (handoffNeedsWrite) {
           const toProviderThreadId =
             parentProjection.thread.activeProviderThreadId ??
             childRun.providerThreadId ??
             ProviderThreadId.make(`provider-thread:side-chat:${childThreadId}`);
-          const targetRunId = parentProjection.runs.at(-1)?.id ?? childRun.id;
+          const handoffTargetRunId =
+            anchorRun?.id ?? parentProjection.runs.at(-1)?.id ?? childRun.id;
           events.push({
             type: "context-handoff.updated" as const,
             threadId: parentThreadId,
@@ -17249,7 +17476,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               id: handoffId,
               transferId: null,
               threadId: parentThreadId,
-              targetRunId,
+              targetRunId: handoffTargetRunId,
               fromProviderThreadIds: [],
               toProviderThreadId,
               coveredRunOrdinals: {
@@ -17259,9 +17486,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               strategy: "side_chat_outcome" as const,
               status: "ready" as const,
               summaryMessageId: null,
-              summaryText: `- [${outcomeStatus}] ${actionLabel} (side chat ${childThreadId}): ${outcomeText}`,
+              summaryText,
               createdByProviderInstanceId: null,
-              createdAt: now,
+              createdAt: existingHandoff?.createdAt ?? now,
               updatedAt: now,
             },
           });
@@ -17369,7 +17596,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ),
           );
       }
-      if (run.status !== "running") {
+      if (
+        run.status !== "running" &&
+        (run.status !== "starting" || run.delegatedTaskId !== undefined)
+      ) {
         yield* updateDelegatedParentTask(threadId, run.id);
       }
       yield* syncSideChatParentOutcome(threadId, run).pipe(
@@ -17413,8 +17643,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               stored.event.payload.queueHeld === true)) &&
           ((stored.event.payload.delegatedTaskId !== undefined &&
             (stored.event.payload.status === "queued" ||
-              stored.event.payload.status === "starting" ||
               stored.event.payload.status === "waiting")) ||
+            stored.event.payload.status === "starting" ||
             stored.event.payload.status === "running" ||
             stored.event.payload.status === "completed" ||
             stored.event.payload.status === "interrupted" ||
@@ -17425,6 +17655,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       Stream.runForEach((stored) =>
         threadReactions.run(stored.event.threadId, handleRunUpdate(stored)),
       ),
+      Effect.forkScoped,
+    );
+
+  yield* eventSink
+    .stream({ afterSequence: terminalEventsAfterSequence, eventType: "run.created" })
+    .pipe(
+      Stream.filter(
+        (stored) =>
+          stored.event.type === "run.created" &&
+          (stored.event.payload.status === "starting" || stored.event.payload.status === "running"),
+      ),
+      Stream.runForEach((stored) => {
+        if (stored.event.type !== "run.created") return Effect.void;
+        const { threadId, payload: run } = stored.event;
+        return threadReactions.run(
+          threadId,
+          syncSideChatParentOutcome(threadId, run).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Failed to sync side chat outcome to parent", {
+                threadId,
+                runId: run.id,
+                cause,
+              }),
+            ),
+          ),
+        );
+      }),
       Effect.forkScoped,
     );
 

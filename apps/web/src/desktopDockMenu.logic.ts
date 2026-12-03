@@ -4,11 +4,8 @@ export const DOCK_ACTION_NEW_BLANK = "dock:new-blank";
 export const DOCK_ACTION_NEW_FROM_CLIPBOARD = "dock:new-from-clipboard";
 export const DOCK_ACTION_DISCUSS_EMAILS = "dock:discuss-emails";
 const OPEN_THREAD_PREFIX = "dock:open-thread:";
-const NEW_IN_PROJECT_PREFIX = "dock:new-in-project:";
 
 const MAX_NEEDS_YOU = 6;
-const MAX_RECENT = 5;
-const MAX_PROJECTS = 12;
 const MAX_LABEL = 60;
 
 export type DockThreadAttention = "approval" | "input" | "request";
@@ -24,19 +21,15 @@ export interface DockThread {
 }
 
 export interface DockProject {
-  readonly environmentId: string;
-  readonly projectId: string;
   readonly projectKey: string;
   readonly title: string;
 }
 
 export interface DockMenuLabels {
   readonly needsYou: string;
-  readonly recent: string;
   readonly newBlank: string;
   readonly newFromClipboard: string;
   readonly discussEmails: string;
-  readonly newInProject: string;
   readonly attention: Record<DockThreadAttention, string>;
 }
 
@@ -44,8 +37,7 @@ export type DockAction =
   | { readonly kind: "new-blank" }
   | { readonly kind: "new-from-clipboard" }
   | { readonly kind: "discuss-emails" }
-  | { readonly kind: "open-thread"; readonly environmentId: string; readonly threadId: string }
-  | { readonly kind: "new-in-project"; readonly environmentId: string; readonly projectId: string };
+  | { readonly kind: "open-thread"; readonly environmentId: string; readonly threadId: string };
 
 function truncate(text: string, max = MAX_LABEL): string {
   const collapsed = text.replace(/\s+/g, " ").trim();
@@ -74,16 +66,12 @@ export function parseDockAction(action: string): DockAction | null {
     const ref = decodeRef(action.slice(OPEN_THREAD_PREFIX.length));
     return ref ? { kind: "open-thread", environmentId: ref[0], threadId: ref[1] } : null;
   }
-  if (action.startsWith(NEW_IN_PROJECT_PREFIX)) {
-    const ref = decodeRef(action.slice(NEW_IN_PROJECT_PREFIX.length));
-    return ref ? { kind: "new-in-project", environmentId: ref[0], projectId: ref[1] } : null;
-  }
   return null;
 }
 
 /**
- * The dock menu: what needs the user first, then recent threads, then ways to start one.
- * Projects are ordered by their latest thread activity so the busy ones come first.
+ * The dock menu: threads that wait on the user, then the three ways to start one.
+ * Recent threads and a per-project submenu were tried and cut as clutter (Nick, 2026-12-02).
  */
 export function buildDockMenu(input: {
   readonly threads: ReadonlyArray<DockThread>;
@@ -116,45 +104,25 @@ export function buildDockMenu(input: {
       menu.push(openThread(thread, threadLabel(thread, labels.attention[thread.attention!])));
     }
   }
-  const recent = byActivity.filter((thread) => thread.attention === null).slice(0, MAX_RECENT);
-  if (recent.length > 0) {
-    if (menu.length > 0) menu.push({ kind: "separator" });
-    menu.push({ kind: "header", label: labels.recent });
-    for (const thread of recent) menu.push(openThread(thread, threadLabel(thread)));
-  }
-
+  if (!input.canStartWithoutProject) return menu;
   if (menu.length > 0) menu.push({ kind: "separator" });
-  if (input.canStartWithoutProject) {
-    menu.push({ kind: "action", label: labels.newBlank, action: DOCK_ACTION_NEW_BLANK });
-    menu.push({
-      kind: "action",
-      label: labels.newFromClipboard,
-      action: DOCK_ACTION_NEW_FROM_CLIPBOARD,
-    });
-    menu.push({ kind: "action", label: labels.discussEmails, action: DOCK_ACTION_DISCUSS_EMAILS });
-  }
-
-  const lastActivity = new Map<string, number>();
-  for (const thread of byActivity) {
-    if (!lastActivity.has(thread.projectKey))
-      lastActivity.set(thread.projectKey, thread.activityAt);
-  }
-  const projects = input.projects
-    .toSorted(
-      (left, right) =>
-        (lastActivity.get(right.projectKey) ?? 0) - (lastActivity.get(left.projectKey) ?? 0) ||
-        left.title.localeCompare(right.title),
-    )
-    .slice(0, MAX_PROJECTS);
-  if (projects.length > 0) {
-    menu.push({
-      kind: "submenu",
-      label: labels.newInProject,
-      entries: projects.map((project) => ({
-        label: truncate(project.title),
-        action: `${NEW_IN_PROJECT_PREFIX}${encodeRef(project.environmentId, project.projectId)}`,
-      })),
-    });
-  }
+  menu.push({
+    kind: "action",
+    label: labels.newBlank,
+    action: DOCK_ACTION_NEW_BLANK,
+    icon: "compose",
+  });
+  menu.push({
+    kind: "action",
+    label: labels.newFromClipboard,
+    action: DOCK_ACTION_NEW_FROM_CLIPBOARD,
+    icon: "clipboard",
+  });
+  menu.push({
+    kind: "action",
+    label: labels.discussEmails,
+    action: DOCK_ACTION_DISCUSS_EMAILS,
+    icon: "mail",
+  });
   return menu;
 }

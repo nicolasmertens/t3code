@@ -126,4 +126,35 @@ describe("buildThreadActionMenuItems", () => {
     const items = buildThreadActionMenuItems({ ...baseState, canRename: false });
     expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(["rename"]);
   });
+
+  it("includes Waiting On / Stop waiting actions based on support, status, and permission", () => {
+    const waitItems = buildThreadActionMenuItems({
+      ...baseState,
+      supports: { ...baseState.supports, waitingOn: true },
+      canWaitOnNow: true,
+    });
+    expect(waitItems.find((item) => item.id === "wait-on")).toMatchObject({
+      id: "wait-on",
+      disabled: false,
+    });
+
+    const blockedItems = buildThreadActionMenuItems({
+      ...baseState,
+      supports: { ...baseState.supports, waitingOn: true },
+      canWaitOnNow: false,
+    });
+    expect(blockedItems.find((item) => item.id === "wait-on")).toMatchObject({
+      id: "wait-on",
+      disabled: true,
+    });
+
+    const stopWaitingItems = buildThreadActionMenuItems({
+      ...baseState,
+      supports: { ...baseState.supports, waitingOn: true },
+      isWaitingOn: true,
+      canOperate: false,
+    });
+    const stopItem = stopWaitingItems.find((item) => item.id === "clear-waiting-on");
+    expect(stopItem).toMatchObject({ id: "clear-waiting-on", disabled: true });
+  });
 });

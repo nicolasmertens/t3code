@@ -8,7 +8,12 @@ import {
   settlePromise,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import {
+  canSnooze,
+  canWaitOn,
+  effectiveSnoozed,
+  effectiveWaitingOn,
+} from "@t3tools/client-runtime/state/thread-settled";
 import {
   AuthOrchestrationOperateScope,
   ProjectId,
@@ -36,6 +41,7 @@ import { readEnvironmentScope } from "../state/session";
 import {
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
+  readEnvironmentSupportsWaitingOn,
   readThreadShell,
   useProjects,
 } from "../state/entities";
@@ -88,6 +94,8 @@ export function useThreadActionMenu(input: {
   const {
     settleThread,
     unsettleThread,
+    waitOnThread,
+    clearWaitingOnThread,
     snoozeThread,
     unsnoozeThread,
     pinThread,
@@ -139,6 +147,7 @@ export function useThreadActionMenu(input: {
       const supports = {
         settlement: configLoaded,
         autoSettleOptOut: readEnvironmentSupportsAutoSettleOptOut(threadRef.environmentId),
+        waitingOn: readEnvironmentSupportsWaitingOn(threadRef.environmentId),
         snooze: configLoaded,
         pinning: configLoaded,
         titleRegeneration: configLoaded,
@@ -152,6 +161,8 @@ export function useThreadActionMenu(input: {
         projectFilter: null,
         isPinned: thread.pinnedAt != null,
         isSettled: supports.settlement && thread.settledOverride === "settled",
+        isWaitingOn: supports.waitingOn && effectiveWaitingOn(thread),
+        canWaitOnNow: canWaitOn(thread),
         autoSettleEnabled: thread.autoSettleDisabledAt == null,
         isSnoozed: supports.snooze && effectiveSnoozed(thread, { now: now.toISOString() }),
         canSnoozeNow: canSnooze(thread, { now: now.toISOString() }),
@@ -276,6 +287,16 @@ export function useThreadActionMenu(input: {
         case "unsettle":
           await reportFailure(m(msg("Failed to un-settle thread")), () =>
             unsettleThread(threadRef),
+          );
+          return;
+        case "wait-on":
+          await reportFailure(m(msg("Failed to move thread to Waiting On")), () =>
+            waitOnThread(threadRef),
+          );
+          return;
+        case "clear-waiting-on":
+          await reportFailure(m(msg("Failed to stop waiting")), () =>
+            clearWaitingOnThread(threadRef),
           );
           return;
         case "unsnooze":

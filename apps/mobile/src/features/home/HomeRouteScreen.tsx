@@ -99,6 +99,8 @@ export function HomeRouteScreen() {
     settleThread,
     snoozeThread,
     unsnoozeThread,
+    waitOnThread,
+    clearWaitingOnThread,
     pinThread,
     unpinThread,
     setThreadAutoSettle,
@@ -215,6 +217,8 @@ export function HomeRouteScreen() {
           onSettleThread={settleThread}
           onSnoozeThread={snoozeThread}
           onUnsnoozeThread={unsnoozeThread}
+          onWaitOnThread={waitOnThread}
+          onClearWaitingOnThread={clearWaitingOnThread}
           onUnsettleThread={unsettleThread}
           onPinThread={pinThread}
           onUnpinThread={unpinThread}

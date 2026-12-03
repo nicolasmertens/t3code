@@ -4,6 +4,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  TrimmedNonEmptyString,
   type OrchestrationV2ShellSnapshot,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
@@ -157,6 +158,9 @@ describe("cooperative shell cache encoding", () => {
               ...base,
               id: ThreadId.make(`row-${index}`),
               snoozedUntil: DateTime.add(NOW, { minutes: index }),
+              waitingOnAt: index % 2 === 0 ? NOW : null,
+              waitingOnReason:
+                index % 2 === 0 ? TrimmedNonEmptyString.make("Awaiting reply") : null,
               pinnedAt: index % 2 === 0 ? null : NOW,
             };
       const mixed = {
@@ -179,6 +183,8 @@ describe("cooperative shell cache encoding", () => {
       expect(parsed.snapshot.threads[64].snoozedUntil).toBe(
         DateTime.formatIso(DateTime.add(NOW, { minutes: 64 })),
       );
+      expect(parsed.snapshot.threads[64].waitingOnAt).toBe(DateTime.formatIso(NOW));
+      expect(parsed.snapshot.threads[64].waitingOnReason).toBe("Awaiting reply");
       expect(parsed.snapshot.archivedThreads).toHaveLength(33);
       expect(parsed.snapshot.archivedThreads[32].archivedAt).toBe(
         DateTime.formatIso(DateTime.add(NOW, { hours: 32 })),

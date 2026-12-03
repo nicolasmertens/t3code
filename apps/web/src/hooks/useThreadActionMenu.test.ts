@@ -49,6 +49,7 @@ vi.mock("../state/session", () => ({
 vi.mock("../state/entities", () => ({
   readEnvironmentServerConfigLoaded: () => true,
   readEnvironmentSupportsAutoSettleOptOut: () => true,
+  readEnvironmentSupportsWaitingOn: () => true,
   readThreadShell: () => ({
     id: "thread",
     environmentId: "secondary",
@@ -120,12 +121,15 @@ vi.mock("./useSettings", () => ({
 }));
 vi.mock("./useThreadActions", () => ({
   canTurnThreadIntoProject: () => false,
+  readMoveThreadProjectTargets: () => [],
   useThreadActions: () =>
     Object.fromEntries(
       [
         "markThreadUnread",
         "settleThread",
         "unsettleThread",
+        "waitOnThread",
+        "clearWaitingOnThread",
         "snoozeThread",
         "unsnoozeThread",
         "pinThread",

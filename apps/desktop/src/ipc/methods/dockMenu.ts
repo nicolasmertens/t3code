@@ -1,4 +1,4 @@
-import { type DockMenu, DockMenuSchema } from "@t3tools/contracts";
+import { type DockMenu, type DockMenuIcon, DockMenuSchema } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -7,6 +7,21 @@ import * as Electron from "electron";
 import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import { SET_DOCK_MENU_CHANNEL } from "../channels.ts";
+
+/**
+ * The Dock draws its menu in its own process and drops item images (checked on macOS 27.2 with
+ * SF Symbols via nativeImage.createMenuSymbol), so icons are monochrome text glyphs in the label.
+ * U+FE0E keeps the envelope in text style instead of a color emoji.
+ */
+const DOCK_MENU_GLYPHS: Record<DockMenuIcon, string> = {
+  compose: "\u270E",
+  clipboard: "\u29C9",
+  mail: "\u2709\uFE0E",
+};
+
+function dockMenuLabel(label: string, icon: DockMenuIcon | undefined): string {
+  return icon === undefined ? label : `${DOCK_MENU_GLYPHS[icon]}  ${label}`;
+}
 
 export function buildDockMenuTemplate(
   menu: DockMenu,
@@ -19,14 +34,9 @@ export function buildDockMenuTemplate(
       case "header":
         return { label: entry.label, enabled: false };
       case "action":
-        return { label: entry.label, click: () => onAction(entry.action) };
-      case "submenu":
         return {
-          label: entry.label,
-          submenu: entry.entries.map((leaf) => ({
-            label: leaf.label,
-            click: () => onAction(leaf.action),
-          })),
+          label: dockMenuLabel(entry.label, entry.icon),
+          click: () => onAction(entry.action),
         };
     }
   });

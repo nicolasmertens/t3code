@@ -4,7 +4,7 @@ import {
   pinOrderKeyBetween,
   planPinnedReorder,
 } from "@t3tools/client-runtime/state/thread-sort";
-import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { effectiveSnoozed, effectiveWaitingOn } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { msg } from "gt-react-native";
 
@@ -279,23 +279,26 @@ export function threadDropLifecycle(
   section: "pinned" | "active",
   now: string,
 ) {
-  if (section === "pinned") return { pin: true, unpin: false, unsettle: false, unsnooze: false };
+  if (section === "pinned") {
+    return { pin: true, unpin: false, unsettle: false, unsnooze: false, clearWaitingOn: false };
+  }
   return {
     pin: false,
     unpin: thread.pinnedAt != null,
     unsettle: thread.settledOverride === "settled",
     unsnooze: effectiveSnoozed(thread, { now }),
+    clearWaitingOn: effectiveWaitingOn(thread),
   };
 }
 
-export type ThreadDragSection = "pinned" | "active" | "snoozed" | "settled";
+export type ThreadDragSection = "pinned" | "active" | "waiting-on" | "snoozed" | "settled";
 
 export function threadDragAction(
   source: ThreadDragSection,
   destination: ThreadDragSection,
   resolve: MessageResolver = m,
 ) {
-  if (destination === "snoozed") return null;
+  if (destination === "snoozed" || destination === "waiting-on") return null;
   if (destination === "settled")
     return source === "settled"
       ? null
@@ -304,5 +307,8 @@ export function threadDragAction(
   if (destination === "pinned") return resolve(msg("Pin", { $context: "verb, thread action" }));
   if (source === "pinned") return resolve(msg("Unpin", { $context: "verb, thread action" }));
   if (source === "settled") return resolve(msg("Unsettle", { $context: "verb, thread action" }));
+  if (source === "waiting-on") {
+    return resolve(msg("Stop waiting", { $context: "verb, thread action" }));
+  }
   return resolve(msg("Unsnooze", { $context: "verb, thread action" }));
 }

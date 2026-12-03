@@ -73,6 +73,7 @@ import {
   ThreadListV2SettledShelfHeader,
   ThreadListV2ShowMoreRow,
   ThreadListV2SnoozedShelfHeader,
+  ThreadListV2WaitingOnShelfHeader,
   ThreadListV2WorkingShelfHeader,
 } from "./thread-list-v2-items";
 import {
@@ -156,6 +157,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     settleThread,
     snoozeThread,
     unsnoozeThread,
+    waitOnThread,
+    clearWaitingOnThread,
     unsettleThread,
     pinThread,
     unpinThread,
@@ -269,9 +272,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const {
     loaded: shelfPreferencesLoaded,
     settledShelfExpanded,
+    waitingOnShelfExpanded,
     snoozedShelfExpanded,
     workingShelfExpanded,
     toggleSettledShelf,
+    toggleWaitingOnShelf,
     toggleSnoozedShelf,
     toggleWorkingShelf,
   } = useThreadListV2ShelfPreferences();
@@ -294,6 +299,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     machineByEnvironmentId,
     settlementEnvironmentIds,
     snoozeEnvironmentIds,
+    waitingOnEnvironmentIds,
     snoozePresetsByEnvironmentId,
     pinningEnvironmentIds,
     autoSettleOptOutEnvironmentIds,
@@ -322,6 +328,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     searchMatches: threadSearchMatchByKey,
     settlementEnvironmentIds,
     snoozeEnvironmentIds,
+    waitingOnEnvironmentIds,
     pinReorderEnvironmentIds,
     activeReorderEnvironmentIds,
     queuedThreadKeys,
@@ -331,6 +338,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     shelfPreferencesLoaded,
     workingShelfEnabled,
     workingShelfExpanded,
+    waitingOnShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
     selectedThreadKey,
@@ -484,11 +492,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             settlementEnvironmentIds={settlementEnvironmentIds}
             snoozeEnvironmentIds={snoozeEnvironmentIds}
             snoozePresetsByEnvironmentId={snoozePresetsByEnvironmentId}
+            waitingOnEnvironmentIds={waitingOnEnvironmentIds}
             pinningEnvironmentIds={pinningEnvironmentIds}
             onSelectThread={handleSelectThread}
             onUnpinThread={unpinThread}
             onSettleThread={settleThread}
             onSnoozeThread={snoozeThread}
+            onWaitOnThread={waitOnThread}
             onRenameThread={renameThread}
             onDeleteThread={confirmDeleteThread}
           />
@@ -543,6 +553,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             variant={item.item.variant}
             hasQueuedMessages={item.hasQueuedMessages}
             snoozed={item.item.snoozed}
+            {...(item.item.waitingOn ? { waitingOn: item.item.waitingOn } : {})}
             pinned={item.item.pinned}
             wokeAt={item.item.wokeAt}
             snoozePresetMinute={item.snoozePresetMinute ?? ""}
@@ -591,6 +602,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             onSettleThread={settleThread}
             snoozeSupported={snoozeEnvironmentIds.has(thread.environmentId)}
             snoozePresets={snoozePresetsByEnvironmentId.get(thread.environmentId)}
+            waitingOnSupported={waitingOnEnvironmentIds.has(thread.environmentId)}
             pinningSupported={pinningEnvironmentIds.has(thread.environmentId)}
             autoSettleOptOutSupported={autoSettleOptOutEnvironmentIds.has(thread.environmentId)}
             reorderSupported={
@@ -602,6 +614,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             canMoveDown={item.canMoveDown}
             onSnoozeThread={snoozeThread}
             onUnsnoozeThread={unsnoozeThread}
+            onWaitOnThread={waitOnThread}
+            onClearWaitingOnThread={clearWaitingOnThread}
             onUnsettleThread={unsettleThread}
             onPinThread={pinThread}
             onUnpinThread={unpinThread}
@@ -620,6 +634,16 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             disabled={item.disabled}
             expanded={item.expanded}
             onToggle={toggleWorkingShelf}
+            pane="sidebar"
+          />
+        );
+      case "v2-waiting-on-shelf":
+        return (
+          <ThreadListV2WaitingOnShelfHeader
+            count={item.count}
+            disabled={item.disabled}
+            expanded={item.expanded}
+            onToggle={toggleWaitingOnShelf}
             pane="sidebar"
           />
         );

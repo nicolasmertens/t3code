@@ -23,6 +23,7 @@ interface ContextChipPresentation {
  * surface. See `ContextChip.tsx`.
  */
 const CONTEXT_CHIP_PRESENTATIONS = {
+  action: { accent: "#0090cd", icon: "zap" },
   image: { accent: "#0090cd", icon: "image" },
   video: { accent: "#d06217", icon: "film" },
   file: { accent: "#0090cd", icon: null },

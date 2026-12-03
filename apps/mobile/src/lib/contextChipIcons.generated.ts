@@ -2,6 +2,7 @@ import type { ImageSourcePropType } from "react-native";
 
 export const CONTEXT_CHIP_ICON_SOURCES = {
   bot: require("../../assets/context-chip-icons/bot.png"),
+  check: require("../../assets/context-chip-icons/check.png"),
   "circle-dashed": require("../../assets/context-chip-icons/circle-dashed.png"),
   film: require("../../assets/context-chip-icons/film.png"),
   "folder-code": require("../../assets/context-chip-icons/folder-code.png"),
@@ -16,6 +17,7 @@ export const CONTEXT_CHIP_ICON_SOURCES = {
   server: require("../../assets/context-chip-icons/server.png"),
   skill: require("../../assets/context-chip-icons/skill.png"),
   terminal: require("../../assets/context-chip-icons/terminal.png"),
+  zap: require("../../assets/context-chip-icons/zap.png"),
 } as const satisfies Readonly<Record<string, ImageSourcePropType>>;
 
 export const PROVIDER_CHIP_ICONS: Readonly<

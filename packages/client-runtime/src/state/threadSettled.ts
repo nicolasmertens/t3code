@@ -70,14 +70,14 @@ export function hasQueuedTurnStart(
 }
 
 export interface ThreadSnoozeShell extends QueuedThreadShell {
-  readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest">;
-  readonly snoozedUntil?: string | null;
-  readonly snoozedAt?: string | null;
+  readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest"> | undefined;
+  readonly snoozedUntil?: string | null | undefined;
+  readonly snoozedAt?: string | null | undefined;
   readonly hasPendingApprovals: boolean;
   readonly hasPendingUserInput: boolean;
-  readonly pendingUserInputAt?: string | null;
-  readonly pendingSubagentRequest?: PendingSubagentRequest | null;
-  readonly pendingGuestMessageCount?: number;
+  readonly pendingUserInputAt?: string | null | undefined;
+  readonly pendingSubagentRequest?: PendingSubagentRequest | null | undefined;
+  readonly pendingGuestMessageCount?: number | undefined;
 }
 
 function pendingQuestionAt(shell: ThreadSnoozeShell): string | null {
@@ -164,6 +164,62 @@ export function effectiveSnoozed(
   if (Number.isNaN(wakeAtMs)) return false;
   if (wakeAtMs <= Date.parse(options.now)) return false;
   return !threadRaisedHandWhileSnoozed(shell);
+}
+
+export interface ThreadWaitingOnShell extends QueuedThreadShell {
+  readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest"> | undefined;
+  readonly waitingOnAt?: string | null | undefined;
+  readonly waitingOnReason?: string | null | undefined;
+  readonly hasPendingApprovals: boolean;
+  readonly hasPendingUserInput: boolean;
+  readonly pendingUserInputAt?: string | null | undefined;
+  readonly pendingSubagentRequest?: PendingSubagentRequest | null | undefined;
+  readonly pendingGuestMessageCount?: number | undefined;
+}
+
+/**
+ * Only a request for the user or a fresh failure raises a Waiting On thread back to Active.
+ * Completed scheduled checks stay quietly in Waiting On.
+ */
+export function threadRaisedHandWhileWaitingOn(shell: ThreadWaitingOnShell): boolean {
+  const request = shell.source?.pendingRuntimeRequest;
+  if (shell.hasPendingApprovals || (request != null && request.kind !== "user_input")) return true;
+  const questionAt = pendingQuestionAt(shell);
+  if (
+    (shell.hasPendingUserInput || request?.kind === "user_input") &&
+    (shell.waitingOnAt == null ||
+      questionAt == null ||
+      !(Date.parse(questionAt) <= Date.parse(shell.waitingOnAt)))
+  ) {
+    return true;
+  }
+  if (shell.pendingSubagentRequest != null) return true;
+  if ((shell.pendingGuestMessageCount ?? 0) > 0) return true;
+  const failedAt = failureEdgeAt(shell);
+  return (
+    failedAt !== undefined &&
+    (shell.waitingOnAt == null ||
+      (failedAt != null && Date.parse(failedAt) > Date.parse(shell.waitingOnAt)))
+  );
+}
+
+export function effectiveWaitingOn(shell: ThreadWaitingOnShell): boolean {
+  if (shell.waitingOnAt == null) return false;
+  return !threadRaisedHandWhileWaitingOn(shell);
+}
+
+export function canWaitOn(
+  shell: Pick<
+    ThreadWaitingOnShell,
+    "hasPendingApprovals" | "pendingSubagentRequest" | "pendingGuestMessageCount" | "source"
+  >,
+): boolean {
+  if (shell.hasPendingApprovals) return false;
+  const request = shell.source?.pendingRuntimeRequest;
+  if (request != null && request.kind !== "user_input") return false;
+  if (shell.pendingSubagentRequest != null) return false;
+  if ((shell.pendingGuestMessageCount ?? 0) > 0) return false;
+  return true;
 }
 
 export function threadWokeAt(
