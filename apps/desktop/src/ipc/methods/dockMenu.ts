@@ -8,20 +8,19 @@ import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import { SET_DOCK_MENU_CHANNEL } from "../channels.ts";
 
-const DOCK_MENU_SYMBOLS: Record<DockMenuIcon, string> = {
-  compose: "square.and.pencil",
-  clipboard: "doc.on.clipboard",
-  mail: "envelope",
+/**
+ * The Dock draws its menu in its own process and drops item images (checked on macOS 27.2 with
+ * SF Symbols via nativeImage.createMenuSymbol), so icons are monochrome text glyphs in the label.
+ * U+FE0E keeps the envelope in text style instead of a color emoji.
+ */
+const DOCK_MENU_GLYPHS: Record<DockMenuIcon, string> = {
+  compose: "\u270E",
+  clipboard: "\u29C9",
+  mail: "\u2709\uFE0E",
 };
 
-function dockMenuIcon(icon: DockMenuIcon | undefined): Electron.NativeImage | undefined {
-  if (icon === undefined) return undefined;
-  try {
-    const image = Electron.nativeImage.createMenuSymbol(DOCK_MENU_SYMBOLS[icon]);
-    return image.isEmpty() ? undefined : image;
-  } catch {
-    return undefined;
-  }
+function dockMenuLabel(label: string, icon: DockMenuIcon | undefined): string {
+  return icon === undefined ? label : `${DOCK_MENU_GLYPHS[icon]}  ${label}`;
 }
 
 export function buildDockMenuTemplate(
@@ -34,14 +33,11 @@ export function buildDockMenuTemplate(
         return { type: "separator" };
       case "header":
         return { label: entry.label, enabled: false };
-      case "action": {
-        const icon = dockMenuIcon(entry.icon);
+      case "action":
         return {
-          label: entry.label,
-          ...(icon ? { icon } : {}),
+          label: dockMenuLabel(entry.label, entry.icon),
           click: () => onAction(entry.action),
         };
-      }
     }
   });
 }
