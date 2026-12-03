@@ -4,6 +4,7 @@ import {
   AudioLinesIcon,
   ChartNoAxesColumnIcon,
   SettingsIcon,
+  ZapIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
@@ -297,6 +298,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/usage" });
   };
 
+  const handleFleetProvidersClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/fleet" });
+  };
+
   const handleBackClick = () => {
     closeMobileSidebar();
     void navigateToMainApp();
@@ -338,6 +344,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             icon={<ChartNoAxesColumnIcon />}
             label={gt("Usage")}
             onClick={handleUsageClick}
+          />
+          <SidebarUtilityItem
+            icon={<ZapIcon />}
+            label={gt("Fleet providers")}
+            onClick={handleFleetProvidersClick}
           />
           <SidebarUtilityItem
             icon={
