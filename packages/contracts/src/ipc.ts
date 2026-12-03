@@ -1142,20 +1142,19 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 const DockMenuLabel = Schema.String.check(Schema.isMaxLength(120));
 const DockMenuAction = Schema.String.check(Schema.isMaxLength(400), Schema.isPattern(/^dock:/));
 
-export const DockMenuLeafSchema = Schema.Struct({
-  label: DockMenuLabel,
-  action: DockMenuAction,
-});
+/** Icons the desktop host knows how to draw next to a dock action (SF Symbols on macOS). */
+export const DockMenuIconSchema = Schema.Literals(["compose", "clipboard", "mail"]);
+export type DockMenuIcon = typeof DockMenuIconSchema.Type;
 
 /** A dock menu row the renderer computes; the desktop host only renders it and reports clicks. */
 export const DockMenuEntrySchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("separator") }),
   Schema.Struct({ kind: Schema.Literal("header"), label: DockMenuLabel }),
-  Schema.Struct({ kind: Schema.Literal("action"), label: DockMenuLabel, action: DockMenuAction }),
   Schema.Struct({
-    kind: Schema.Literal("submenu"),
+    kind: Schema.Literal("action"),
     label: DockMenuLabel,
-    entries: Schema.Array(DockMenuLeafSchema).check(Schema.isMaxLength(40)),
+    action: DockMenuAction,
+    icon: Schema.optional(DockMenuIconSchema),
   }),
 ]);
 export type DockMenuEntry = typeof DockMenuEntrySchema.Type;
