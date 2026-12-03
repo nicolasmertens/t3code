@@ -202,7 +202,6 @@ export function ThreadFleetPanels(props: ThreadFleetPanelsProps) {
               { refreshAfter: false },
             )
           }
-          onOpenGodwit={() => void dispatchAction({ kind: "openGodwit" }, { refreshAfter: false })}
         />
       ) : null}
 

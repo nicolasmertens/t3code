@@ -1139,6 +1139,30 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
   pcm: Schema.Uint8Array,
 });
 
+const DockMenuLabel = Schema.String.check(Schema.isMaxLength(120));
+const DockMenuAction = Schema.String.check(Schema.isMaxLength(400), Schema.isPattern(/^dock:/));
+
+export const DockMenuLeafSchema = Schema.Struct({
+  label: DockMenuLabel,
+  action: DockMenuAction,
+});
+
+/** A dock menu row the renderer computes; the desktop host only renders it and reports clicks. */
+export const DockMenuEntrySchema = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("separator") }),
+  Schema.Struct({ kind: Schema.Literal("header"), label: DockMenuLabel }),
+  Schema.Struct({ kind: Schema.Literal("action"), label: DockMenuLabel, action: DockMenuAction }),
+  Schema.Struct({
+    kind: Schema.Literal("submenu"),
+    label: DockMenuLabel,
+    entries: Schema.Array(DockMenuLeafSchema).check(Schema.isMaxLength(40)),
+  }),
+]);
+export type DockMenuEntry = typeof DockMenuEntrySchema.Type;
+
+export const DockMenuSchema = Schema.Array(DockMenuEntrySchema).check(Schema.isMaxLength(40));
+export type DockMenu = typeof DockMenuSchema.Type;
+
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
@@ -1151,6 +1175,8 @@ export interface DesktopBridge {
   restartAudioService?: () => Promise<boolean>;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
+  /** macOS only; clicks arrive through `onMenuAction` with the entry's `dock:` action. */
+  setDockMenu?: (menu: DockMenu) => Promise<void>;
   onTrackpadScrollBegin: (listener: () => void) => () => void;
   onTrackpadScrollEnd: (listener: () => void) => () => void;
   /**

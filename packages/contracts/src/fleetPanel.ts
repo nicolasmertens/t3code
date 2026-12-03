@@ -225,9 +225,6 @@ export const FleetPanelActionInput = Schema.Union([
     messageId: Schema.optional(Schema.String),
   }),
   Schema.Struct({
-    kind: Schema.Literal("openGodwit"),
-  }),
-  Schema.Struct({
     kind: Schema.Literal("logWaiting"),
     threadId: Schema.String,
     title: Schema.String,

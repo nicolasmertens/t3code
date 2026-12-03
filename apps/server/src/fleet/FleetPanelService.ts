@@ -1304,23 +1304,6 @@ export class FleetPanelService extends Context.Service<FleetPanelService, FleetP
               }
             }
 
-            case "openGodwit": {
-              const res = await runExec("ssh", [
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ConnectTimeout=3",
-                "maxbook",
-                "open -a Godwit",
-              ]);
-              return {
-                ok: res.ok,
-                message: res.ok
-                  ? "Opened Godwit on maxbook (drafts only; never auto-sends)."
-                  : `Could not open Godwit: ${res.stderr.slice(0, 120)}`,
-              };
-            }
-
             case "logWaiting": {
               const parts = [
                 "python3 /opt/life-planner/plan.py add",
