@@ -300,6 +300,11 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     schedule: task.schedule,
     nextRunAt: task.nextRunAt,
     lastRunStatus: task.lastRunStatus,
+    ...(task.quiet === true ? { quiet: true } : {}),
+    ...(task.precheckCommand !== undefined && task.precheckCommand !== null
+      ? { precheckCommand: task.precheckCommand }
+      : {}),
+    ...(task.wakeOnCompletion === true ? { wakeOnCompletion: true } : {}),
     ...(task.webhook?.url == null || !mayRun || task.blockedByPolicy !== undefined
       ? {}
       : { webhookUrl: task.webhook.url }),
@@ -2496,6 +2501,11 @@ const make = Effect.gen(function* () {
         interactionMode: limits.interactionMode,
         createdBy: "agent",
         creationSource: "mcp",
+        ...(input.quiet === undefined ? {} : { quiet: input.quiet }),
+        ...(input.precheckCommand === undefined ? {} : { precheckCommand: input.precheckCommand }),
+        ...(input.wakeOnCompletion === undefined
+          ? {}
+          : { wakeOnCompletion: input.wakeOnCompletion }),
         ...(commandId === undefined ? {} : { commandId }),
       };
       // A replayed key rewrites the task it created, which its user may since have raised or
@@ -2609,6 +2619,20 @@ const make = Effect.gen(function* () {
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
           creationSource: existing.creationSource,
+          ...(input.quiet === undefined && existing.quiet === undefined
+            ? {}
+            : { quiet: input.quiet ?? existing.quiet }),
+          ...(input.precheckCommand === undefined && existing.precheckCommand === undefined
+            ? {}
+            : {
+                precheckCommand:
+                  input.precheckCommand !== undefined
+                    ? input.precheckCommand
+                    : existing.precheckCommand,
+              }),
+          ...(input.wakeOnCompletion === undefined && existing.wakeOnCompletion === undefined
+            ? {}
+            : { wakeOnCompletion: input.wakeOnCompletion ?? existing.wakeOnCompletion }),
         };
         const { task } = yield* scheduledTasks
           .upsert(upsertInput)

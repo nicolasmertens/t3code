@@ -479,6 +479,11 @@ const layerIssueService = Layer.merge(IssueService.layer, IssueTrackerConnection
 // One instance serves MCP link calls and refreshes snapshots on thread events.
 const layerThreadIssueService = ThreadIssueService.layer;
 
+// One instance serves HTTP watch routes and MCP watch_condition/cancel_condition_watch tools.
+const layerConditionWatchService = ConditionWatchService.ConditionWatchService.layer.pipe(
+  Layer.provide(ProjectionStoreV2.layer),
+);
+
 const layerGitManager = GitManager.layer.pipe(
   Layer.provide(Layer.merge(ProjectionStoreV2.layer, ProjectStore.layer)),
   Layer.provide(layerPullRequestService.pipe(Layer.provide(RuntimeLayer.layerProjectService))),
@@ -921,15 +926,7 @@ const layerMakeRoutes = Layer.mergeAll(
           ),
         ),
       ),
-      Layer.provide(
-        ConditionWatchHttp.layer.pipe(
-          Layer.provide(
-            ConditionWatchService.ConditionWatchService.layer.pipe(
-              Layer.provide(ProjectionStoreV2.layer),
-            ),
-          ),
-        ),
-      ),
+      Layer.provide(ConditionWatchHttp.layer),
       Layer.provide(speechHttpApiLayer),
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
       Layer.provide(WebhookRoute.layer.pipe(Layer.provide(RelayDeliveryProof.layer))),
@@ -972,6 +969,7 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(layerPullRequestService),
   Layer.provide(layerThreadIssueService),
   Layer.provide(layerIssueService),
+  Layer.provide(layerConditionWatchService),
   // The same activity instance RunExecutionService reports to, by layer memoization.
   Layer.provide(
     ServerBrowser.layer.pipe(

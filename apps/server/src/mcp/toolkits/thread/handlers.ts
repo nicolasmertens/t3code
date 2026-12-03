@@ -430,6 +430,54 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           .settleThread({ ...common, byOwnAgent: caller?.id === projection.thread.id })
           .pipe(Effect.mapError(dispatchFailure));
       }
+      if (input.action === "wake") {
+        let lastSequence: number | undefined;
+        if (projection.thread.snoozedUntil != null) {
+          const unsnooze = yield* threads
+            .dispatch({
+              commandId: yield* newCommandId(),
+              threadId: projection.thread.id,
+              type: "thread.unsnooze",
+              reason: "user",
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          lastSequence = unsnooze.sequence;
+        }
+        if (projection.thread.waitingOnAt != null) {
+          const clearWait = yield* threads
+            .dispatch({
+              commandId: yield* newCommandId(),
+              threadId: projection.thread.id,
+              type: "thread.clear-waiting-on",
+              reason: "user",
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          lastSequence = clearWait.sequence;
+        }
+        if (projection.thread.settledOverride === "settled" || lastSequence === undefined) {
+          const unsettle = yield* threads
+            .dispatch({
+              commandId: yield* newCommandId(),
+              threadId: projection.thread.id,
+              type: "thread.unsettle",
+              reason: "user",
+            })
+            .pipe(Effect.mapError(dispatchFailure));
+          lastSequence = unsettle.sequence;
+        }
+        // mark-unread requires a completed run; if none exists yet, an active turn will appear unread on completion.
+        const markUnread = yield* threads
+          .dispatch({
+            commandId: yield* newCommandId(),
+            threadId: projection.thread.id,
+            type: "thread.mark-unread",
+          })
+          .pipe(Effect.option);
+        if (markUnread._tag === "Some") {
+          lastSequence = markUnread.value.sequence;
+        }
+        return { sequence: lastSequence };
+      }
       let command: OrchestrationV2Command;
       switch (input.action) {
         case "snooze":

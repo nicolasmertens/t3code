@@ -69,6 +69,12 @@ function taskScheduleLine(
           <T context="automation state">paused</T>
         </>
       )}
+      {task.quiet === true ? (
+        <>
+          {" · "}
+          <T context="scheduled task mode">Quiet</T>
+        </>
+      ) : null}
     </>
   );
 }

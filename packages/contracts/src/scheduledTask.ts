@@ -261,6 +261,12 @@ export const ScheduledTask = Schema.Struct({
   lastRunError: Schema.NullOr(Schema.String),
   runCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   webhook: Schema.optional(ScheduledTaskWebhookEndpoint),
+  /** Runs keep the bound thread parked in Snoozed and settle quietly on completion unless woken. */
+  quiet: Schema.optional(Schema.Boolean),
+  /** Optional shell command checked before starting an agent turn (`0`=run, `1` or `wakeAgent:false`=skip, `2+`=alert). */
+  precheckCommand: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(2000)))),
+  /** When true, wake the user on completion instead of settling quietly. */
+  wakeOnCompletion: Schema.optional(Schema.Boolean),
   /** Why the task cannot run regardless of `enabled`, such as a managed policy refusing webhooks. */
   blockedByPolicy: Schema.optionalKey(Schema.String),
 });
@@ -300,6 +306,9 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   createdBy: Schema.optional(OrchestrationV2Actor),
   creationSource: Schema.optional(OrchestrationV2CreationSource),
+  quiet: Schema.optional(Schema.Boolean),
+  precheckCommand: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(2000)))),
+  wakeOnCompletion: Schema.optional(Schema.Boolean),
 });
 export type ScheduledTaskUpsertInput = typeof ScheduledTaskUpsertInput.Type;
 

@@ -1,5 +1,6 @@
 import "../../index.css";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -11,6 +12,23 @@ import { SnoozePopover } from "./SnoozePopover";
 import { TooltipProvider } from "../ui/tooltip";
 
 vi.mock("../../state/entities", { spy: true });
+const mockState = vi.hoisted(() => ({
+  createWatch: vi.fn(),
+}));
+vi.mock(import("../../state/conditionWatch"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    refreshConditionWatchQueries: vi.fn(),
+    conditionWatchEnvironment: {
+      ...actual.conditionWatchEnvironment,
+      create: {
+        ...actual.conditionWatchEnvironment.create,
+        run: mockState.createWatch,
+      },
+    },
+  };
+});
 
 const ENV_ID = EnvironmentId.make("local");
 const THREAD_ID = ThreadId.make("thread-main");
@@ -143,6 +161,47 @@ describe("SnoozePopover", () => {
     expect(onSnooze).toHaveBeenCalledWith({
       snoozedUntil: new Date(FIXED_NOW.getTime() + 24 * 3_600_000).toISOString(),
     });
+  });
+
+  it("supports Run agent autopilot watch mode with optional prompts and completion setting", async () => {
+    using _timers = fakeTimers({ now: FIXED_NOW });
+    vi.mocked(readThreadShells).mockReturnValue([]);
+    mockState.createWatch.mockReset().mockReturnValue(Effect.succeed({ watch: null }));
+    const onSnooze = vi.fn();
+    await using screen = await render(<Harness onSnooze={onSnooze} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Snooze thread" }));
+    await userEvent.click(page.getByRole("tab", { name: "Trigger" }));
+    await userEvent.click(page.getByRole("button", { name: /Condition watch/ }));
+
+    await userEvent.fill(page.getByRole("textbox", { name: "Wake condition" }), "DocuSign arrives");
+    await userEvent.click(page.getByRole("button", { name: "Run agent" }));
+    await userEvent.fill(
+      page.getByRole("textbox", { name: "When matched prompt" }),
+      "Download and summarize PDF",
+    );
+    await userEvent.fill(
+      page.getByRole("textbox", { name: "If deadline expires prompt" }),
+      "Send a gentle follow-up",
+    );
+    await userEvent.click(page.getByText("Wake me when resolved"));
+    await userEvent.click(page.getByRole("button", { name: /Watch and snooze/ }));
+
+    expect(onSnooze).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() =>
+      expect(mockState.createWatch).toHaveBeenCalledWith(expect.anything(), {
+        environmentId: ENV_ID,
+        input: {
+          threadId: THREAD_ID,
+          condition: "DocuSign arrives",
+          maxWaitUntil: expect.any(String),
+          action: "run_agent",
+          onMatchPrompt: "Download and summarize PDF",
+          onTimeoutPrompt: "Send a gentle follow-up",
+          wakeOnCompletion: true,
+        },
+      }),
+    );
   });
 
   it("switches tabs via 1-4 keyboard shortcuts while open", async () => {

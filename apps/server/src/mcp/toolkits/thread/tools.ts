@@ -33,7 +33,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   description:
-    "Pin, snooze, mark wait_on / clear_waiting_on, settle, archive, mark unread, or move_to_project (with projectId) a thread. Omit `threadId` for this thread. `snooze` needs `snoozedUntil`. `wait_on` accepts an optional `waitingOnReason` (up to 160 chars) when waiting on an external reply or check. Settling or moving a busy thread applies when its turn finishes (settling leaves a failed turn or queued message active).",
+    "Pin, snooze, mark wait_on / clear_waiting_on, wake, settle, archive, mark unread, or move_to_project (with projectId) a thread. Omit `threadId` for this thread. `snooze` needs `snoozedUntil`. `wake` surfaces a snoozed, waiting, or settled thread back to Active and marks it unread. `wait_on` accepts an optional `waitingOnReason` (up to 160 chars) when waiting on an external reply or check. Settling or moving a busy thread applies when its turn finishes (settling leaves a failed turn or queued message active).",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -44,6 +44,7 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
       "unsnooze",
       "wait_on",
       "clear_waiting_on",
+      "wake",
       "settle",
       "unsettle",
       "archive",

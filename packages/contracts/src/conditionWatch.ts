@@ -24,6 +24,9 @@ export type ConditionWatchStatus = typeof ConditionWatchStatus.Type;
 export const ConditionWatchVerdict = Schema.Literals(["unrelated", "holding", "substantive"]);
 export type ConditionWatchVerdict = typeof ConditionWatchVerdict.Type;
 
+export const ConditionWatchAction = Schema.Literals(["wake_user", "run_agent"]);
+export type ConditionWatchAction = typeof ConditionWatchAction.Type;
+
 export const ConditionWatchObservation = Schema.Struct({
   signalId: Schema.Number,
   source: Schema.String,
@@ -51,6 +54,10 @@ export const ConditionWatchView = Schema.Struct({
   held: Schema.Array(ConditionWatchObservation),
   fired: Schema.NullOr(ConditionWatchObservation),
   lastError: Schema.NullOr(Schema.String),
+  action: Schema.optional(ConditionWatchAction),
+  onMatchPrompt: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(4000)))),
+  onTimeoutPrompt: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(4000)))),
+  wakeOnCompletion: Schema.optional(Schema.Boolean),
 });
 export type ConditionWatchView = typeof ConditionWatchView.Type;
 
@@ -59,6 +66,10 @@ export const ConditionWatchCreateInput = Schema.Struct({
   condition: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
   sources: Schema.optional(Schema.Array(ConditionWatchSource)),
   maxWaitUntil: IsoDateTime,
+  action: Schema.optional(ConditionWatchAction),
+  onMatchPrompt: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(4000)))),
+  onTimeoutPrompt: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(4000)))),
+  wakeOnCompletion: Schema.optional(Schema.Boolean),
 });
 export type ConditionWatchCreateInput = typeof ConditionWatchCreateInput.Type;
 

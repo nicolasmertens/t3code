@@ -22,5 +22,18 @@ the condition. The snooze's own wake time stays the backstop. Code: `apps/server
   text-generation service, because that service falls back to other models when one is unavailable.
 - **The watch follows its thread.** A new snooze time moves the max wait; waking, settling, archiving or
   deleting the thread ends the watch. The watch's own wake is recognized by its `fired` status.
-- **State is a JSON file in the state dir**, not a migration, so the fork never collides with upstream
-  migration numbers.
+- **Autopilot mode (`action: "run_agent"`).** Instead of waking the user directly on match, the watch can
+  dispatch an agent turn (`onMatchPrompt`) with `preserveSnooze: true`, keeping the thread quietly in
+  `Snoozed` (or flashing in `Working` while a run executes when the Working shelf is enabled) until the
+  turn completes. An optional `onTimeoutPrompt` runs when `maxWaitUntil` expires. On completion with no
+  remaining watch or active quiet schedule, the thread settles silently unless `wakeOnCompletion: true`,
+  a run fails, or the agent calls `t3_thread_organize(action: "wake")`.
+- **Agent MCP control.** Agents can inspect and manage watches and quiet schedules directly via
+  `watch_condition`, `cancel_condition_watch`, `schedule_task` (`quiet`, `precheckCommand`,
+  `wakeOnCompletion`), and `t3_thread_organize(action: "wake")`.
+- **Quiet scheduled tasks.** Scheduled tasks with `quiet: true` also stay in `Snoozed` (or `Working`
+  while executing), support an optional `precheckCommand` shell gate (exit `1` or JSON
+  `{"wakeAgent":false}` skips silently and extends snooze; exit `0` runs the turn; exit `2+` or timeout
+  alerts the thread), and persist their metadata in `browne-scheduled-task-quiet.json`.
+- **State is JSON in the state dir**, not a migration (`condition-watches.json` and
+  `browne-scheduled-task-quiet.json`), so the fork never collides with upstream migration numbers.

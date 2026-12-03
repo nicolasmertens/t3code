@@ -3,12 +3,12 @@ import { ThreadId } from "@t3tools/contracts";
 import type { WatchJudgement, WatchSignal } from "@browne/core/conditionWatch";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  ConditionWatchEngine,
-  MAX_JUDGE_CALLS_PER_HOUR,
-  type ConditionWatchDeps,
-  type ConditionWatchStoreFile,
+import type {
+  ConditionWatchAutopilotTrigger,
+  ConditionWatchDeps,
+  ConditionWatchStoreFile,
 } from "./conditionWatchEngine.ts";
+import { ConditionWatchEngine, MAX_JUDGE_CALLS_PER_HOUR } from "./conditionWatchEngine.ts";
 
 const THREAD = ThreadId.make("thread-vat");
 const START = Date.parse("2026-12-02T15:00:00.000Z");
@@ -29,11 +29,13 @@ function signal(id: number, overrides: Partial<WatchSignal> = {}): WatchSignal {
 function harness(options: {
   readonly rows?: Array<WatchSignal>;
   readonly verdicts?: Record<number, WatchJudgement["verdict"]>;
+  readonly onAutopilotTrigger?: ConditionWatchDeps["onAutopilotTrigger"];
 }) {
   const rows = options.rows ?? [];
   let nowMs = START;
   const judged: Array<number> = [];
   const woken: Array<number> = [];
+  const triggers: Array<ConditionWatchAutopilotTrigger> = [];
   let saved: ConditionWatchStoreFile | null = null;
   const deps: ConditionWatchDeps = {
     fetchSignals: async ({ afterId, sources, limit }) => {
@@ -58,6 +60,12 @@ function harness(options: {
     wake: async (_threadId, signalId) => {
       woken.push(signalId);
     },
+    onAutopilotTrigger: async (trigger) => {
+      triggers.push(trigger);
+      if (options.onAutopilotTrigger) {
+        await options.onAutopilotTrigger(trigger);
+      }
+    },
     persist: async (file) => {
       saved = structuredClone(file);
     },
@@ -70,16 +78,18 @@ function harness(options: {
     rows,
     judged,
     woken,
+    triggers,
     saved: () => saved,
     advance: (ms: number) => {
       nowMs += ms;
     },
-    create: () =>
+    create: (overrides?: Partial<Parameters<ConditionWatchEngine["create"]>[0]>) =>
       engine.create({
         threadId: THREAD,
         condition: "We have any update on this VAT story",
         threadTitle: "Noel's Email on Double VAT",
         maxWaitUntil: new Date(START + 7 * 24 * 3_600_000).toISOString(),
+        ...overrides,
       }),
   };
 }
@@ -184,5 +194,55 @@ describe("ConditionWatchEngine", () => {
         maxWaitUntil: new Date(START - 1).toISOString(),
       }),
     ).rejects.toThrow("future");
+  });
+
+  it("triggers autopilot on substantive match without calling wake when action is run_agent", async () => {
+    const h = harness({ verdicts: { 101: "holding", 102: "substantive" } });
+    await h.create({
+      action: "run_agent",
+      onMatchPrompt: "Verify credit note amount",
+      wakeOnCompletion: false,
+    });
+    h.rows.push(
+      signal(101, { summary: "Re: VAT", body: "Looking into it" }),
+      signal(102, { summary: "Re: VAT", body: "Credit note attached" }),
+    );
+    await h.engine.tick();
+    expect(h.woken).toEqual([]);
+    expect(h.triggers).toHaveLength(1);
+    expect(h.triggers[0]?.trigger).toBe("match");
+    expect(h.triggers[0]?.observation?.signalId).toBe(102);
+    expect(h.triggers[0]?.held.map((item) => item.signalId)).toEqual([101]);
+    expect(h.triggers[0]?.watch.action).toBe("run_agent");
+    expect(h.engine.get(THREAD)?.status).toBe("fired");
+  });
+
+  it("triggers timeout autopilot when maxWaitUntil expires with onTimeoutPrompt", async () => {
+    const h = harness({});
+    await h.create({
+      action: "run_agent",
+      onTimeoutPrompt: "Follow up on missing VAT credit",
+    });
+    h.advance(7 * 24 * 3_600_000);
+    await h.engine.tick();
+    expect(h.woken).toEqual([]);
+    expect(h.triggers).toHaveLength(1);
+    expect(h.triggers[0]?.trigger).toBe("timeout");
+    expect(h.triggers[0]?.observation).toBeNull();
+    expect(h.engine.get(THREAD)?.status).toBe("expired");
+  });
+
+  it("falls back to wake if autopilot dispatch rejects on match", async () => {
+    const h = harness({
+      verdicts: { 101: "substantive" },
+      onAutopilotTrigger: async () => {
+        throw new Error("queue unavailable");
+      },
+    });
+    await h.create({ action: "run_agent" });
+    h.rows.push(signal(101, { summary: "Re: VAT", body: "Settled" }));
+    await h.engine.tick();
+    expect(h.woken).toEqual([101]);
+    expect(h.engine.get(THREAD)?.lastError).toContain("autopilot dispatch failed");
   });
 });

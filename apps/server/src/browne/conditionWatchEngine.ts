@@ -1,5 +1,6 @@
 // @effect-diagnostics globalDate:off - plain async engine; the service supplies the clock.
 import type {
+  ConditionWatchAction,
   ConditionWatchObservation,
   ConditionWatchSource,
   ConditionWatchStatus,
@@ -47,6 +48,17 @@ export interface StoredWatch {
   fired: ConditionWatchObservation | null;
   lastError: string | null;
   judgeCallTimes: Array<number>;
+  readonly action?: ConditionWatchAction;
+  readonly onMatchPrompt?: string | null;
+  readonly onTimeoutPrompt?: string | null;
+  readonly wakeOnCompletion?: boolean;
+}
+
+export interface ConditionWatchAutopilotTrigger {
+  readonly watch: ConditionWatchView;
+  readonly trigger: "match" | "timeout";
+  readonly observation: ConditionWatchObservation | null;
+  readonly held: ReadonlyArray<ConditionWatchObservation>;
 }
 
 export interface ConditionWatchStoreFile {
@@ -64,6 +76,8 @@ export interface ConditionWatchDeps {
   readonly judge: (watch: StoredWatch, row: WatchSignal) => Promise<WatchJudgement>;
   /** Unsnooze and mark the thread unread. */
   readonly wake: (threadId: ThreadId, signalId: number) => Promise<void>;
+  /** Dispatch an autopilot turn when an `action: "run_agent"` watch matches or times out. */
+  readonly onAutopilotTrigger?: (input: ConditionWatchAutopilotTrigger) => Promise<void>;
   readonly persist: (file: ConditionWatchStoreFile) => Promise<void>;
   readonly now: () => number;
   readonly log: (message: string, detail: Record<string, unknown>) => void;
@@ -83,6 +97,10 @@ function toView(watch: StoredWatch): ConditionWatchView {
     held: watch.held,
     fired: watch.fired,
     lastError: watch.lastError,
+    ...(watch.action === undefined ? {} : { action: watch.action }),
+    ...(watch.onMatchPrompt === undefined ? {} : { onMatchPrompt: watch.onMatchPrompt }),
+    ...(watch.onTimeoutPrompt === undefined ? {} : { onTimeoutPrompt: watch.onTimeoutPrompt }),
+    ...(watch.wakeOnCompletion === undefined ? {} : { wakeOnCompletion: watch.wakeOnCompletion }),
   };
 }
 
@@ -136,6 +154,10 @@ export class ConditionWatchEngine {
     readonly threadContext?: string | undefined;
     readonly sources?: ReadonlyArray<ConditionWatchSource> | undefined;
     readonly maxWaitUntil: string;
+    readonly action?: ConditionWatchAction | undefined;
+    readonly onMatchPrompt?: string | null | undefined;
+    readonly onTimeoutPrompt?: string | null | undefined;
+    readonly wakeOnCompletion?: boolean | undefined;
   }): Promise<ConditionWatchView> {
     const nowMs = this.deps.now();
     const maxWaitMs = Date.parse(input.maxWaitUntil);
@@ -146,6 +168,17 @@ export class ConditionWatchEngine {
       input.sources && input.sources.length > 0
         ? [...new Set(input.sources)]
         : [...DEFAULT_WATCH_SOURCES];
+    const onMatchPrompt =
+      typeof input.onMatchPrompt === "string" && input.onMatchPrompt.trim().length > 0
+        ? input.onMatchPrompt.trim()
+        : null;
+    const onTimeoutPrompt =
+      typeof input.onTimeoutPrompt === "string" && input.onTimeoutPrompt.trim().length > 0
+        ? input.onTimeoutPrompt.trim()
+        : null;
+    const action: ConditionWatchAction | undefined =
+      input.action ??
+      (onMatchPrompt !== null || onTimeoutPrompt !== null ? "run_agent" : undefined);
     // Start from the newest signal so a new watch never wakes on history.
     const { maxId } = await this.deps.fetchSignals({ afterId: null, sources: [], limit: 1 });
     const watch: StoredWatch = {
@@ -172,6 +205,10 @@ export class ConditionWatchEngine {
       fired: null,
       lastError: null,
       judgeCallTimes: [],
+      ...(action === undefined ? {} : { action }),
+      ...(onMatchPrompt !== null ? { onMatchPrompt } : {}),
+      ...(onTimeoutPrompt !== null ? { onTimeoutPrompt } : {}),
+      ...(input.wakeOnCompletion ? { wakeOnCompletion: true } : {}),
     };
     this.watches.set(watch.threadId, watch);
     await this.save();
@@ -236,14 +273,29 @@ export class ConditionWatchEngine {
 
   private async runTick(): Promise<void> {
     const startMs = this.deps.now();
+    const expiredAutopilot: Array<{
+      readonly stored: StoredWatch;
+      readonly view: ConditionWatchView;
+      readonly held: ReadonlyArray<ConditionWatchObservation>;
+    }> = [];
     for (const watch of this.watches.values()) {
       if (watch.status === "active" && startMs >= Date.parse(watch.maxWaitUntil)) {
         this.end(watch, "expired");
+        if ((watch.action ?? "wake_user") === "run_agent" && watch.onTimeoutPrompt) {
+          expiredAutopilot.push({
+            stored: watch,
+            view: toView(watch),
+            held: [...watch.held],
+          });
+        }
       }
     }
     const active = [...this.watches.values()].filter((watch) => watch.status === "active");
     if (active.length === 0) {
       await this.save();
+      for (const item of expiredAutopilot) {
+        await this.dispatchTimeoutAutopilot(item.stored, item.view, item.held);
+      }
       return;
     }
 
@@ -275,6 +327,29 @@ export class ConditionWatchEngine {
       await this.processWatch(watch, batch.rows, readThrough);
     }
     await this.save();
+    for (const item of expiredAutopilot) {
+      await this.dispatchTimeoutAutopilot(item.stored, item.view, item.held);
+    }
+  }
+
+  private async dispatchTimeoutAutopilot(
+    watch: StoredWatch,
+    view: ConditionWatchView,
+    held: ReadonlyArray<ConditionWatchObservation>,
+  ): Promise<void> {
+    if (!this.deps.onAutopilotTrigger) return;
+    await this.deps
+      .onAutopilotTrigger({
+        watch: view,
+        trigger: "timeout",
+        observation: null,
+        held,
+      })
+      .catch(async (cause: unknown) => {
+        watch.lastError = `Expired, and autopilot dispatch failed: ${String(cause).slice(0, 200)}`;
+        await this.save();
+        await this.deps.wake(watch.threadId, 0).catch(() => undefined);
+      });
   }
 
   private async processWatch(
@@ -323,9 +398,24 @@ export class ConditionWatchEngine {
         watch.fired = seen;
         this.end(watch, "fired");
         await this.save();
-        await this.deps.wake(watch.threadId, row.id).catch((cause: unknown) => {
-          watch.lastError = `Matched, but waking the thread failed: ${String(cause).slice(0, 200)}`;
-        });
+        if ((watch.action ?? "wake_user") === "run_agent" && this.deps.onAutopilotTrigger) {
+          await this.deps
+            .onAutopilotTrigger({
+              watch: toView(watch),
+              trigger: "match",
+              observation: seen,
+              held: [...watch.held],
+            })
+            .catch(async (cause: unknown) => {
+              watch.lastError = `Matched, but autopilot dispatch failed: ${String(cause).slice(0, 200)}`;
+              await this.save();
+              await this.deps.wake(watch.threadId, row.id).catch(() => undefined);
+            });
+        } else {
+          await this.deps.wake(watch.threadId, row.id).catch((cause: unknown) => {
+            watch.lastError = `Matched, but waking the thread failed: ${String(cause).slice(0, 200)}`;
+          });
+        }
         return;
       }
     }

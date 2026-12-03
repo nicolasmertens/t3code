@@ -1171,6 +1171,17 @@ it.effect("a caller cannot rewrite a scheduled task that runs above its own mode
       freshSession: true,
     });
     expect(fresh.structuredContent).toMatchObject({ freshSession: true });
+    const quiet = yield* call("schedule_task", {
+      scheduledTaskId: "task-auto",
+      quiet: true,
+      precheckCommand: "test -f ready.flag",
+      wakeOnCompletion: true,
+    });
+    expect(quiet.structuredContent).toMatchObject({
+      quiet: true,
+      precheckCommand: "test -f ready.flag",
+      wakeOnCompletion: true,
+    });
     const incomplete = yield* call("schedule_task", { prompt: "Run nightly" });
     expect(declaredFailure(incomplete)).toMatchObject({ code: "invalid_request" });
   }).pipe(
@@ -1906,3 +1917,52 @@ it.effect("t3_thread_organize dispatches wait_on and clear_waiting_on", () => {
     ),
   );
 });
+
+it.effect(
+  "t3_thread_organize wake unsnoozes, clears waiting-on, unsettles, and marks unread",
+  () => {
+    const dispatched: Array<unknown> = [];
+    const snoozedAndSettled = (id: ThreadId): OrchestrationV2ThreadShell => ({
+      ...McpToolAccessTestkit.liveThreadShell(id),
+      snoozedUntil: DateTime.makeUnsafe("2099-01-01T00:00:00.000Z"),
+      snoozedAt: DateTime.makeUnsafe("2026-12-03T00:00:00.000Z"),
+      waitingOnAt: DateTime.makeUnsafe("2026-12-03T00:00:00.000Z"),
+      waitingOnReason: "awaiting approval",
+      settledOverride: "settled",
+    });
+    return Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const result = yield* server
+        .callTool({ name: "t3_thread_organize", arguments: { action: "wake" } })
+        .pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+          Effect.provideService(McpSchema.McpServerClient, client),
+        );
+      expect(result.isError).toBe(false);
+      expect(dispatched).toMatchObject([
+        { type: "thread.unsnooze", reason: "user" },
+        { type: "thread.clear-waiting-on", reason: "user" },
+        { type: "thread.unsettle", reason: "user" },
+        { type: "thread.mark-unread" },
+      ]);
+    }).pipe(
+      Effect.provide(
+        layerThreadToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(NodeCrypto.layer),
+          Layer.provide(
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadShell: (id) => Effect.succeed(snoozedAndSettled(id)),
+              getProjectThreadRecords: ({ threadId: id }) =>
+                Effect.succeed(McpToolAccessTestkit.idleThreadProjection(snoozedAndSettled(id))),
+              dispatch: (command) => {
+                dispatched.push(command);
+                return Effect.succeed({ sequence: dispatched.length } as never);
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+  },
+);

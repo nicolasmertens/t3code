@@ -13,7 +13,7 @@ import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./CustomSnoozeDialog";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import {
   DndContext,
@@ -173,6 +173,8 @@ import {
 } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
+import { conditionWatchEnvironment } from "../state/conditionWatch";
+import { environmentAtomList, environmentIdsKey } from "../state/environmentAtomList";
 import { environmentProjects } from "../state/projects";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { threadEnvironment } from "../state/threads";
@@ -307,6 +309,7 @@ import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import {
   SidebarSearchResultRow,
   SortableThreadRow,
+  type SidebarAutopilotBadge,
   type SidebarProviderEntry,
   type SidebarSweepAction,
 } from "./sidebar/SidebarThreadRow";
@@ -412,6 +415,16 @@ const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
 const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 const EMPTY_PROJECT_TAGS: readonly string[] = Object.freeze([]);
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set();
+
+const sidebarScheduledTasksAtom = environmentAtomList(
+  "sidebar-snoozed-scheduled-tasks",
+  (environmentId) => serverEnvironment.scheduledTasksLive({ environmentId, input: {} }),
+);
+
+const sidebarConditionWatchesAtom = environmentAtomList(
+  "sidebar-snoozed-condition-watches",
+  (environmentId) => conditionWatchEnvironment.list({ environmentId, input: {} }),
+);
 
 const SETTLED_TAIL_INITIAL_COUNT = 10;
 const SETTLED_TAIL_PAGE_COUNT = 25;
@@ -1018,7 +1031,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   for (const thread of visible) {
     const serverConfig = serverConfigs.get(thread.environmentId);
     const configLoaded = serverConfig !== undefined;
-    const supportsWaitingOn = serverConfig?.environment.capabilities.threadWaitingOn === true;
+    const supportsWaitingOn = serverConfig?.environment?.capabilities?.threadWaitingOn === true;
     const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
     if (optimisticDrop?.key === threadKey) {
       const projected = applySidebarThreadDrop(
@@ -1057,7 +1070,9 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
         pinned: thread.pinnedAt != null,
       });
       (section === "snoozed"
-        ? snoozed
+        ? workingShelfEnabled && isThreadWorking(thread)
+          ? working
+          : snoozed
         : section === "waiting-on"
           ? waitingOn
           : section === "settled"
@@ -2063,6 +2078,59 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ? scopedProjectGroupKeySet.has(group.projectKey)
         : group.pinned && !group.archived && !excludedProjectGroupKeySet.has(group.projectKey),
   });
+
+  const connectedEnvironmentIdSet = new Set(connectedEnvironmentIds);
+  const snoozedEnvironmentIds: EnvironmentId[] = [];
+  const seenSnoozedEnvironments = new Set<EnvironmentId>();
+  for (const thread of snoozedThreads) {
+    if (
+      connectedEnvironmentIdSet.has(thread.environmentId) &&
+      !seenSnoozedEnvironments.has(thread.environmentId)
+    ) {
+      seenSnoozedEnvironments.add(thread.environmentId);
+      snoozedEnvironmentIds.push(thread.environmentId);
+    }
+  }
+  const snoozedEnvironmentsKey = environmentIdsKey(snoozedEnvironmentIds);
+  const snoozedScheduledTaskQueries = useAtomValue(
+    sidebarScheduledTasksAtom(snoozedEnvironmentsKey),
+  );
+  const snoozedConditionWatchQueries = useAtomValue(
+    sidebarConditionWatchesAtom(snoozedEnvironmentsKey),
+  );
+  const autopilotBadgeByKey = new Map<string, SidebarAutopilotBadge>();
+  for (let index = 0; index < snoozedEnvironmentIds.length; index++) {
+    const environmentId = snoozedEnvironmentIds[index]!;
+    const watches =
+      AsyncResult.getOrElse(snoozedConditionWatchQueries[index]!, () => null)?.watches ?? [];
+    for (const watch of watches) {
+      if (watch.status !== "active") continue;
+      const key = scopedThreadKey(scopeThreadRef(environmentId, watch.threadId));
+      autopilotBadgeByKey.set(
+        key,
+        watch.action === "run_agent"
+          ? {
+              kind: "watch_autopilot",
+              tooltip: gt("Autopilot watch: {condition}", { condition: watch.condition }),
+            }
+          : {
+              kind: "watch_wake",
+              tooltip: gt("Watching: {condition}", { condition: watch.condition }),
+            },
+      );
+    }
+    const tasks =
+      AsyncResult.getOrElse(snoozedScheduledTaskQueries[index]!, () => null)?.tasks ?? [];
+    for (const task of tasks) {
+      if (!task.enabled || task.quiet !== true || task.threadId === null) continue;
+      const key = scopedThreadKey(scopeThreadRef(environmentId, task.threadId));
+      if (autopilotBadgeByKey.has(key)) continue;
+      autopilotBadgeByKey.set(key, {
+        kind: "scheduled_quiet",
+        tooltip: gt("Quiet schedule: {title}", { title: task.title }),
+      });
+    }
+  }
 
   const remoteQueuePreferencesUpdate = resolveRemoteSidebarQueuePreferencesUpdate(
     [...serverConfigs.values()].map((config) => config.settings?.sidebarQueuePreferences),
@@ -3116,7 +3184,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       const source = threadByKey.get(dragState.activeKey);
       return (
         source !== undefined &&
-        serverConfigs.get(source.environmentId)?.environment.capabilities.threadWaitingOn ===
+        serverConfigs.get(source.environmentId)?.environment?.capabilities?.threadWaitingOn ===
           true &&
         canWaitOn(source)
       );
@@ -3310,8 +3378,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             activeSettled: source.settledOverride === "settled",
             supportsSettlement: serverConfigs.has(source.environmentId),
             supportsWaitingOn:
-              serverConfigs.get(source.environmentId)?.environment.capabilities.threadWaitingOn ===
-              true,
+              serverConfigs.get(source.environmentId)?.environment?.capabilities
+                ?.threadWaitingOn === true,
             activeCanWaitOn: canWaitOn(source),
             target,
             pinnedOrder: pinnedKeys,
@@ -3368,8 +3436,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       activeSettled: activeThread.settledOverride === "settled",
       supportsSettlement: serverConfigs.has(activeThread.environmentId),
       supportsWaitingOn:
-        serverConfigs.get(activeThread.environmentId)?.environment.capabilities.threadWaitingOn ===
-        true,
+        serverConfigs.get(activeThread.environmentId)?.environment?.capabilities
+          ?.threadWaitingOn === true,
       activeCanWaitOn: canWaitOn(activeThread),
       target,
       pinnedOrder: pinnedKeys,
@@ -3842,7 +3910,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         selectedThreads.length > 0 &&
         selectedThreads.every(
           (thread) =>
-            serverConfigs.get(thread.environmentId)?.environment.capabilities.threadWaitingOn ===
+            serverConfigs.get(thread.environmentId)?.environment?.capabilities?.threadWaitingOn ===
               true &&
             canWaitOn(thread) &&
             !waitingOnThreadKeysRef.current.has(
@@ -3851,7 +3919,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
       const waitingOnSelectedThreads = selectedThreads.filter(
         (thread) =>
-          serverConfigs.get(thread.environmentId)?.environment.capabilities.threadWaitingOn ===
+          serverConfigs.get(thread.environmentId)?.environment?.capabilities?.threadWaitingOn ===
             true &&
           waitingOnThreadKeysRef.current.has(
             scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
@@ -4217,11 +4285,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           null;
         const configLoaded = serverConfigs.has(thread.environmentId);
         const supportsAutoSettleOptOut =
-          serverConfigs.get(thread.environmentId)?.environment.capabilities
-            .threadAutoSettleOptOut === true;
+          serverConfigs.get(thread.environmentId)?.environment?.capabilities
+            ?.threadAutoSettleOptOut === true;
         const supportsWaitingOn =
           configLoaded &&
-          serverConfigs.get(thread.environmentId)?.environment.capabilities.threadWaitingOn ===
+          serverConfigs.get(thread.environmentId)?.environment?.capabilities?.threadWaitingOn ===
             true;
         const isRegeneratingTitle = thread.titleRegeneration != null;
         const isSettled = settledThreadKeysRef.current.has(threadKey);
@@ -5646,8 +5714,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             }
                             settlementSupported={serverConfigs.has(thread.environmentId)}
                             waitingOnSupported={
-                              serverConfigs.get(thread.environmentId)?.environment.capabilities
-                                .threadWaitingOn === true
+                              serverConfigs.get(thread.environmentId)?.environment?.capabilities
+                                ?.threadWaitingOn === true
                             }
                             snoozeSupported={serverConfigs.has(thread.environmentId)}
                             pinningSupported={serverConfigs.has(thread.environmentId)}
@@ -5670,6 +5738,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                     { now: new Date().toISOString() },
                                     messages,
                                   )
+                                : null
+                            }
+                            autopilotBadge={
+                              section === "snoozed"
+                                ? (autopilotBadgeByKey.get(threadKey) ?? null)
                                 : null
                             }
                             wokeAt={threadWokeAt(thread, { now: snoozeNow })}
