@@ -171,7 +171,13 @@ function KanbanTestHarness(props: {
         primaryEnvironmentId={EnvironmentId.make("local")}
         environmentMachineById={new Map()}
         trigger={
-          <button type="button" role="combobox" aria-expanded={open} aria-label="Projects">
+          <button
+            type="button"
+            role="combobox"
+            aria-expanded={open}
+            aria-label="Projects"
+            data-scope-keys={projectScopeKeys.join(",")}
+          >
             Projects
           </button>
         }
@@ -212,7 +218,7 @@ function defaultGroups(): SidebarProjectSnapshot[] {
   ];
 }
 
-async function pointerDrag(source: HTMLElement, destX: number, destY: number) {
+async function startPointerDrag(source: HTMLElement) {
   const srcRect = source.getBoundingClientRect();
   const startX = srcRect.left + srcRect.width / 2;
   const startY = srcRect.top + srcRect.height / 2;
@@ -238,6 +244,10 @@ async function pointerDrag(source: HTMLElement, destX: number, destY: number) {
       }),
     );
   });
+  return { startX, startY };
+}
+
+async function movePointerDrag(destX: number, destY: number) {
   await act(async () => {
     window.dispatchEvent(
       new PointerEvent("pointermove", {
@@ -248,6 +258,9 @@ async function pointerDrag(source: HTMLElement, destX: number, destY: number) {
       }),
     );
   });
+}
+
+async function endPointerDrag(destX: number, destY: number) {
   await act(async () => {
     window.dispatchEvent(
       new PointerEvent("pointerup", {
@@ -259,6 +272,25 @@ async function pointerDrag(source: HTMLElement, destX: number, destY: number) {
       }),
     );
   });
+}
+
+async function cancelPointerDrag(destX: number, destY: number) {
+  await act(async () => {
+    window.dispatchEvent(
+      new PointerEvent("pointercancel", {
+        bubbles: true,
+        cancelable: true,
+        clientX: destX,
+        clientY: destY,
+      }),
+    );
+  });
+}
+
+async function pointerDrag(source: HTMLElement, destX: number, destY: number) {
+  await startPointerDrag(source);
+  await movePointerDrag(destX, destY);
+  await endPointerDrag(destX, destY);
 }
 
 describe("ProjectScopeKanbanPopover", () => {
@@ -297,7 +329,7 @@ describe("ProjectScopeKanbanPopover", () => {
     );
   });
 
-  it("drags a bundled project onto blank space below Other projects to unbundle it and supports Undo", async () => {
+  it("drags a bundled project by its inner label onto blank space below Other projects, renders portaled drag ghost, and supports Undo", async () => {
     using stack = new DisposableStack();
     attachAppCss(stack);
     seedKanbanStore(stack);
@@ -307,17 +339,29 @@ describe("ProjectScopeKanbanPopover", () => {
     const sourceCard = document.querySelector<HTMLElement>(
       '[data-bundle-member-key="local:step48-web"]',
     )!;
+    const sourceLabel = Array.from(sourceCard.querySelectorAll<HTMLElement>("button span")).find(
+      (el) => el.textContent === "Step48 Web",
+    )!;
     const dropZone = document.querySelector<HTMLElement>('[data-other-drop-zone="true"]')!;
-    await expect.element(sourceCard).toBeVisible();
+    await expect.element(sourceLabel).toBeVisible();
     await expect.element(dropZone).toBeVisible();
 
     const dropRect = dropZone.getBoundingClientRect();
-    await pointerDrag(
-      sourceCard,
-      dropRect.left + dropRect.width / 2,
-      dropRect.top + dropRect.height / 2,
-    );
+    const destX = dropRect.left + dropRect.width / 2;
+    const destY = dropRect.top + dropRect.height / 2;
 
+    await startPointerDrag(sourceLabel);
+    await movePointerDrag(destX, destY);
+
+    const ghost = document.querySelector<HTMLElement>('[data-testid="kanban-drag-ghost"]');
+    expect(ghost).not.toBeNull();
+    expect(ghost?.parentElement).toBe(document.body);
+    expect(ghost?.textContent).toContain("Step48 Web");
+    expect(getComputedStyle(ghost!).zIndex).toBe("200");
+
+    await endPointerDrag(destX, destY);
+
+    expect(document.querySelector('[data-testid="kanban-drag-ghost"]')).toBeNull();
     expect(useUiStateStore.getState().projectTagsByKey["local:step48-web"]).toBeUndefined();
     const otherCol = document.querySelector<HTMLElement>('[data-other-col="true"]')!;
     expect(otherCol.textContent).toContain("Step48 Web");
@@ -330,7 +374,7 @@ describe("ProjectScopeKanbanPopover", () => {
     expect(useUiStateStore.getState().projectTagsByKey["local:step48-web"]).toEqual(["Step48"]);
   });
 
-  it("merges two standalone projects on middle drop into a new bundle and opens inline rename", async () => {
+  it("merges two standalone projects on middle drop from inner text into a new bundle and opens inline rename", async () => {
     using stack = new DisposableStack();
     attachAppCss(stack);
     seedKanbanStore(stack);
@@ -338,12 +382,15 @@ describe("ProjectScopeKanbanPopover", () => {
     await using _screen = await render(<KanbanTestHarness initialGroups={defaultGroups()} />);
 
     const alphaCard = document.querySelector<HTMLElement>('[data-other-card-key="local:alpha"]')!;
+    const alphaLabel = Array.from(alphaCard.querySelectorAll<HTMLElement>("button span")).find(
+      (el) => el.textContent === "Alpha",
+    )!;
     const betaCard = document.querySelector<HTMLElement>('[data-other-card-key="local:beta"]')!;
-    await expect.element(alphaCard).toBeVisible();
+    await expect.element(alphaLabel).toBeVisible();
 
     const betaRect = betaCard.getBoundingClientRect();
     await pointerDrag(
-      alphaCard,
+      alphaLabel,
       betaRect.left + betaRect.width / 2,
       betaRect.top + betaRect.height * 0.5,
     );
@@ -438,5 +485,97 @@ describe("ProjectScopeKanbanPopover", () => {
       expect.arrayContaining([expect.objectContaining({ id: "alpha" })]),
       { archived: false },
     );
+  });
+
+  it("expands and collapses bundles immediately on single chevron or title click without collapsing the first bundle", async () => {
+    using stack = new DisposableStack();
+    attachAppCss(stack);
+    seedKanbanStore(stack, { projectBundleExpandedByTag: {} });
+
+    await using _screen = await render(<KanbanTestHarness initialGroups={defaultGroups()} />);
+
+    // Initially only the first bundle (Fleet) is open; Step48 is collapsed.
+    expect(document.querySelector('[data-bundle-member-key="local:fleet-core"]')).not.toBeNull();
+    expect(document.querySelector('[data-bundle-member-key="local:step48-web"]')).toBeNull();
+
+    // Expanding Step48 shows Step48 Web immediately and keeps Fleet open.
+    await userEvent.click(page.getByRole("button", { name: "Expand bundle Step48" }));
+    expect(document.querySelector('[data-bundle-member-key="local:step48-web"]')).not.toBeNull();
+    expect(document.querySelector('[data-bundle-member-key="local:fleet-core"]')).not.toBeNull();
+
+    // Single chevron click collapses Fleet immediately.
+    await userEvent.click(page.getByRole("button", { name: "Collapse bundle Fleet" }));
+    expect(document.querySelector('[data-bundle-member-key="local:fleet-core"]')).toBeNull();
+
+    // Single title click expands Fleet immediately (0ms, no 210ms timer).
+    await userEvent.click(page.getByText("Fleet", { exact: true }));
+    expect(document.querySelector('[data-bundle-member-key="local:fleet-core"]')).not.toBeNull();
+  });
+
+  it("suppresses click selection after drag, cancels cleanly on pointercancel, and selects on plain click", async () => {
+    using stack = new DisposableStack();
+    attachAppCss(stack);
+    seedKanbanStore(stack);
+
+    await using _screen = await render(<KanbanTestHarness initialGroups={defaultGroups()} />);
+
+    const alphaCard = document.querySelector<HTMLElement>('[data-other-card-key="local:alpha"]')!;
+    const alphaButton = alphaCard.querySelector<HTMLElement>("button:not([data-no-drag='true'])")!;
+    const alphaRect = alphaButton.getBoundingClientRect();
+    const startX = alphaRect.left + alphaRect.width / 2;
+    const startY = alphaRect.top + alphaRect.height / 2;
+
+    // Drag past threshold, return over the same card, release pointerup + click: must NOT select/close.
+    await startPointerDrag(alphaButton);
+    await movePointerDrag(startX + 18, startY);
+    await endPointerDrag(startX, startY);
+    await act(async () => {
+      alphaButton.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+
+    const trigger = document.querySelector<HTMLElement>(
+      '[role="combobox"][aria-label="Projects"]',
+    )!;
+    expect(trigger.dataset.scopeKeys).toBe("");
+    expect(document.querySelector('[data-kanban-root="true"]')).not.toBeNull();
+
+    // Active drag interrupted by pointercancel must not move the project or leave ghost open.
+    const step48Card = document.querySelector<HTMLElement>(
+      '[data-bundle-member-key="local:step48-web"]',
+    )!;
+    const step48Button = step48Card.querySelector<HTMLElement>(
+      "button:not([data-no-drag='true'])",
+    )!;
+    const dropZone = document.querySelector<HTMLElement>('[data-other-drop-zone="true"]')!;
+    const dropRect = dropZone.getBoundingClientRect();
+    await startPointerDrag(step48Button);
+    await movePointerDrag(dropRect.left + dropRect.width / 2, dropRect.top + dropRect.height / 2);
+    expect(document.querySelector('[data-testid="kanban-drag-ghost"]')).not.toBeNull();
+    await cancelPointerDrag(dropRect.left + dropRect.width / 2, dropRect.top + dropRect.height / 2);
+    expect(document.querySelector('[data-testid="kanban-drag-ghost"]')).toBeNull();
+    expect(useUiStateStore.getState().projectTagsByKey["local:step48-web"]).toEqual(["Step48"]);
+
+    // The synthetic click above already consumed suppressNextRowClickRef, so a plain click selects & closes.
+    await userEvent.click(alphaButton);
+    expect(trigger.dataset.scopeKeys).toBe("local:alpha");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("reorders bundles via the bundle grip handle", async () => {
+    using stack = new DisposableStack();
+    attachAppCss(stack);
+    seedKanbanStore(stack);
+
+    await using _screen = await render(<KanbanTestHarness initialGroups={defaultGroups()} />);
+
+    const fleetGrip = document.querySelector<HTMLElement>(
+      'button[aria-label="Reorder bundle Fleet"]',
+    )!;
+    const step48Bundle = document.querySelector<HTMLElement>('[data-bundle-tag="Step48"]')!;
+    const step48Rect = step48Bundle.getBoundingClientRect();
+
+    await pointerDrag(fleetGrip, step48Rect.left + step48Rect.width / 2, step48Rect.bottom - 4);
+
+    expect(useUiStateStore.getState().projectBundleOrder).toEqual(["Step48", "Fleet"]);
   });
 });

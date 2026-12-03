@@ -81,22 +81,39 @@ export interface ProjectTagSettingsSnapshot {
   readonly emptyBundles: string[];
 }
 
-export function useProjectTags() {
-  const serverConfigs = useServerConfigs();
-  const tagsByProjectKey = useUiStateStore((store) => store.projectTagsByKey);
-  const autoRules = useUiStateStore((store) => store.projectTagAutoRules);
+interface UseProjectTagsOptions {
+  readonly syncRemote?: boolean;
+}
+
+export function useProjectKanbanBoardState() {
   const bundleOrder = useUiStateStore((store) => store.projectBundleOrder);
   const bundleStyles = useUiStateStore((store) => store.projectBundleStyles);
   const standaloneOrder = useUiStateStore((store) => store.projectStandaloneOrder);
   const bundleMemberOrders = useUiStateStore((store) => store.projectBundleMemberOrders);
   const emptyBundles = useUiStateStore((store) => store.projectEmptyBundles);
   const bundleExpandedByTag = useUiStateStore((store) => store.projectBundleExpandedByTag);
+  const setBundleExpanded = useUiStateStore((store) => store.setProjectBundleExpanded);
+  const setBundlesExpandedBatch = useUiStateStore((store) => store.setProjectBundlesExpandedBatch);
+  return {
+    bundleOrder,
+    bundleStyles,
+    standaloneOrder,
+    bundleMemberOrders,
+    emptyBundles,
+    bundleExpandedByTag,
+    setBundleExpanded,
+    setBundlesExpandedBatch,
+  };
+}
+
+export function useProjectTags(options?: UseProjectTagsOptions) {
+  const shouldSyncRemote = options?.syncRemote !== false;
+  const serverConfigs = useServerConfigs();
+  const tagsByProjectKey = useUiStateStore((store) => store.projectTagsByKey);
+  const autoRules = useUiStateStore((store) => store.projectTagAutoRules);
   const syncedAt = useUiStateStore((store) => store.projectTagSettingsSyncedAt);
   const setProjectTagSettings = useUiStateStore((store) => store.setProjectTagSettings);
   const setProjectBundleExpanded = useUiStateStore((store) => store.setProjectBundleExpanded);
-  const setProjectBundlesExpandedBatch = useUiStateStore(
-    (store) => store.setProjectBundlesExpandedBatch,
-  );
   const renameSidebarExcludedProjectTag = useUiStateStore(
     (store) => store.renameSidebarExcludedProjectTag,
   );
@@ -106,10 +123,12 @@ export function useProjectTags() {
     reportFailure: false,
   });
 
-  const remoteUpdate = resolveRemoteProjectTagSettingsUpdate(
-    [...serverConfigs.values()].map((config) => config.settings?.projectTagSettings),
-    syncedAt,
-  );
+  const remoteUpdate = shouldSyncRemote
+    ? resolveRemoteProjectTagSettingsUpdate(
+        [...serverConfigs.values()].map((config) => config.settings?.projectTagSettings),
+        syncedAt,
+      )
+    : null;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies cross-device project tag settings from connected server settings
   useEffect(() => {
@@ -435,12 +454,6 @@ export function useProjectTags() {
   return {
     tagsByProjectKey,
     autoRules,
-    bundleOrder,
-    bundleStyles,
-    standaloneOrder,
-    bundleMemberOrders,
-    emptyBundles,
-    bundleExpandedByTag,
     captureSnapshot,
     applyTagSettingsSnapshot,
     addProjectTag,
@@ -456,8 +469,6 @@ export function useProjectTags() {
     reorderBundles,
     reorderBundleMembers,
     reorderStandaloneProjects,
-    setBundleExpanded: setProjectBundleExpanded,
-    setBundlesExpandedBatch: setProjectBundlesExpandedBatch,
   };
 }
 

@@ -22,6 +22,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  FilterIcon,
   FolderIcon,
   FolderPlusIcon,
   GripVerticalIcon,
@@ -37,16 +38,18 @@ import {
 } from "lucide-react";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
 } from "react";
+import { createPortal } from "react-dom";
 
 import { cn } from "~/lib/utils";
 import type { useProjectGroupUpdate } from "../../hooks/useProjectGroupUpdate";
-import { useProjectTags } from "../../hooks/useProjectTags";
+import { useProjectKanbanBoardState, useProjectTags } from "../../hooks/useProjectTags";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
@@ -96,28 +99,27 @@ function orderGroupsByKey<T extends { readonly projectKey: string }>(
   });
 }
 
-type ActiveDrag =
+type DragMeta =
   | {
       readonly kind: "project";
       readonly projectKey: string;
       readonly displayName: string;
       readonly group: SidebarProjectSnapshot;
       readonly sourceTag: string | null;
-      readonly startX: number;
-      readonly startY: number;
-      readonly clientX: number;
-      readonly clientY: number;
-      readonly active: boolean;
     }
   | {
       readonly kind: "bundle";
       readonly tag: string;
-      readonly startX: number;
-      readonly startY: number;
-      readonly clientX: number;
-      readonly clientY: number;
-      readonly active: boolean;
     };
+
+type ActiveDragSession = DragMeta & {
+  readonly pointerId: number;
+  readonly startX: number;
+  readonly startY: number;
+  clientX: number;
+  clientY: number;
+  active: boolean;
+};
 
 type DropTarget =
   | { readonly kind: "into-other" }
@@ -159,27 +161,127 @@ interface UndoBannerState {
   readonly undo: () => void | Promise<void>;
 }
 
+const DRAG_ACTIVATION_DISTANCE_PX = 5;
+const HOVER_EXPAND_DELAY_MS = 360;
+const AUTO_SCROLL_EDGE_PX = 36;
+const AUTO_SCROLL_MAX_STEP_PX = 10;
+
+function toDragMeta(session: ActiveDragSession): DragMeta {
+  if (session.kind === "project") {
+    return {
+      kind: "project",
+      projectKey: session.projectKey,
+      displayName: session.displayName,
+      group: session.group,
+      sourceTag: session.sourceTag,
+    };
+  }
+  return { kind: "bundle", tag: session.tag };
+}
+
+function sameDropTarget(left: DropTarget | null, right: DropTarget | null): boolean {
+  if (left === right) return true;
+  if (left === null || right === null) return false;
+  if (left.kind !== right.kind) return false;
+  switch (left.kind) {
+    case "into-other":
+    case "new-bundle":
+      return true;
+    case "merge-standalone":
+      return right.kind === "merge-standalone" && left.targetKey === right.targetKey;
+    case "into-bundle":
+      return (
+        right.kind === "into-bundle" &&
+        left.targetTag.toLowerCase() === right.targetTag.toLowerCase()
+      );
+    case "reorder-standalone":
+      return (
+        right.kind === "reorder-standalone" &&
+        left.targetKey === right.targetKey &&
+        left.position === right.position &&
+        left.fromBundle === right.fromBundle
+      );
+    case "reorder-member":
+      return (
+        right.kind === "reorder-member" &&
+        left.targetTag.toLowerCase() === right.targetTag.toLowerCase() &&
+        left.targetKey === right.targetKey &&
+        left.position === right.position
+      );
+    case "reorder-bundle":
+      return (
+        right.kind === "reorder-bundle" &&
+        left.targetTag.toLowerCase() === right.targetTag.toLowerCase() &&
+        left.position === right.position
+      );
+  }
+}
+
 function pointInRect(x: number, y: number, rect: DOMRect): boolean {
   return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+}
+
+function findNearestGapTarget(
+  clientY: number,
+  elements: readonly HTMLElement[],
+  getKey: (el: HTMLElement) => string | null,
+): { readonly key: string; readonly position: "before" | "after" } | null {
+  let best: { key: string; position: "before" | "after"; dist: number } | null = null;
+  for (const el of elements) {
+    const key = getKey(el);
+    if (!key) continue;
+    const rect = el.getBoundingClientRect();
+    if (clientY <= rect.top) {
+      const dist = rect.top - clientY;
+      if (!best || dist < best.dist) {
+        best = { key, position: "before", dist };
+      }
+    } else if (clientY >= rect.bottom) {
+      const dist = clientY - rect.bottom;
+      if (!best || dist < best.dist) {
+        best = { key, position: "after", dist };
+      }
+    }
+  }
+  return best ? { key: best.key, position: best.position } : null;
 }
 
 function hitTestDrag(
   clientX: number,
   clientY: number,
-  drag: ActiveDrag,
+  drag: ActiveDragSession,
   root: HTMLElement | null,
+  scrollContainer: HTMLElement | null,
 ): DropTarget | null {
   if (!root || !drag.active) return null;
+
+  // Clip hit-testing to the visible scroll viewport so scrolled-out items cannot accept drops.
+  if (scrollContainer && !pointInRect(clientX, clientY, scrollContainer.getBoundingClientRect())) {
+    return null;
+  }
 
   if (drag.kind === "bundle") {
     const bundleEls = Array.from(root.querySelectorAll<HTMLElement>("[data-bundle-tag]"));
     for (const el of bundleEls) {
       const targetTag = el.dataset.bundleTag;
-      if (!targetTag || targetTag.toLowerCase() === drag.tag.toLowerCase()) continue;
+      if (!targetTag) continue;
       const rect = el.getBoundingClientRect();
       if (pointInRect(clientX, clientY, rect)) {
+        if (targetTag.toLowerCase() === drag.tag.toLowerCase()) {
+          return null;
+        }
         const position = clientY < rect.top + rect.height / 2 ? "before" : "after";
         return { kind: "reorder-bundle", targetTag, position };
+      }
+    }
+    const bundlesListEl = root.querySelector<HTMLElement>("[data-bundles-list='true']");
+    if (bundlesListEl && pointInRect(clientX, clientY, bundlesListEl.getBoundingClientRect())) {
+      const nearest = findNearestGapTarget(clientY, bundleEls, (el) => {
+        const targetTag = el.dataset.bundleTag;
+        return targetTag && targetTag.toLowerCase() !== drag.tag.toLowerCase() ? targetTag : null;
+      });
+      if (nearest) {
+        return { kind: "reorder-bundle", targetTag: nearest.key, position: nearest.position };
       }
     }
     return null;
@@ -199,9 +301,10 @@ function hitTestDrag(
     if (pointInRect(clientX, clientY, colRect)) {
       for (const cardEl of otherCardEls) {
         const targetKey = cardEl.dataset.otherCardKey;
-        if (!targetKey || targetKey === drag.projectKey) continue;
+        if (!targetKey) continue;
         const rect = cardEl.getBoundingClientRect();
         if (pointInRect(clientX, clientY, rect)) {
+          if (targetKey === drag.projectKey) return { kind: "into-other" };
           const ratio = (clientY - rect.top) / Math.max(1, rect.height);
           if (ratio < 0.3) {
             return {
@@ -221,6 +324,21 @@ function hitTestDrag(
           }
         }
       }
+      const otherListEl = otherColEl.querySelector<HTMLElement>("[data-other-list='true']");
+      if (otherListEl && pointInRect(clientX, clientY, otherListEl.getBoundingClientRect())) {
+        const nearest = findNearestGapTarget(clientY, otherCardEls, (el) => {
+          const key = el.dataset.otherCardKey;
+          return key && key !== drag.projectKey ? key : null;
+        });
+        if (nearest) {
+          return {
+            kind: "reorder-standalone",
+            targetKey: nearest.key,
+            position: nearest.position,
+            fromBundle: true,
+          };
+        }
+      }
       return { kind: "into-other" };
     }
   }
@@ -228,9 +346,10 @@ function hitTestDrag(
   if (drag.sourceTag === null) {
     for (const cardEl of otherCardEls) {
       const targetKey = cardEl.dataset.otherCardKey;
-      if (!targetKey || targetKey === drag.projectKey) continue;
+      if (!targetKey) continue;
       const rect = cardEl.getBoundingClientRect();
       if (pointInRect(clientX, clientY, rect)) {
+        if (targetKey === drag.projectKey) return null;
         const ratio = (clientY - rect.top) / Math.max(1, rect.height);
         if (ratio < 0.28) {
           return {
@@ -249,6 +368,21 @@ function hitTestDrag(
           };
         }
         return { kind: "merge-standalone", targetKey };
+      }
+    }
+    const otherListEl = root.querySelector<HTMLElement>("[data-other-list='true']");
+    if (otherListEl && pointInRect(clientX, clientY, otherListEl.getBoundingClientRect())) {
+      const nearest = findNearestGapTarget(clientY, otherCardEls, (el) => {
+        const key = el.dataset.otherCardKey;
+        return key && key !== drag.projectKey ? key : null;
+      });
+      if (nearest) {
+        return {
+          kind: "reorder-standalone",
+          targetKey: nearest.key,
+          position: nearest.position,
+          fromBundle: false,
+        };
       }
     }
   }
@@ -275,6 +409,26 @@ function hitTestDrag(
         }
         const position = clientY < rect.top + rect.height / 2 ? "before" : "after";
         return { kind: "reorder-member", targetTag, targetKey, position };
+      }
+    }
+
+    const membersListEl = bundleEl.querySelector<HTMLElement>("[data-bundle-members='true']");
+    if (membersListEl && pointInRect(clientX, clientY, membersListEl.getBoundingClientRect())) {
+      const nearest = findNearestGapTarget(clientY, memberEls, (el) => {
+        const key = el.dataset.bundleMemberKey;
+        if (!key) return null;
+        if (key === drag.projectKey && drag.sourceTag?.toLowerCase() === targetTag.toLowerCase()) {
+          return null;
+        }
+        return key;
+      });
+      if (nearest) {
+        return {
+          kind: "reorder-member",
+          targetTag,
+          targetKey: nearest.key,
+          position: nearest.position,
+        };
       }
     }
 
@@ -330,16 +484,25 @@ export interface ProjectScopeKanbanPopoverProps {
 }
 
 export function ProjectScopeKanbanPopover(props: ProjectScopeKanbanPopoverProps) {
+  return (
+    <Popover open={props.open} onOpenChange={props.onOpenChange}>
+      <PopoverTrigger render={props.trigger} />
+      <PopoverPopup
+        align="start"
+        padding="none"
+        className="w-[min(44rem,var(--available-width))] max-w-[calc(100vw-1.5rem)] overflow-visible"
+      >
+        <ProjectScopeKanbanContent {...props} />
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
   const gt = useGT();
   const {
     tagsByProjectKey,
     autoRules,
-    bundleOrder,
-    bundleStyles,
-    standaloneOrder,
-    bundleMemberOrders,
-    emptyBundles,
-    bundleExpandedByTag,
     captureSnapshot,
     applyTagSettingsSnapshot,
     addProjectTag,
@@ -354,25 +517,83 @@ export function ProjectScopeKanbanPopover(props: ProjectScopeKanbanPopoverProps)
     reorderBundles,
     reorderBundleMembers,
     reorderStandaloneProjects,
+  } = useProjectTags({ syncRemote: false });
+
+  const {
+    bundleOrder,
+    bundleStyles,
+    standaloneOrder,
+    bundleMemberOrders,
+    emptyBundles,
+    bundleExpandedByTag,
     setBundleExpanded,
-  } = useProjectTags();
+    setBundlesExpandedBatch,
+  } = useProjectKanbanBoardState();
 
   const kanbanRootRef = useRef<HTMLDivElement | null>(null);
-  const titleClickTimerRef = useRef<number | null>(null);
-  const lastTitleTapRef = useRef<{ tag: string; at: number } | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const dragGhostRef = useRef<HTMLDivElement | null>(null);
+  const preDoubleClickToggleRef = useRef<{
+    tag: string;
+    wasExpanded: boolean;
+    timer: number;
+  } | null>(null);
   const collapsedHoverTimerRef = useRef<{ tag: string; timer: number } | null>(null);
   const undoTimerRef = useRef<number | null>(null);
   const suppressRowClickTimerRef = useRef<number | null>(null);
   const suppressNextRowClickRef = useRef(false);
+  const activeDragRef = useRef<ActiveDragSession | null>(null);
+  const dropTargetRef = useRef<DropTarget | null>(null);
+  const altHeldRef = useRef(false);
+  const latestPointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const autoScrollRafRef = useRef<number | null>(null);
+  const savedBodyStyleRef = useRef<{ userSelect: string; cursor: string } | null>(null);
 
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [renamingTag, setRenamingTag] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [undoBanner, setUndoBanner] = useState<UndoBannerState | null>(null);
-  const [dragState, setDragState] = useState<ActiveDrag | null>(null);
+  const [dragSessionActive, setDragSessionActive] = useState(false);
+  const [activeDragVisual, setActiveDragVisual] = useState<DragMeta | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
   const [altHeld, setAltHeld] = useState(false);
+
+  const clearPreDoubleClickToggle = useStableCallback(() => {
+    if (preDoubleClickToggleRef.current !== null) {
+      window.clearTimeout(preDoubleClickToggleRef.current.timer);
+      preDoubleClickToggleRef.current = null;
+    }
+  });
+
+  const clearHoverExpandTimer = useStableCallback(() => {
+    if (collapsedHoverTimerRef.current !== null) {
+      window.clearTimeout(collapsedHoverTimerRef.current.timer);
+      collapsedHoverTimerRef.current = null;
+    }
+  });
+
+  const stopAutoScroll = useStableCallback(() => {
+    if (autoScrollRafRef.current !== null) {
+      window.cancelAnimationFrame(autoScrollRafRef.current);
+      autoScrollRafRef.current = null;
+    }
+  });
+
+  const restoreBodyDragStyles = useStableCallback(() => {
+    const saved = savedBodyStyleRef.current;
+    if (!saved) return;
+    document.body.style.userSelect = saved.userSelect;
+    document.body.style.cursor = saved.cursor;
+    savedBodyStyleRef.current = null;
+  });
+
+  const closePopover = () => {
+    setEditor(null);
+    setRenamingTag(null);
+    clearPreDoubleClickToggle();
+    props.onOpenChange(false);
+  };
 
   const showUndo = (message: string, undo: () => void | Promise<void>) => {
     if (undoTimerRef.current !== null) {
@@ -385,40 +606,28 @@ export function ProjectScopeKanbanPopover(props: ProjectScopeKanbanPopoverProps)
     }, 6000);
   };
 
-  const clearHoverExpandTimer = useStableCallback(() => {
-    if (collapsedHoverTimerRef.current !== null) {
-      window.clearTimeout(collapsedHoverTimerRef.current.timer);
-      collapsedHoverTimerRef.current = null;
-    }
-  });
-
-  const handleOpenChange = (nextOpen: boolean) => {
-    props.onOpenChange(nextOpen);
-    if (!nextOpen) {
-      setEditor(null);
-      setRenamingTag(null);
-      setDragState(null);
-      setDropTarget(null);
-      setAltHeld(false);
-      clearHoverExpandTimer();
-      if (titleClickTimerRef.current !== null) {
-        window.clearTimeout(titleClickTimerRef.current);
-        titleClickTimerRef.current = null;
-      }
-    }
-  };
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears pending timers when the popover unmounts
+  // Suppress macOS Force Click Look Up / Dictionary popups over draggable cards and headers.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers Force Click prevention and clears timers/styles on unmount
   useEffect(() => {
+    const rootEl = kanbanRootRef.current;
+    const handleForceWillBegin = (event: Event) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea")) return;
+      event.preventDefault();
+    };
+    rootEl?.addEventListener("webkitmouseforcewillbegin", handleForceWillBegin);
     return () => {
+      rootEl?.removeEventListener("webkitmouseforcewillbegin", handleForceWillBegin);
+      stopAutoScroll();
       clearHoverExpandTimer();
-      if (titleClickTimerRef.current !== null) window.clearTimeout(titleClickTimerRef.current);
+      clearPreDoubleClickToggle();
+      restoreBodyDragStyles();
       if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
       if (suppressRowClickTimerRef.current !== null) {
         window.clearTimeout(suppressRowClickTimerRef.current);
       }
     };
-  }, [clearHoverExpandTimer]);
+  }, [clearHoverExpandTimer, clearPreDoubleClickToggle, restoreBodyDragStyles, stopAutoScroll]);
 
   const trimmedQuery = props.query.trim();
   const isSearching = trimmedQuery.length > 0;
@@ -496,7 +705,6 @@ export function ProjectScopeKanbanPopover(props: ProjectScopeKanbanPopoverProps)
   })();
 
   const visibleStandaloneGroups = standaloneGroupsAll.filter(projectMatchesVisibleFilters);
-
   const standaloneOrderKeys = standaloneGroupsAll.map((group) => group.projectKey);
 
   const visibleBundles = sortedAllBundles
@@ -536,15 +744,33 @@ export function ProjectScopeKanbanPopover(props: ProjectScopeKanbanPopoverProps)
     (group) => group.pinned && projectMatchesVisibleFilters(group),
   );
 
+  // Plain render-time helper so expanding/collapsing updates on the exact same commit.
   const hasAnyExplicitExpansion = Object.keys(bundleExpandedByTag).length > 0;
-  const isBundleExpanded = useStableCallback((tag: string, index: number) => {
+  const getBundleExpanded = (tag: string, index: number): boolean => {
     if (isSearching || renamingTag?.toLowerCase() === tag.toLowerCase()) return true;
     const stored = bundleExpandedByTag[tag.toLowerCase()];
     if (stored !== undefined) return stored;
     const summary = sortedAllBundles.find((item) => item.tag.toLowerCase() === tag.toLowerCase());
     if (summary?.projectKeys.some((key) => props.projectScopeKeys.includes(key))) return true;
     return !hasAnyExplicitExpansion && index === 0;
-  });
+  };
+
+  const toggleBundleExpanded = (tag: string, currentlyExpanded: boolean) => {
+    const firstVisibleTag = visibleBundles[0]?.summary.tag;
+    if (
+      !hasAnyExplicitExpansion &&
+      firstVisibleTag &&
+      firstVisibleTag.toLowerCase() !== tag.toLowerCase() &&
+      bundleExpandedByTag[firstVisibleTag.toLowerCase()] === undefined
+    ) {
+      setBundlesExpandedBatch([
+        [firstVisibleTag, true],
+        [tag, !currentlyExpanded],
+      ]);
+      return;
+    }
+    setBundleExpanded(tag, !currentlyExpanded);
+  };
 
   const commitInlineRename = (oldTag: string) => {
     const next = renameDraft.trim();
@@ -607,7 +833,7 @@ export function ProjectScopeKanbanPopover(props: ProjectScopeKanbanPopoverProps)
   };
 
   const executeDrop = useStableCallback(
-    (drag: ActiveDrag, target: DropTarget | null, copyRequested: boolean) => {
+    (drag: ActiveDragSession, target: DropTarget | null, copyRequested: boolean) => {
       if (!target || !drag.active) return;
       const snapshot = captureSnapshot();
 
@@ -760,47 +986,53 @@ export function ProjectScopeKanbanPopover(props: ProjectScopeKanbanPopoverProps)
     },
   );
 
-  // Track active pointer drag across window so drags leaving a column resolve accurately.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes window pointer/keyboard events during active Kanban drag
+  const isBundleExpandedForEvent = useStableCallback(getBundleExpanded);
+  const getVisibleBundleIndex = useStableCallback((tag: string) =>
+    visibleBundles.findIndex((entry) => entry.summary.tag.toLowerCase() === tag.toLowerCase()),
+  );
+  const setBundleExpandedForEvent = useStableCallback(setBundleExpanded);
+
+  // Position the portaled drag ghost synchronously at the initial active pointer position.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sets initial ghost transform once without storing cursor coords in React state
+  useLayoutEffect(() => {
+    const el = dragGhostRef.current;
+    if (!el || !activeDragVisual) return;
+    el.style.transform = `translate3d(${latestPointerRef.current.x + 14}px, ${latestPointerRef.current.y + 14}px, 0)`;
+  }, [activeDragVisual]);
+
+  // Subscribe once per drag gesture; mutable refs prevent per-pixel listener teardown and fast-drag races.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- attaches window drag/cancel/keyboard listeners for the active gesture
   useEffect(() => {
-    if (!dragState) return;
+    if (!dragSessionActive) return;
 
-    const handlePointerMove = (event: PointerEvent) => {
-      const dx = event.clientX - dragState.startX;
-      const dy = event.clientY - dragState.startY;
-      const movedEnough = dragState.active || Math.hypot(dx, dy) >= 5;
-      setAltHeld(event.altKey);
-
-      const nextDrag: ActiveDrag = {
-        ...dragState,
-        clientX: event.clientX,
-        clientY: event.clientY,
-        active: movedEnough,
-      };
-      setDragState(nextDrag);
-
-      if (!movedEnough) return;
-
-      const hit = hitTestDrag(event.clientX, event.clientY, nextDrag, kanbanRootRef.current);
-      setDropTarget(hit);
+    const updateHitAndHover = (clientX: number, clientY: number, drag: ActiveDragSession) => {
+      const hit = hitTestDrag(
+        clientX,
+        clientY,
+        drag,
+        kanbanRootRef.current,
+        scrollContainerRef.current,
+      );
+      if (!sameDropTarget(dropTargetRef.current, hit)) {
+        dropTargetRef.current = hit;
+        setDropTarget(hit);
+      }
 
       if (
-        nextDrag.kind === "project" &&
+        drag.kind === "project" &&
         hit &&
         (hit.kind === "into-bundle" || hit.kind === "reorder-member")
       ) {
         const targetTag = hit.targetTag;
-        const bundleIndex = visibleBundles.findIndex(
-          (entry) => entry.summary.tag.toLowerCase() === targetTag.toLowerCase(),
-        );
-        const collapsed = bundleIndex >= 0 && !isBundleExpanded(targetTag, bundleIndex);
+        const bundleIndex = getVisibleBundleIndex(targetTag);
+        const collapsed = bundleIndex >= 0 && !isBundleExpandedForEvent(targetTag, bundleIndex);
         if (collapsed) {
           if (collapsedHoverTimerRef.current?.tag.toLowerCase() !== targetTag.toLowerCase()) {
             clearHoverExpandTimer();
             const timer = window.setTimeout(() => {
-              setBundleExpanded(targetTag, true);
+              setBundleExpandedForEvent(targetTag, true);
               collapsedHoverTimerRef.current = null;
-            }, 440);
+            }, HOVER_EXPAND_DELAY_MS);
             collapsedHoverTimerRef.current = { tag: targetTag, timer };
           }
         } else {
@@ -811,9 +1043,115 @@ export function ProjectScopeKanbanPopover(props: ProjectScopeKanbanPopoverProps)
       }
     };
 
-    const handlePointerUp = (event: PointerEvent) => {
+    const runAutoScrollFrame = () => {
+      autoScrollRafRef.current = null;
+      const current = activeDragRef.current;
+      const scroller = scrollContainerRef.current;
+      if (!current?.active || !scroller) return;
+
+      const rect = scroller.getBoundingClientRect();
+      const { x, y } = latestPointerRef.current;
+      if (x < rect.left || x > rect.right) return;
+
+      let deltaY = 0;
+      if (y >= rect.top && y < rect.top + AUTO_SCROLL_EDGE_PX) {
+        const intensity = 1 - (y - rect.top) / AUTO_SCROLL_EDGE_PX;
+        deltaY = -Math.max(1, Math.round(intensity * AUTO_SCROLL_MAX_STEP_PX));
+      } else if (y <= rect.bottom && y > rect.bottom - AUTO_SCROLL_EDGE_PX) {
+        const intensity = 1 - (rect.bottom - y) / AUTO_SCROLL_EDGE_PX;
+        deltaY = Math.max(1, Math.round(intensity * AUTO_SCROLL_MAX_STEP_PX));
+      }
+
+      if (deltaY === 0) return;
+      const prevScrollTop = scroller.scrollTop;
+      scroller.scrollTop += deltaY;
+      if (scroller.scrollTop !== prevScrollTop) {
+        updateHitAndHover(x, y, current);
+      }
+      autoScrollRafRef.current = window.requestAnimationFrame(runAutoScrollFrame);
+    };
+
+    const scheduleAutoScrollIfNeeded = (x: number, y: number) => {
+      const scroller = scrollContainerRef.current;
+      if (!scroller) {
+        stopAutoScroll();
+        return;
+      }
+      const rect = scroller.getBoundingClientRect();
+      const inEdge =
+        x >= rect.left &&
+        x <= rect.right &&
+        ((y >= rect.top && y < rect.top + AUTO_SCROLL_EDGE_PX) ||
+          (y <= rect.bottom && y > rect.bottom - AUTO_SCROLL_EDGE_PX));
+      if (!inEdge) {
+        stopAutoScroll();
+        return;
+      }
+      if (autoScrollRafRef.current === null) {
+        autoScrollRafRef.current = window.requestAnimationFrame(runAutoScrollFrame);
+      }
+    };
+
+    const teardownDrag = () => {
+      stopAutoScroll();
       clearHoverExpandTimer();
-      if (dragState.active) {
+      restoreBodyDragStyles();
+      activeDragRef.current = null;
+      dropTargetRef.current = null;
+      altHeldRef.current = false;
+      setActiveDragVisual(null);
+      setDropTarget(null);
+      setAltHeld(false);
+      setDragSessionActive(false);
+    };
+
+    const handlePointerMove = (event: PointerEvent) => {
+      const current = activeDragRef.current;
+      if (!current || event.pointerId !== current.pointerId) return;
+
+      latestPointerRef.current = { x: event.clientX, y: event.clientY };
+      const dx = event.clientX - current.startX;
+      const dy = event.clientY - current.startY;
+      const movedEnough = current.active || Math.hypot(dx, dy) >= DRAG_ACTIVATION_DISTANCE_PX;
+
+      current.clientX = event.clientX;
+      current.clientY = event.clientY;
+      if (!movedEnough) return;
+
+      if (!current.active) {
+        current.active = true;
+        window.getSelection()?.removeAllRanges();
+        if (!savedBodyStyleRef.current) {
+          savedBodyStyleRef.current = {
+            userSelect: document.body.style.userSelect,
+            cursor: document.body.style.cursor,
+          };
+          document.body.style.userSelect = "none";
+          document.body.style.cursor = "grabbing";
+        }
+        setActiveDragVisual(toDragMeta(current));
+      }
+
+      event.preventDefault();
+
+      if (dragGhostRef.current) {
+        dragGhostRef.current.style.transform = `translate3d(${event.clientX + 14}px, ${event.clientY + 14}px, 0)`;
+      }
+
+      if (altHeldRef.current !== event.altKey) {
+        altHeldRef.current = event.altKey;
+        setAltHeld(event.altKey);
+      }
+
+      updateHitAndHover(event.clientX, event.clientY, current);
+      scheduleAutoScrollIfNeeded(event.clientX, event.clientY);
+    };
+
+    const handlePointerUp = (event: PointerEvent) => {
+      const current = activeDragRef.current;
+      if (!current || event.pointerId !== current.pointerId) return;
+
+      if (current.active) {
         suppressNextRowClickRef.current = true;
         if (suppressRowClickTimerRef.current !== null) {
           window.clearTimeout(suppressRowClickTimerRef.current);
@@ -821,50 +1159,76 @@ export function ProjectScopeKanbanPopover(props: ProjectScopeKanbanPopoverProps)
         suppressRowClickTimerRef.current = window.setTimeout(() => {
           suppressRowClickTimerRef.current = null;
           suppressNextRowClickRef.current = false;
-        }, 180);
+        }, 120);
         const finalHit = hitTestDrag(
           event.clientX,
           event.clientY,
-          dragState,
+          current,
           kanbanRootRef.current,
+          scrollContainerRef.current,
         );
-        executeDrop(dragState, finalHit, event.altKey);
+        executeDrop(current, finalHit, event.altKey);
       }
-      setDragState(null);
-      setDropTarget(null);
-      setAltHeld(false);
+      teardownDrag();
+    };
+
+    const handlePointerCancel = (event: PointerEvent) => {
+      const current = activeDragRef.current;
+      if (!current || event.pointerId !== current.pointerId) return;
+      teardownDrag();
+    };
+
+    const handleWindowBlur = () => {
+      teardownDrag();
     };
 
     const handleKeyChange = (event: KeyboardEvent) => {
-      setAltHeld(event.altKey);
+      const current = activeDragRef.current;
+      if (current?.active && altHeldRef.current !== event.altKey) {
+        altHeldRef.current = event.altKey;
+        setAltHeld(event.altKey);
+      }
       if (event.key === "Escape") {
-        clearHoverExpandTimer();
-        setDragState(null);
-        setDropTarget(null);
-        setAltHeld(false);
+        if (current?.active) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        teardownDrag();
       }
     };
 
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp);
-    window.addEventListener("pointercancel", handlePointerUp);
-    window.addEventListener("keydown", handleKeyChange);
+    window.addEventListener("pointercancel", handlePointerCancel);
+    window.addEventListener("blur", handleWindowBlur);
+    window.addEventListener("keydown", handleKeyChange, true);
     window.addEventListener("keyup", handleKeyChange);
     return () => {
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
-      window.removeEventListener("pointercancel", handlePointerUp);
-      window.removeEventListener("keydown", handleKeyChange);
+      window.removeEventListener("pointercancel", handlePointerCancel);
+      window.removeEventListener("blur", handleWindowBlur);
+      window.removeEventListener("keydown", handleKeyChange, true);
       window.removeEventListener("keyup", handleKeyChange);
+      stopAutoScroll();
+      restoreBodyDragStyles();
     };
   }, [
-    dragState,
-    executeDrop,
-    visibleBundles,
-    isBundleExpanded,
-    setBundleExpanded,
     clearHoverExpandTimer,
+    dragSessionActive,
+    executeDrop,
+    getVisibleBundleIndex,
+    isBundleExpandedForEvent,
+    restoreBodyDragStyles,
+    setBundleExpandedForEvent,
+    stopAutoScroll,
   ]);
+
+  const beginDragSession = (session: ActiveDragSession) => {
+    activeDragRef.current = session;
+    latestPointerRef.current = { x: session.clientX, y: session.clientY };
+    setDragSessionActive(true);
+  };
 
   const startProjectPointerDrag = (
     event: ReactPointerEvent<HTMLElement>,
@@ -873,28 +1237,33 @@ export function ProjectScopeKanbanPopover(props: ProjectScopeKanbanPopoverProps)
   ) => {
     if (event.button !== 0 || group.isScratch) return;
     const target = event.target as HTMLElement | null;
-    if (target?.closest("button, input, [data-no-drag='true']")) return;
-    setDragState({
+    if (target?.closest("input, textarea, [data-no-drag='true']")) return;
+    altHeldRef.current = event.altKey;
+    setAltHeld(event.altKey);
+    beginDragSession({
       kind: "project",
       projectKey: group.projectKey,
       displayName: group.displayName,
       group,
       sourceTag,
+      pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
       clientX: event.clientX,
       clientY: event.clientY,
       active: false,
     });
-    setAltHeld(event.altKey);
   };
 
   const startBundlePointerDrag = (event: ReactPointerEvent<HTMLElement>, tag: string) => {
     if (event.button !== 0) return;
     event.stopPropagation();
-    setDragState({
+    altHeldRef.current = false;
+    setAltHeld(false);
+    beginDragSession({
       kind: "bundle",
       tag,
+      pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
       clientX: event.clientX,
@@ -944,12 +1313,12 @@ export function ProjectScopeKanbanPopover(props: ProjectScopeKanbanPopoverProps)
       props.onOpenProjectSettings(event, group);
       return;
     }
-    if (event.shiftKey || event.metaKey || event.ctrlKey) {
+    if (event.shiftKey) {
       props.onToggleProjectScopeKey(group.projectKey);
       return;
     }
     props.onSetProjectScopeKeys([group.projectKey]);
-    handleOpenChange(false);
+    closePopover();
   };
 
   const isAllProjectsSelected =
@@ -958,9 +1327,8 @@ export function ProjectScopeKanbanPopover(props: ProjectScopeKanbanPopoverProps)
     props.excludedProjectTags.length === 0;
 
   const isOtherColDropHighlighted =
-    dragState?.active === true &&
-    dragState.kind === "project" &&
-    dragState.sourceTag !== null &&
+    activeDragVisual?.kind === "project" &&
+    activeDragVisual.sourceTag !== null &&
     (dropTarget?.kind === "into-other" ||
       (dropTarget?.kind === "reorder-standalone" && dropTarget.fromBundle));
 
@@ -1009,18 +1377,19 @@ export function ProjectScopeKanbanPopover(props: ProjectScopeKanbanPopoverProps)
         data-proj-card="true"
         data-other-card-key={sourceTag === null && !group.isScratch ? group.projectKey : undefined}
         data-bundle-member-key={sourceTag !== null ? group.projectKey : undefined}
+        draggable={false}
+        onDragStart={(event) => event.preventDefault()}
         onPointerDown={(event) => startProjectPointerDrag(event, group, sourceTag)}
         className={cn(
-          "group/pcard relative flex items-center gap-2 rounded-md border px-2 py-1.5 text-left transition-colors",
+          "group/pcard relative flex select-none items-center gap-1.5 rounded-md border px-2 py-1.5 text-left transition-colors",
           !group.isScratch && "cursor-grab active:cursor-grabbing",
           isSelected
             ? "border-primary/50 bg-accent/80 text-accent-foreground"
             : "border-border/60 bg-background/80 hover:border-border hover:bg-accent/50",
           isMergeTarget && "border-primary bg-primary/10 ring-2 ring-primary/40",
-          dragState?.active &&
-            dragState.kind === "project" &&
-            dragState.projectKey === group.projectKey &&
-            dragState.sourceTag === sourceTag &&
+          activeDragVisual?.kind === "project" &&
+            activeDragVisual.projectKey === group.projectKey &&
+            activeDragVisual.sourceTag === sourceTag &&
             "opacity-45",
         )}
       >
@@ -1029,6 +1398,13 @@ export function ProjectScopeKanbanPopover(props: ProjectScopeKanbanPopoverProps)
         ) : null}
         {insertSide === "after" ? (
           <div className="pointer-events-none absolute inset-x-1 -bottom-1 h-0.5 rounded-full bg-primary" />
+        ) : null}
+
+        {!group.isScratch ? (
+          <GripVerticalIcon
+            aria-hidden="true"
+            className="size-3 shrink-0 text-muted-foreground/35 transition-colors group-hover/pcard:text-muted-foreground/80"
+          />
         ) : null}
 
         {group.isScratch ? (
@@ -1052,7 +1428,12 @@ export function ProjectScopeKanbanPopover(props: ProjectScopeKanbanPopoverProps)
 
         <button
           type="button"
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+          draggable={false}
+          onDragStart={(event) => event.preventDefault()}
+          className={cn(
+            "flex min-w-0 flex-1 select-none items-center gap-1.5 text-left",
+            group.isScratch ? "cursor-pointer" : "cursor-grab active:cursor-grabbing",
+          )}
           onClick={(event) => handleSelectProject(event, group)}
           onContextMenu={(event) => {
             event.preventDefault();
@@ -1173,736 +1554,763 @@ export function ProjectScopeKanbanPopover(props: ProjectScopeKanbanPopoverProps)
   };
 
   return (
-    <Popover open={props.open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger render={props.trigger} />
-      <PopoverPopup
-        align="start"
-        padding="none"
-        className="w-[min(44rem,var(--available-width))] max-w-[calc(100vw-1.5rem)] overflow-visible"
+    <>
+      <div
+        ref={kanbanRootRef}
+        data-kanban-root="true"
+        onClickCapture={(event) => {
+          if (!suppressNextRowClickRef.current) return;
+          const target = event.target as HTMLElement | null;
+          if (
+            !target?.closest("[data-proj-card='true']") ||
+            target.closest("[data-no-drag='true']")
+          ) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          suppressNextRowClickRef.current = false;
+        }}
+        className={cn(
+          "relative flex max-h-[min(80vh,43rem)] flex-col overflow-hidden rounded-[inherit]",
+          activeDragVisual !== null && "cursor-grabbing select-none",
+        )}
       >
-        <div
-          ref={kanbanRootRef}
-          data-kanban-root="true"
-          className="relative flex max-h-[min(80vh,43rem)] flex-col overflow-hidden rounded-[inherit]"
-        >
-          {/* Top header: search + Active only + Add project */}
-          <div className="flex flex-wrap items-center gap-2 border-b border-border/70 px-3 py-2.5">
-            <div className="flex h-8 min-w-44 flex-1 items-center gap-1.5 rounded-md border border-input bg-background px-2.5">
-              <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
-              <div className="min-w-0 flex-1">
-                <Input
-                  autoFocus
-                  unstyled
-                  size="sm"
-                  value={props.query}
-                  placeholder={gt("Search projects...")}
-                  aria-label={gt("Search projects")}
-                  onChange={(event) => props.onQueryChange(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      if (editor !== null) {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        setEditor(null);
-                        return;
-                      }
-                      if (renamingTag !== null) {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        setRenamingTag(null);
-                        return;
-                      }
-                      if (props.query.length > 0) {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        props.onQueryChange("");
-                      }
+        {/* Top header: search + Active only + Add project */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-border/70 px-3 py-2.5">
+          <div className="flex h-8 min-w-44 flex-1 items-center gap-1.5 rounded-md border border-input bg-background px-2.5">
+            <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            <div className="min-w-0 flex-1">
+              <Input
+                autoFocus
+                unstyled
+                size="sm"
+                value={props.query}
+                placeholder={gt("Search projects...")}
+                aria-label={gt("Search projects")}
+                onChange={(event) => props.onQueryChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    if (editor !== null) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setEditor(null);
+                      return;
                     }
-                  }}
-                />
-              </div>
-              {props.query.length > 0 ? (
-                <button
-                  type="button"
-                  aria-label={gt("Clear search")}
-                  className="inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-                  onClick={() => props.onQueryChange("")}
-                >
-                  <XIcon className="size-3" />
-                </button>
-              ) : null}
+                    if (renamingTag !== null) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setRenamingTag(null);
+                      return;
+                    }
+                    if (props.query.length > 0) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      props.onQueryChange("");
+                    }
+                  }
+                }}
+              />
             </div>
-
-            {props.hasSettledOnlyProjects || props.activeOnly ? (
+            {props.query.length > 0 ? (
               <button
                 type="button"
-                aria-pressed={props.activeOnly}
-                className={cn(
-                  "inline-flex h-7 cursor-pointer items-center rounded-md border px-2 text-2xs font-medium transition-colors",
-                  props.activeOnly
-                    ? "border-primary bg-primary/12 text-foreground"
-                    : "border-border bg-secondary/70 text-muted-foreground hover:border-ring hover:text-foreground",
-                )}
-                onClick={props.onToggleActiveOnly}
+                aria-label={gt("Clear search")}
+                className="inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+                onClick={() => props.onQueryChange("")}
               >
-                {gt("Active only")}
+                <XIcon className="size-3" />
               </button>
             ) : null}
-
-            <Button
-              size="xs"
-              variant="outline"
-              type="button"
-              onClick={() => {
-                handleOpenChange(false);
-                props.onOpenAddProject();
-              }}
-            >
-              <FolderPlusIcon />
-              <span>{gt("Add project")}</span>
-            </Button>
           </div>
 
-          {/* Suggested bundle detection banner */}
-          {props.showSuggestBanner ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-primary/5 px-3 py-2 text-xs">
-              <div className="flex min-w-0 items-center gap-1.5 text-foreground">
-                <TagIcon className="size-3.5 shrink-0 text-primary" />
-                <span className="truncate">
-                  {gt("Suggested bundles: {bundles}", {
-                    bundles: props.suggestedBundles.map((bundle) => bundle.tag).join(", "),
-                  })}
-                </span>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <Button
-                  size="xs"
-                  variant="default"
-                  type="button"
-                  onClick={props.onApplySuggestedBundles}
-                >
-                  {gt("Apply")}
-                </Button>
-                <Button
-                  size="xs"
-                  variant="ghost"
-                  type="button"
-                  onClick={props.onDismissSuggestedBundles}
-                >
-                  {gt("Dismiss")}
-                </Button>
-              </div>
-            </div>
-          ) : null}
-
-          {/* Quick strip: All projects + Pinned quick-jump chips */}
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-border/70 px-3 py-2">
+          {props.hasSettledOnlyProjects || props.activeOnly ? (
             <button
               type="button"
-              aria-pressed={isAllProjectsSelected}
+              aria-pressed={props.activeOnly}
               className={cn(
-                "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors",
-                isAllProjectsSelected
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-secondary/70 text-foreground hover:border-ring",
+                "inline-flex h-7 cursor-pointer items-center rounded-md border px-2 text-2xs font-medium transition-colors",
+                props.activeOnly
+                  ? "border-primary bg-primary/12 text-foreground"
+                  : "border-border bg-secondary/70 text-muted-foreground hover:border-ring hover:text-foreground",
               )}
-              onClick={() => {
-                props.onSetProjectScopeKeys([]);
-                handleOpenChange(false);
-              }}
+              onClick={props.onToggleActiveOnly}
             >
-              <FolderIcon className="size-3.5" />
-              <span>{gt("All projects")}</span>
-              <span className="opacity-75">({props.scopeGroups.length})</span>
+              {gt("Active only")}
             </button>
+          ) : null}
 
-            {pinnedGroups.length > 0 ? (
-              <>
-                <span className="mx-1 h-4 w-px bg-border/80" aria-hidden />
-                <span className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
-                  {gt("Pinned")}
-                </span>
-                {pinnedGroups.map((group) => (
-                  <div
-                    key={`pin:${group.projectKey}`}
-                    className="inline-flex h-7 items-center rounded-md border border-border/80 bg-secondary/60 text-xs transition-colors hover:border-border"
-                  >
-                    <button
-                      type="button"
-                      className="flex h-full cursor-pointer items-center gap-1.5 ps-2 pe-1 text-foreground"
-                      onClick={(event) => handleSelectProject(event, group)}
-                    >
-                      <ProjectFavicon project={group} className="size-3.5 shrink-0" />
-                      <span className="max-w-32 truncate font-medium">{group.displayName}</span>
-                    </button>
-                    {props.canPinProject(group) ? (
-                      <button
-                        type="button"
-                        aria-label={gt("Unpin {project}", { project: group.displayName })}
-                        className="inline-flex h-full cursor-pointer items-center justify-center pe-1.5 text-muted-foreground hover:text-foreground"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          handleSetPinned(group, false);
-                        }}
-                      >
-                        <XIcon className="size-3" />
-                      </button>
-                    ) : null}
-                  </div>
-                ))}
-              </>
-            ) : null}
-          </div>
+          <Button
+            size="xs"
+            variant="outline"
+            type="button"
+            onClick={() => {
+              closePopover();
+              props.onOpenAddProject();
+            }}
+          >
+            <FolderPlusIcon />
+            <span>{gt("Add project")}</span>
+          </Button>
+        </div>
 
-          {/* 2-Column Kanban Workspace */}
-          <div className="min-h-0 flex-1 overflow-y-auto p-3">
-            <div className="grid min-h-full grid-cols-1 items-stretch gap-3 md:grid-cols-[minmax(0,0.92fr)_minmax(0,1.25fr)]">
-              {/* Left Column: Standalone Other projects */}
-              <div
-                data-other-col="true"
-                className={cn(
-                  "flex min-h-full flex-col rounded-lg border p-2.5 transition-colors",
-                  isOtherColDropHighlighted
-                    ? "border-primary bg-primary/8 ring-2 ring-primary/30"
-                    : "border-border/70 bg-secondary/20",
-                )}
+        {/* Suggested bundle detection banner */}
+        {props.showSuggestBanner ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-primary/5 px-3 py-2 text-xs">
+            <div className="flex min-w-0 items-center gap-1.5 text-foreground">
+              <TagIcon className="size-3.5 shrink-0 text-primary" />
+              <span className="truncate">
+                {gt("Suggested bundles: {bundles}", {
+                  bundles: props.suggestedBundles.map((bundle) => bundle.tag).join(", "),
+                })}
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                size="xs"
+                variant="default"
+                type="button"
+                onClick={props.onApplySuggestedBundles}
               >
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-semibold text-foreground">
-                      {gt("Other projects")}
-                    </span>
-                    <span className="text-2xs text-muted-foreground">
-                      ({visibleStandaloneGroups.length})
-                    </span>
-                  </div>
+                {gt("Apply")}
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                type="button"
+                onClick={props.onDismissSuggestedBundles}
+              >
+                {gt("Dismiss")}
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
-                  {liveUntaggedProjectKeys.length > 0 || props.isUntaggedExclusion ? (
+        {/* Quick strip: All projects + Pinned quick-jump chips */}
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-border/70 px-3 py-2">
+          <button
+            type="button"
+            aria-pressed={isAllProjectsSelected}
+            className={cn(
+              "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors",
+              isAllProjectsSelected
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-secondary/70 text-foreground hover:border-ring",
+            )}
+            onClick={() => {
+              props.onSetProjectScopeKeys([]);
+              closePopover();
+            }}
+          >
+            <FolderIcon className="size-3.5" />
+            <span>{gt("All projects")}</span>
+            <span className="opacity-75">({props.scopeGroups.length})</span>
+          </button>
+
+          {pinnedGroups.length > 0 ? (
+            <>
+              <span className="mx-1 h-4 w-px bg-border/80" aria-hidden />
+              <span className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
+                {gt("Pinned")}
+              </span>
+              {pinnedGroups.map((group) => (
+                <div
+                  key={`pin:${group.projectKey}`}
+                  className="inline-flex h-7 items-center rounded-md border border-border/80 bg-secondary/60 text-xs transition-colors hover:border-border"
+                >
+                  <button
+                    type="button"
+                    className="flex h-full cursor-pointer items-center gap-1.5 ps-2 pe-1 text-foreground"
+                    onClick={(event) => handleSelectProject(event, group)}
+                  >
+                    <ProjectFavicon project={group} className="size-3.5 shrink-0" />
+                    <span className="max-w-32 truncate font-medium">{group.displayName}</span>
+                  </button>
+                  {props.canPinProject(group) ? (
                     <button
                       type="button"
-                      data-testid="project-scope-untagged-pill"
-                      aria-pressed={props.isUntaggedExclusion}
-                      className={cn(
-                        "inline-flex cursor-pointer items-center rounded-md border px-2 py-0.5 text-2xs font-medium transition-colors",
-                        props.isUntaggedExclusion
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-background text-secondary-foreground hover:border-ring",
-                      )}
+                      aria-label={gt("Unpin {project}", { project: group.displayName })}
+                      className="inline-flex h-full cursor-pointer items-center justify-center pe-1.5 text-muted-foreground hover:text-foreground"
                       onClick={(event) => {
-                        const isAdditive = event.shiftKey || event.metaKey || event.ctrlKey;
-                        props.onExcludeOnlyUntagged(isAdditive);
-                        if (!isAdditive) {
-                          handleOpenChange(false);
-                        }
+                        event.stopPropagation();
+                        handleSetPinned(group, false);
                       }}
                     >
-                      <span>{gt("Untagged")}</span>
-                      <span>({liveUntaggedProjectKeys.length})</span>
+                      <XIcon className="size-3" />
                     </button>
                   ) : null}
                 </div>
+              ))}
+            </>
+          ) : null}
+        </div>
 
-                <div className="flex flex-col gap-1.5">
-                  {visibleStandaloneGroups.map((group) =>
-                    renderProjectCard({ group, sourceTag: null }),
-                  )}
+        {/* 2-Column Kanban Workspace */}
+        <div
+          ref={scrollContainerRef}
+          data-kanban-scroll="true"
+          className="min-h-0 flex-1 overflow-y-auto p-3"
+        >
+          <div className="grid min-h-full grid-cols-1 items-stretch gap-3 md:grid-cols-[minmax(0,0.92fr)_minmax(0,1.25fr)]">
+            {/* Left Column: Standalone Other projects */}
+            <div
+              data-other-col="true"
+              className={cn(
+                "flex min-h-full flex-col rounded-lg border p-2.5 transition-colors",
+                isOtherColDropHighlighted
+                  ? "border-primary bg-primary/8 ring-2 ring-primary/30"
+                  : "border-border/70 bg-secondary/20",
+              )}
+            >
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-foreground">
+                    {gt("Other projects")}
+                  </span>
+                  <span className="text-2xs text-muted-foreground">
+                    ({visibleStandaloneGroups.length})
+                  </span>
                 </div>
 
-                <div
-                  data-other-drop-zone="true"
-                  className={cn(
-                    "mt-2 flex flex-1 min-h-24 items-center justify-center rounded-md border border-dashed px-3 py-3 text-center text-2xs transition-colors",
-                    isOtherColDropHighlighted
-                      ? "border-primary bg-primary/10 font-medium text-primary"
-                      : "border-border/50 text-muted-foreground/80",
-                  )}
-                >
-                  {isOtherColDropHighlighted
-                    ? gt("Drop to move out to Other projects")
-                    : visibleStandaloneGroups.length === 0
-                      ? gt("All active projects are bundled")
-                      : gt("Drag onto a project to bundle, or drop bundled here")}
-                </div>
+                {liveUntaggedProjectKeys.length > 0 || props.isUntaggedExclusion ? (
+                  <button
+                    type="button"
+                    data-testid="project-scope-untagged-pill"
+                    aria-pressed={props.isUntaggedExclusion}
+                    className={cn(
+                      "inline-flex cursor-pointer items-center rounded-md border px-2 py-0.5 text-2xs font-medium transition-colors",
+                      props.isUntaggedExclusion
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background text-secondary-foreground hover:border-ring",
+                    )}
+                    onClick={(event) => {
+                      const isAdditive = event.shiftKey || event.metaKey || event.ctrlKey;
+                      props.onExcludeOnlyUntagged(isAdditive);
+                      if (!isAdditive) {
+                        closePopover();
+                      }
+                    }}
+                  >
+                    <span>{gt("Untagged")}</span>
+                    <span>({liveUntaggedProjectKeys.length})</span>
+                  </button>
+                ) : null}
               </div>
 
-              {/* Right Column: Reorderable Collapsible Bundles */}
-              <div className="flex min-h-full flex-col gap-2 rounded-lg border border-border/70 bg-secondary/20 p-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <LayersIcon className="size-3.5 text-muted-foreground" />
-                    <span className="text-xs font-semibold text-foreground">{gt("Bundles")}</span>
-                    <span className="text-2xs text-muted-foreground">
-                      ({visibleBundles.length})
-                    </span>
-                  </div>
-                  <span className="text-2xs text-muted-foreground">{gt("Hold Alt to share")}</span>
+              <div data-other-list="true" className="flex flex-col gap-1.5">
+                {visibleStandaloneGroups.map((group) =>
+                  renderProjectCard({ group, sourceTag: null }),
+                )}
+              </div>
+
+              <div
+                data-other-drop-zone="true"
+                className={cn(
+                  "mt-2 flex flex-1 min-h-24 items-center justify-center rounded-md border border-dashed px-3 py-3 text-center text-2xs transition-colors",
+                  isOtherColDropHighlighted
+                    ? "border-primary bg-primary/10 font-medium text-primary"
+                    : "border-border/50 text-muted-foreground/80",
+                )}
+              >
+                {isOtherColDropHighlighted
+                  ? gt("Drop to move out to Other projects")
+                  : visibleStandaloneGroups.length === 0
+                    ? gt("All active projects are bundled")
+                    : gt("Drag onto a project to bundle, or drop bundled here")}
+              </div>
+            </div>
+
+            {/* Right Column: Reorderable Collapsible Bundles */}
+            <div className="flex min-h-full flex-col gap-2 rounded-lg border border-border/70 bg-secondary/20 p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <LayersIcon className="size-3.5 text-muted-foreground" />
+                  <span className="text-xs font-semibold text-foreground">{gt("Bundles")}</span>
+                  <span className="text-2xs text-muted-foreground">({visibleBundles.length})</span>
                 </div>
+                <span className="text-2xs text-muted-foreground">{gt("Hold Alt to share")}</span>
+              </div>
 
-                <div className="flex flex-col gap-2">
-                  {visibleBundles.map((entry, index) => {
-                    const { summary, filteredMembers } = entry;
-                    const expanded = isBundleExpanded(summary.tag, index);
-                    const style: ProjectBundleStyle | undefined =
-                      bundleStyles[summary.tag.toLowerCase()];
-                    const fallbackColor = defaultBundleColor(summary.tag);
-                    const isDropTarget =
-                      dropTarget !== null &&
-                      (dropTarget.kind === "into-bundle" || dropTarget.kind === "reorder-member") &&
-                      dropTarget.targetTag.toLowerCase() === summary.tag.toLowerCase();
-                    const bundleReorderPos =
-                      dropTarget?.kind === "reorder-bundle" &&
-                      dropTarget.targetTag.toLowerCase() === summary.tag.toLowerCase()
-                        ? dropTarget.position
-                        : null;
-                    const isExplicitlyExcluded = props.excludedProjectTags.some(
-                      (excludedTag) => excludedTag.toLowerCase() === summary.tag.toLowerCase(),
-                    );
-                    const isScopeActive =
-                      !props.isUntaggedExclusion &&
-                      !isExplicitlyExcluded &&
-                      summary.projectKeys.length > 0 &&
-                      summary.projectKeys.every((key) => props.projectScopeKeys.includes(key));
-                    const isRenamingThis = renamingTag?.toLowerCase() === summary.tag.toLowerCase();
+              <div data-bundles-list="true" className="flex flex-col gap-2">
+                {visibleBundles.map((entry, index) => {
+                  const { summary, filteredMembers } = entry;
+                  const expanded = getBundleExpanded(summary.tag, index);
+                  const style: ProjectBundleStyle | undefined =
+                    bundleStyles[summary.tag.toLowerCase()];
+                  const fallbackColor = defaultBundleColor(summary.tag);
+                  const isDropTarget =
+                    dropTarget !== null &&
+                    (dropTarget.kind === "into-bundle" || dropTarget.kind === "reorder-member") &&
+                    dropTarget.targetTag.toLowerCase() === summary.tag.toLowerCase();
+                  const bundleReorderPos =
+                    dropTarget?.kind === "reorder-bundle" &&
+                    dropTarget.targetTag.toLowerCase() === summary.tag.toLowerCase()
+                      ? dropTarget.position
+                      : null;
+                  const isExplicitlyExcluded = props.excludedProjectTags.some(
+                    (excludedTag) => excludedTag.toLowerCase() === summary.tag.toLowerCase(),
+                  );
+                  const isScopeActive =
+                    !props.isUntaggedExclusion &&
+                    !isExplicitlyExcluded &&
+                    summary.projectKeys.length > 0 &&
+                    summary.projectKeys.every((key) => props.projectScopeKeys.includes(key));
+                  const isRenamingThis = renamingTag?.toLowerCase() === summary.tag.toLowerCase();
 
-                    return (
-                      <div
-                        key={summary.tag}
-                        data-bundle-tag={summary.tag}
-                        className={cn(
-                          "relative rounded-lg border bg-background/90 transition-colors",
-                          isDropTarget
-                            ? altHeld
-                              ? "border-success ring-2 ring-success/30"
-                              : "border-primary ring-2 ring-primary/30"
-                            : "border-border/70",
-                          dragState?.active &&
-                            dragState.kind === "bundle" &&
-                            dragState.tag.toLowerCase() === summary.tag.toLowerCase() &&
-                            "opacity-45",
-                        )}
-                      >
-                        {bundleReorderPos === "before" ? (
-                          <div className="pointer-events-none absolute inset-x-2 -top-1.5 h-0.5 rounded-full bg-primary" />
-                        ) : null}
-                        {bundleReorderPos === "after" ? (
-                          <div className="pointer-events-none absolute inset-x-2 -bottom-1.5 h-0.5 rounded-full bg-primary" />
-                        ) : null}
+                  return (
+                    <div
+                      key={summary.tag}
+                      data-bundle-tag={summary.tag}
+                      className={cn(
+                        "relative rounded-lg border bg-background/90 transition-colors",
+                        isDropTarget
+                          ? altHeld
+                            ? "border-success ring-2 ring-success/30"
+                            : "border-primary ring-2 ring-primary/30"
+                          : "border-border/70",
+                        activeDragVisual?.kind === "bundle" &&
+                          activeDragVisual.tag.toLowerCase() === summary.tag.toLowerCase() &&
+                          "opacity-45",
+                      )}
+                    >
+                      {bundleReorderPos === "before" ? (
+                        <div className="pointer-events-none absolute inset-x-2 -top-1.5 h-0.5 rounded-full bg-primary" />
+                      ) : null}
+                      {bundleReorderPos === "after" ? (
+                        <div className="pointer-events-none absolute inset-x-2 -bottom-1.5 h-0.5 rounded-full bg-primary" />
+                      ) : null}
 
-                        <div className="flex items-center gap-1.5 px-2 py-1.5">
-                          <button
-                            type="button"
-                            aria-label={gt("Reorder bundle {tag}", { tag: summary.tag })}
-                            className="inline-flex size-5 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground/70 hover:bg-accent hover:text-foreground active:cursor-grabbing"
-                            onPointerDown={(event) => startBundlePointerDrag(event, summary.tag)}
-                          >
-                            <GripVerticalIcon className="size-3.5" />
-                          </button>
+                      <div className="flex select-none items-center gap-1.5 px-2 py-1.5">
+                        <button
+                          type="button"
+                          draggable={false}
+                          onDragStart={(event) => event.preventDefault()}
+                          aria-label={gt("Reorder bundle {tag}", { tag: summary.tag })}
+                          className="inline-flex size-5 shrink-0 cursor-grab select-none items-center justify-center rounded text-muted-foreground/70 hover:bg-accent hover:text-foreground active:cursor-grabbing"
+                          onPointerDown={(event) => startBundlePointerDrag(event, summary.tag)}
+                        >
+                          <GripVerticalIcon className="size-3.5" />
+                        </button>
 
-                          <button
-                            type="button"
-                            data-no-drag="true"
-                            aria-label={
-                              expanded
-                                ? gt("Collapse bundle {tag}", { tag: summary.tag })
-                                : gt("Expand bundle {tag}", { tag: summary.tag })
-                            }
-                            aria-expanded={expanded}
-                            className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
-                            onClick={() => setBundleExpanded(summary.tag, !expanded)}
-                          >
-                            {expanded ? (
-                              <ChevronDownIcon className="size-3.5" />
-                            ) : (
-                              <ChevronRightIcon className="size-3.5" />
-                            )}
-                          </button>
+                        <button
+                          type="button"
+                          data-no-drag="true"
+                          aria-label={
+                            expanded
+                              ? gt("Collapse bundle {tag}", { tag: summary.tag })
+                              : gt("Expand bundle {tag}", { tag: summary.tag })
+                          }
+                          aria-expanded={expanded}
+                          className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            toggleBundleExpanded(summary.tag, expanded);
+                          }}
+                        >
+                          {expanded ? (
+                            <ChevronDownIcon className="size-3.5" />
+                          ) : (
+                            <ChevronRightIcon className="size-3.5" />
+                          )}
+                        </button>
 
-                          <button
-                            type="button"
-                            data-no-drag="true"
-                            aria-label={gt("Style bundle {tag}", { tag: summary.tag })}
-                            className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-accent"
+                        <button
+                          type="button"
+                          data-no-drag="true"
+                          aria-label={gt("Style bundle {tag}", { tag: summary.tag })}
+                          className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-accent"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openBundleStyleEditor(event.currentTarget, summary.tag);
+                          }}
+                        >
+                          <BundleStyleMarker style={style} fallbackColor={fallbackColor} />
+                        </button>
+
+                        {isRenamingThis ? (
+                          <div className="min-w-0 flex-1">
+                            <Input
+                              autoFocus
+                              size="sm"
+                              value={renameDraft}
+                              aria-label={gt("Rename bundle {tag}", { tag: summary.tag })}
+                              onFocus={(event) => event.currentTarget.select()}
+                              onChange={(event) => setRenameDraft(event.target.value)}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  commitInlineRename(summary.tag);
+                                } else if (event.key === "Escape") {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  setRenamingTag(null);
+                                }
+                              }}
+                              onBlur={() => commitInlineRename(summary.tag)}
+                            />
+                          </div>
+                        ) : (
+                          <span
+                            className="min-w-0 flex-1 cursor-pointer select-none truncate text-xs font-semibold text-foreground"
                             onClick={(event) => {
                               event.stopPropagation();
-                              openBundleStyleEditor(event.currentTarget, summary.tag);
+                              if (event.detail >= 2) return;
+                              clearPreDoubleClickToggle();
+                              const timer = window.setTimeout(() => {
+                                preDoubleClickToggleRef.current = null;
+                              }, 450);
+                              preDoubleClickToggleRef.current = {
+                                tag: summary.tag,
+                                wasExpanded: expanded,
+                                timer,
+                              };
+                              toggleBundleExpanded(summary.tag, expanded);
+                            }}
+                            onDoubleClick={(event) => {
+                              event.stopPropagation();
+                              const pending = preDoubleClickToggleRef.current;
+                              clearPreDoubleClickToggle();
+                              if (
+                                pending &&
+                                pending.tag.toLowerCase() === summary.tag.toLowerCase()
+                              ) {
+                                setBundleExpanded(summary.tag, pending.wasExpanded);
+                              }
+                              startInlineRename(summary.tag);
                             }}
                           >
-                            <BundleStyleMarker style={style} fallbackColor={fallbackColor} />
-                          </button>
+                            {summary.tag}
+                          </span>
+                        )}
 
-                          {isRenamingThis ? (
-                            <div className="min-w-0 flex-1">
-                              <Input
-                                autoFocus
-                                size="sm"
-                                value={renameDraft}
-                                aria-label={gt("Rename bundle {tag}", { tag: summary.tag })}
-                                onFocus={(event) => event.currentTarget.select()}
-                                onChange={(event) => setRenameDraft(event.target.value)}
-                                onKeyDown={(event) => {
-                                  if (event.key === "Enter") {
-                                    event.preventDefault();
-                                    event.stopPropagation();
-                                    commitInlineRename(summary.tag);
-                                  } else if (event.key === "Escape") {
-                                    event.preventDefault();
-                                    event.stopPropagation();
-                                    setRenamingTag(null);
-                                  }
-                                }}
-                                onBlur={() => commitInlineRename(summary.tag)}
-                              />
-                            </div>
-                          ) : (
-                            <span
-                              className="min-w-0 flex-1 cursor-pointer select-none truncate text-xs font-semibold text-foreground"
-                              onClick={(event) => {
-                                const tapAt = event.timeStamp;
-                                const prevTap = lastTitleTapRef.current;
-                                lastTitleTapRef.current = { tag: summary.tag, at: tapAt };
-                                if (
-                                  prevTap &&
-                                  prevTap.tag.toLowerCase() === summary.tag.toLowerCase() &&
-                                  tapAt - prevTap.at < 300
-                                ) {
-                                  if (titleClickTimerRef.current !== null) {
-                                    window.clearTimeout(titleClickTimerRef.current);
-                                    titleClickTimerRef.current = null;
-                                  }
-                                  lastTitleTapRef.current = null;
-                                  startInlineRename(summary.tag);
-                                  return;
-                                }
-                                if (titleClickTimerRef.current !== null) {
-                                  window.clearTimeout(titleClickTimerRef.current);
-                                }
-                                titleClickTimerRef.current = window.setTimeout(() => {
-                                  titleClickTimerRef.current = null;
-                                  setBundleExpanded(summary.tag, !expanded);
-                                }, 210);
-                              }}
-                              onDoubleClick={(event) => {
-                                event.stopPropagation();
-                                if (titleClickTimerRef.current !== null) {
-                                  window.clearTimeout(titleClickTimerRef.current);
-                                  titleClickTimerRef.current = null;
-                                }
-                                startInlineRename(summary.tag);
-                              }}
-                            >
-                              {summary.tag}
-                            </span>
-                          )}
-
-                          {!expanded && filteredMembers.length > 0 ? (
-                            <div className="flex shrink-0 items-center -space-x-1" aria-hidden>
-                              {filteredMembers.slice(0, 3).map((member) => (
-                                <span
-                                  key={member.projectKey}
-                                  className="inline-flex size-4 items-center justify-center rounded-sm bg-background ring-1 ring-border"
-                                >
-                                  <ProjectFavicon project={member} className="size-3" />
-                                </span>
-                              ))}
-                              {filteredMembers.length > 3 ? (
-                                <span className="ps-1.5 text-3xs text-muted-foreground">
-                                  +{filteredMembers.length - 3}
-                                </span>
-                              ) : null}
-                            </div>
-                          ) : null}
-
-                          <button
-                            type="button"
-                            data-no-drag="true"
-                            data-project-tag-pill={summary.tag}
-                            data-excluded={isExplicitlyExcluded ? "true" : undefined}
-                            aria-label={`${summary.tag} (${summary.count})`}
-                            aria-pressed={isScopeActive}
-                            className={cn(
-                              "inline-flex h-6 shrink-0 cursor-pointer items-center rounded border px-1.5 text-2xs font-medium transition-colors",
-                              isExplicitlyExcluded
-                                ? "border-destructive/60 bg-destructive/10 text-destructive line-through"
-                                : isScopeActive
-                                  ? "border-primary bg-primary text-primary-foreground"
-                                  : "border-border bg-secondary text-secondary-foreground hover:border-ring",
-                            )}
+                        {!expanded && filteredMembers.length > 0 ? (
+                          <span
+                            aria-hidden
+                            className="flex shrink-0 cursor-pointer items-center -space-x-1 rounded px-0.5 py-0.5 hover:bg-accent"
                             onClick={(event) => {
                               event.stopPropagation();
-                              if (event.altKey) {
+                              toggleBundleExpanded(summary.tag, expanded);
+                            }}
+                          >
+                            {filteredMembers.slice(0, 3).map((member) => (
+                              <span
+                                key={member.projectKey}
+                                className="inline-flex size-4 items-center justify-center rounded-sm bg-background ring-1 ring-border"
+                              >
+                                <ProjectFavicon project={member} className="size-3" />
+                              </span>
+                            ))}
+                            {filteredMembers.length > 3 ? (
+                              <span className="ps-1.5 text-3xs text-muted-foreground">
+                                +{filteredMembers.length - 3}
+                              </span>
+                            ) : null}
+                          </span>
+                        ) : null}
+
+                        <button
+                          type="button"
+                          data-no-drag="true"
+                          data-project-tag-pill={summary.tag}
+                          data-excluded={isExplicitlyExcluded ? "true" : undefined}
+                          aria-label={`${summary.tag} (${summary.count})`}
+                          aria-pressed={isScopeActive}
+                          className={cn(
+                            "inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded border px-1.5 text-2xs font-medium transition-colors",
+                            isExplicitlyExcluded
+                              ? "border-destructive/60 bg-destructive/10 text-destructive line-through"
+                              : isScopeActive
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-secondary text-secondary-foreground hover:border-primary/60 hover:bg-primary/10 hover:text-foreground",
+                          )}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (event.altKey) {
+                              props.onToggleExcludedTag(summary.tag);
+                              return;
+                            }
+                            if (event.shiftKey || event.metaKey || event.ctrlKey) {
+                              if (props.isUntaggedExclusion || isExplicitlyExcluded) {
                                 props.onToggleExcludedTag(summary.tag);
                                 return;
                               }
-                              if (event.shiftKey || event.metaKey || event.ctrlKey) {
-                                if (props.isUntaggedExclusion || isExplicitlyExcluded) {
-                                  props.onToggleExcludedTag(summary.tag);
-                                  return;
-                                }
-                                const nextKeys = isScopeActive
-                                  ? props.projectScopeKeys.filter(
-                                      (key) => !summary.projectKeys.includes(key),
-                                    )
-                                  : [
-                                      ...props.projectScopeKeys,
-                                      ...summary.projectKeys.filter(
-                                        (key) => !props.projectScopeKeys.includes(key),
-                                      ),
-                                    ];
-                                props.onSetProjectScopeKeys(nextKeys);
-                                return;
-                              }
-                              if (summary.projectKeys.length === 0) return;
-                              props.onSetProjectScopeKeys(summary.projectKeys);
-                              handleOpenChange(false);
-                            }}
-                            onContextMenu={(event) => {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              props.onToggleExcludedTag(summary.tag);
-                            }}
-                          >
-                            <span>
-                              {summary.count === 0
-                                ? gt("Empty")
-                                : gt("All {count}", { count: summary.count })}
-                            </span>
-                          </button>
-                        </div>
-
-                        {expanded ? (
-                          <div className="flex flex-col gap-1.5 border-t border-border/50 px-2 py-2">
-                            {filteredMembers.length > 0 ? (
-                              filteredMembers.map((member) =>
-                                renderProjectCard({ group: member, sourceTag: summary.tag }),
-                              )
-                            ) : (
-                              <div className="flex items-center justify-between gap-2 rounded-md border border-dashed border-border/60 px-2.5 py-2 text-2xs text-muted-foreground">
-                                <span>{gt("Empty bundle - drag projects here")}</span>
-                                <Button
-                                  size="micro"
-                                  variant="ghost-muted"
-                                  type="button"
-                                  onClick={() => {
-                                    const snapshot = captureSnapshot();
-                                    deleteEmptyBundle(summary.tag);
-                                    showUndo(
-                                      gt('Removed bundle "{tag}"', { tag: summary.tag }),
-                                      () => applyTagSettingsSnapshot(snapshot),
-                                    );
-                                  }}
-                                >
-                                  {gt("Remove")}
-                                </Button>
-                              </div>
-                            )}
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* New bundle button & drop target */}
-                <button
-                  type="button"
-                  data-new-bundle-zone="true"
-                  className={cn(
-                    "mt-auto flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-dashed px-3 py-2 text-xs font-medium transition-colors",
-                    dropTarget?.kind === "new-bundle"
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "border-border/70 text-muted-foreground hover:border-ring hover:text-foreground",
-                  )}
-                  onClick={handleCreateEmptyBundle}
-                >
-                  <PlusIcon className="size-3.5" />
-                  <span>
-                    {dropTarget?.kind === "new-bundle"
-                      ? gt("Drop to create new bundle")
-                      : gt("New bundle")}
-                  </span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Collapsible Archived Drawer */}
-          {props.archivedProjectGroups.length > 0 ? (
-            <div className="border-t border-border/70 bg-secondary/25">
-              <button
-                type="button"
-                aria-expanded={archivedOpen}
-                className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground"
-                onClick={() => setArchivedOpen((prev) => !prev)}
-              >
-                <span className="flex items-center gap-1.5">
-                  <ArchiveIcon className="size-3.5" />
-                  <span>
-                    {gt("Archived ({count})", { count: props.archivedProjectGroups.length })}
-                  </span>
-                </span>
-                {archivedOpen ? (
-                  <ChevronDownIcon className="size-3.5" />
-                ) : (
-                  <ChevronRightIcon className="size-3.5" />
-                )}
-              </button>
-
-              {archivedOpen ? (
-                <div className="flex max-h-36 flex-col gap-1 overflow-y-auto px-3 pb-2.5">
-                  {props.archivedProjectGroups.map((group) => (
-                    <div
-                      key={`arch:${group.projectKey}`}
-                      className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background/70 px-2.5 py-1.5"
-                    >
-                      <div className="flex min-w-0 items-center gap-2 opacity-75">
-                        <ProjectFavicon project={group} className="size-4 shrink-0" />
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-medium text-foreground">
-                            {group.displayName}
-                          </div>
-                          <div className="truncate text-2xs text-muted-foreground">
-                            {gt("Threads & files kept - hidden from pickers")}
-                          </div>
-                        </div>
-                      </div>
-                      {props.canArchiveProject(group) ? (
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          type="button"
-                          className="shrink-0"
-                          onClick={() => handleArchiveToggle(group, false)}
+                              const nextKeys = isScopeActive
+                                ? props.projectScopeKeys.filter(
+                                    (key) => !summary.projectKeys.includes(key),
+                                  )
+                                : [
+                                    ...props.projectScopeKeys,
+                                    ...summary.projectKeys.filter(
+                                      (key) => !props.projectScopeKeys.includes(key),
+                                    ),
+                                  ];
+                              props.onSetProjectScopeKeys(nextKeys);
+                              return;
+                            }
+                            if (summary.projectKeys.length === 0) return;
+                            props.onSetProjectScopeKeys(summary.projectKeys);
+                            closePopover();
+                          }}
+                          onContextMenu={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            props.onToggleExcludedTag(summary.tag);
+                          }}
                         >
-                          <ArchiveRestoreIcon />
-                          <span>{gt("Unarchive")}</span>
-                        </Button>
+                          {summary.count > 0 ? (
+                            <FilterIcon
+                              className="size-2.5 shrink-0 opacity-75"
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                          <span>
+                            {summary.count === 0
+                              ? gt("Empty")
+                              : gt("All {count}", { count: summary.count })}
+                          </span>
+                        </button>
+                      </div>
+
+                      {expanded ? (
+                        <div
+                          data-bundle-members="true"
+                          className="flex flex-col gap-1.5 border-t border-border/50 px-2 py-2"
+                        >
+                          {filteredMembers.length > 0 ? (
+                            filteredMembers.map((member) =>
+                              renderProjectCard({ group: member, sourceTag: summary.tag }),
+                            )
+                          ) : (
+                            <div className="flex items-center justify-between gap-2 rounded-md border border-dashed border-border/60 px-2.5 py-2 text-2xs text-muted-foreground">
+                              <span>{gt("Empty bundle - drag projects here")}</span>
+                              <Button
+                                size="micro"
+                                variant="ghost-muted"
+                                type="button"
+                                onClick={() => {
+                                  const snapshot = captureSnapshot();
+                                  deleteEmptyBundle(summary.tag);
+                                  showUndo(gt('Removed bundle "{tag}"', { tag: summary.tag }), () =>
+                                    applyTagSettingsSnapshot(snapshot),
+                                  );
+                                }}
+                              >
+                                {gt("Remove")}
+                              </Button>
+                            </div>
+                          )}
+                        </div>
                       ) : null}
                     </div>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
+                  );
+                })}
+              </div>
 
-          {/* Footer Undo / Action Toast */}
-          {undoBanner ? (
-            <div
-              data-testid="kanban-undo-banner"
-              className="flex items-center justify-between gap-2 border-t border-border/70 bg-secondary/45 px-3 py-1.5 text-xs"
+              {/* New bundle button & drop target */}
+              <button
+                type="button"
+                data-new-bundle-zone="true"
+                className={cn(
+                  "mt-auto flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-dashed px-3 py-2 text-xs font-medium transition-colors",
+                  dropTarget?.kind === "new-bundle"
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border/70 text-muted-foreground hover:border-ring hover:text-foreground",
+                )}
+                onClick={handleCreateEmptyBundle}
+              >
+                <PlusIcon className="size-3.5" />
+                <span>
+                  {dropTarget?.kind === "new-bundle"
+                    ? gt("Drop to create new bundle")
+                    : gt("New bundle")}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Collapsible Archived Drawer */}
+        {props.archivedProjectGroups.length > 0 ? (
+          <div className="border-t border-border/70 bg-secondary/25">
+            <button
+              type="button"
+              aria-expanded={archivedOpen}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+              onClick={() => setArchivedOpen((prev) => !prev)}
             >
-              <span className="flex min-w-0 items-center gap-1.5 truncate text-foreground">
-                <CheckIcon className="size-3.5 shrink-0 text-primary" />
-                <span data-testid="kanban-undo-message" className="truncate">
-                  {undoBanner.message}
+              <span className="flex items-center gap-1.5">
+                <ArchiveIcon className="size-3.5" />
+                <span>
+                  {gt("Archived ({count})", { count: props.archivedProjectGroups.length })}
                 </span>
               </span>
-              <div className="flex shrink-0 items-center gap-1">
-                <Button
-                  size="xs"
-                  variant="outline"
-                  type="button"
-                  onClick={() => {
-                    const runUndo = undoBanner.undo;
-                    setUndoBanner(null);
-                    void runUndo();
-                  }}
-                >
-                  <RotateCcwIcon />
-                  <span>{gt("Undo")}</span>
-                </Button>
-                <button
-                  type="button"
-                  aria-label={gt("Dismiss notice")}
-                  className="inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:text-foreground"
-                  onClick={() => setUndoBanner(null)}
-                >
-                  <XIcon className="size-3" />
-                </button>
+              {archivedOpen ? (
+                <ChevronDownIcon className="size-3.5" />
+              ) : (
+                <ChevronRightIcon className="size-3.5" />
+              )}
+            </button>
+
+            {archivedOpen ? (
+              <div className="flex max-h-36 flex-col gap-1 overflow-y-auto px-3 pb-2.5">
+                {props.archivedProjectGroups.map((group) => (
+                  <div
+                    key={`arch:${group.projectKey}`}
+                    className="flex items-center justify-between gap-2 rounded-md border border-border/60 bg-background/70 px-2.5 py-1.5"
+                  >
+                    <div className="flex min-w-0 items-center gap-2 opacity-75">
+                      <ProjectFavicon project={group} className="size-4 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-medium text-foreground">
+                          {group.displayName}
+                        </div>
+                        <div className="truncate text-2xs text-muted-foreground">
+                          {gt("Threads & files kept - hidden from pickers")}
+                        </div>
+                      </div>
+                    </div>
+                    {props.canArchiveProject(group) ? (
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        type="button"
+                        className="shrink-0"
+                        onClick={() => handleArchiveToggle(group, false)}
+                      >
+                        <ArchiveRestoreIcon />
+                        <span>{gt("Unarchive")}</span>
+                      </Button>
+                    ) : null}
+                  </div>
+                ))}
               </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {/* Footer Undo / Action Toast */}
+        {undoBanner ? (
+          <div
+            data-testid="kanban-undo-banner"
+            className="flex items-center justify-between gap-2 border-t border-border/70 bg-secondary/45 px-3 py-1.5 text-xs"
+          >
+            <span className="flex min-w-0 items-center gap-1.5 truncate text-foreground">
+              <CheckIcon className="size-3.5 shrink-0 text-primary" />
+              <span data-testid="kanban-undo-message" className="truncate">
+                {undoBanner.message}
+              </span>
+            </span>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                size="xs"
+                variant="outline"
+                type="button"
+                onClick={() => {
+                  const runUndo = undoBanner.undo;
+                  setUndoBanner(null);
+                  void runUndo();
+                }}
+              >
+                <RotateCcwIcon />
+                <span>{gt("Undo")}</span>
+              </Button>
+              <button
+                type="button"
+                aria-label={gt("Dismiss notice")}
+                className="inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                onClick={() => setUndoBanner(null)}
+              >
+                <XIcon className="size-3" />
+              </button>
             </div>
-          ) : null}
+          </div>
+        ) : null}
 
-          {/* Floating inline editor */}
-          {editor?.kind === "bundle" ? (
-            <BundleStylePopover
-              tag={editor.tag}
-              style={bundleStyles[editor.tag.toLowerCase()]}
-              fallbackColor={defaultBundleColor(editor.tag)}
-              coords={editor.coords}
-              onChangeStyle={(nextStyle) => {
-                const snapshot = captureSnapshot();
-                setBundleStyle(editor.tag, nextStyle);
-                showUndo(gt('Updated style for "{tag}"', { tag: editor.tag }), () =>
-                  applyTagSettingsSnapshot(snapshot),
-                );
-              }}
-              onClose={() => setEditor(null)}
-            />
-          ) : null}
+        {/* Floating inline editor */}
+        {editor?.kind === "bundle" ? (
+          <BundleStylePopover
+            tag={editor.tag}
+            style={bundleStyles[editor.tag.toLowerCase()]}
+            fallbackColor={defaultBundleColor(editor.tag)}
+            coords={editor.coords}
+            onChangeStyle={(nextStyle) => {
+              const snapshot = captureSnapshot();
+              setBundleStyle(editor.tag, nextStyle);
+              showUndo(gt('Updated style for "{tag}"', { tag: editor.tag }), () =>
+                applyTagSettingsSnapshot(snapshot),
+              );
+            }}
+            onClose={() => setEditor(null)}
+          />
+        ) : null}
 
-          {editingProjectGroup && editor?.kind === "project" ? (
-            <ProjectStyleAndBundlesPopover
-              group={editingProjectGroup}
-              currentTags={liveEffectiveTagsByProjectKey.get(editingProjectGroup.projectKey) ?? []}
-              allKnownTags={sortedAllBundles.map((s) => s.tag)}
-              canEditIcon={props.canEditProjectIcon(editingProjectGroup)}
-              coords={editor.coords}
-              onSelectIcon={(projectIcon: ProjectIconOverride | null) => {
-                void props.updateProjectGroup(
-                  editingProjectGroup.memberProjects,
-                  { projectIcon },
-                  gt("Failed to update project icon"),
-                );
-              }}
-              onAddTag={(rawTag) => {
-                const snapshot = captureSnapshot();
-                addProjectTag(editingProjectGroup.projectKey, rawTag);
-                showUndo(
-                  gt('Added {project} to "{tag}"', {
-                    project: editingProjectGroup.displayName,
-                    tag: rawTag,
-                  }),
-                  () => applyTagSettingsSnapshot(snapshot),
-                );
-              }}
-              onRemoveTag={(tag) => {
-                const snapshot = captureSnapshot();
-                removeProjectTag(editingProjectGroup.projectKey, tag, props.tagCandidates);
-                showUndo(
-                  gt('Removed {project} from "{tag}"', {
-                    project: editingProjectGroup.displayName,
-                    tag,
-                  }),
-                  () => applyTagSettingsSnapshot(snapshot),
-                );
-              }}
-              onClose={() => setEditor(null)}
-            />
-          ) : null}
-        </div>
-      </PopoverPopup>
+        {editingProjectGroup && editor?.kind === "project" ? (
+          <ProjectStyleAndBundlesPopover
+            group={editingProjectGroup}
+            currentTags={liveEffectiveTagsByProjectKey.get(editingProjectGroup.projectKey) ?? []}
+            allKnownTags={sortedAllBundles.map((s) => s.tag)}
+            canEditIcon={props.canEditProjectIcon(editingProjectGroup)}
+            coords={editor.coords}
+            onSelectIcon={(projectIcon: ProjectIconOverride | null) => {
+              void props.updateProjectGroup(
+                editingProjectGroup.memberProjects,
+                { projectIcon },
+                gt("Failed to update project icon"),
+              );
+            }}
+            onAddTag={(rawTag) => {
+              const snapshot = captureSnapshot();
+              addProjectTag(editingProjectGroup.projectKey, rawTag);
+              showUndo(
+                gt('Added {project} to "{tag}"', {
+                  project: editingProjectGroup.displayName,
+                  tag: rawTag,
+                }),
+                () => applyTagSettingsSnapshot(snapshot),
+              );
+            }}
+            onRemoveTag={(tag) => {
+              const snapshot = captureSnapshot();
+              removeProjectTag(editingProjectGroup.projectKey, tag, props.tagCandidates);
+              showUndo(
+                gt('Removed {project} from "{tag}"', {
+                  project: editingProjectGroup.displayName,
+                  tag: tag,
+                }),
+                () => applyTagSettingsSnapshot(snapshot),
+              );
+            }}
+            onClose={() => setEditor(null)}
+          />
+        ) : null}
+      </div>
 
-      {/* Drag ghost overlay */}
-      {dragState?.active ? (
-        <div
-          style={{ left: dragState.clientX + 12, top: dragState.clientY + 12 }}
-          className="pointer-events-none fixed z-50 flex items-center gap-2 rounded-md border border-primary/60 bg-popover px-2.5 py-1.5 text-xs font-medium text-popover-foreground shadow-xl"
-        >
-          {dragState.kind === "project" ? (
-            <>
-              <ProjectFavicon project={dragState.group} className="size-4 shrink-0" />
-              <span>{dragState.displayName}</span>
-              {altHeld ? (
-                <span className="rounded bg-success/15 px-1.5 py-0.5 text-3xs font-semibold text-success">
-                  + {gt("Share")}
-                </span>
-              ) : null}
-            </>
-          ) : (
-            <span>{dragState.tag}</span>
-          )}
-        </div>
-      ) : null}
-    </Popover>
+      {activeDragVisual
+        ? createPortal(
+            <div
+              ref={dragGhostRef}
+              aria-hidden="true"
+              data-testid="kanban-drag-ghost"
+              className="pointer-events-none fixed top-0 left-0 z-200 flex items-center gap-2 rounded-md border border-primary/60 bg-popover px-2.5 py-1.5 text-xs font-medium text-popover-foreground shadow-xl"
+            >
+              {activeDragVisual.kind === "project" ? (
+                <>
+                  <ProjectFavicon project={activeDragVisual.group} className="size-4 shrink-0" />
+                  <span>{activeDragVisual.displayName}</span>
+                  {altHeld ? (
+                    <span className="rounded bg-success/15 px-1.5 py-0.5 text-3xs font-semibold text-success">
+                      + {gt("Share")}
+                    </span>
+                  ) : null}
+                </>
+              ) : (
+                <span>{activeDragVisual.tag}</span>
+              )}
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
   );
 }
