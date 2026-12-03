@@ -11,6 +11,7 @@ import {
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
+import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
 export interface SidebarThreadHeaderProps {
@@ -28,6 +29,7 @@ export interface SidebarThreadHeaderProps {
   onSearchQueryChange: (value: string) => void;
   onSearchKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
   isSearching: boolean;
+  isSearchPending?: boolean;
   searchResultCount: number;
   activeSearchResultIndex: number;
   onClearSearch: () => void;
@@ -48,6 +50,7 @@ export function SidebarThreadHeader({
   onSearchQueryChange,
   onSearchKeyDown,
   isSearching,
+  isSearchPending = false,
   searchResultCount,
   activeSearchResultIndex,
   onClearSearch,
@@ -63,7 +66,10 @@ export function SidebarThreadHeader({
   return (
     <div className="flex flex-col">
       <div className="flex items-center gap-1">
-        <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
+        <div
+          data-slot="sidebar-search-field"
+          className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-sidebar-border/80 bg-(--sidebar-search-surface) px-2.5 py-1.5 text-sm font-medium text-sidebar-muted-foreground shadow-xs/5 transition-[background-color,border-color,box-shadow,color] hover:border-sidebar-border hover:bg-(--sidebar-search-surface-hover) hover:text-sidebar-foreground focus-within:border-ring/80 focus-within:bg-(--sidebar-search-surface-focus) focus-within:text-sidebar-foreground focus-within:ring-2 focus-within:ring-ring/20 focus-within:ring-inset dark:shadow-none"
+        >
           <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
           <SidebarInput
             ref={searchInputRef}
@@ -72,7 +78,7 @@ export function SidebarThreadHeader({
             value={searchQuery}
             onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
             onKeyDown={onSearchKeyDown}
-            placeholder={gt("Search", { $context: "search field placeholder" })}
+            placeholder={gt("Search messages…", { $context: "search field placeholder" })}
             aria-label={gt("Search threads")}
             role="combobox"
             aria-autocomplete="list"
@@ -85,6 +91,9 @@ export function SidebarThreadHeader({
             }
             className="min-w-0 flex-1"
           />
+          {isSearching && isSearchPending ? (
+            <Spinner size="xs" className="shrink-0" aria-hidden />
+          ) : null}
           {isSearching ? (
             <Button
               type="button"

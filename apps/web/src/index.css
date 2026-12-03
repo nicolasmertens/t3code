@@ -448,6 +448,18 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   );
 }
 
+.search-match-highlight {
+  border-radius: 0.1875rem;
+  padding-inline: 0.125rem;
+  color: var(--app-theme-search-match-foreground, oklch(0.216164 0.028283 77.423));
+  background-color: var(--app-theme-search-match-background, oklch(0.915 0.11 85));
+
+  @variant dark {
+    color: var(--app-theme-search-match-foreground, oklch(0.970151 0 0));
+    background-color: var(--app-theme-search-match-background, oklch(0.55 0.1 85));
+  }
+}
+
 @utility dialog-glass {
   background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
@@ -1203,6 +1215,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --sidebar-row-selected: var(--color-white);
   --sidebar-border: var(--border);
   --sidebar-stage-fade: var(--sidebar);
+  --sidebar-search-surface: color-mix(in srgb, var(--sidebar-foreground) 6.5%, var(--sidebar));
+  --sidebar-search-surface-hover: color-mix(in srgb, var(--sidebar-foreground) 9%, var(--sidebar));
+  --sidebar-search-surface-focus: color-mix(in srgb, var(--sidebar-foreground) 5%, var(--sidebar));
   --code-background: color-mix(in srgb, var(--card) 90%, var(--background));
   --code-foreground: var(--foreground);
   --terminal-background: var(--background);
@@ -1249,6 +1264,17 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --sidebar-row-active: var(--accent);
     --sidebar-row-selected: var(--muted);
     --sidebar-stage-fade: var(--card);
+    --sidebar-search-surface: color-mix(in srgb, var(--sidebar-foreground) 8%, var(--sidebar));
+    --sidebar-search-surface-hover: color-mix(
+      in srgb,
+      var(--sidebar-foreground) 11%,
+      var(--sidebar)
+    );
+    --sidebar-search-surface-focus: color-mix(
+      in srgb,
+      var(--sidebar-foreground) 9.5%,
+      var(--sidebar)
+    );
     --terminal-cursor: rgb(180 203 255);
     --terminal-selection-background: rgb(180 203 255 / 25%);
   }
@@ -1277,6 +1303,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --sidebar-row-selected: var(--color-white);
   --sidebar-border: var(--color-zinc-200);
   --sidebar-stage-fade: var(--sidebar);
+  --sidebar-search-surface: color-mix(in srgb, var(--sidebar-foreground) 6.5%, var(--sidebar));
+  --sidebar-search-surface-hover: color-mix(in srgb, var(--sidebar-foreground) 9%, var(--sidebar));
+  --sidebar-search-surface-focus: color-mix(in srgb, var(--sidebar-foreground) 5%, var(--sidebar));
 
   @variant dark {
     --background: #000;
@@ -1298,6 +1327,17 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     --sidebar-row-selected: color-mix(in srgb, var(--contrast-foreground) 7%, transparent);
     --sidebar-border: var(--border);
     --sidebar-stage-fade: var(--card);
+    --sidebar-search-surface: color-mix(in srgb, var(--sidebar-foreground) 8%, var(--sidebar));
+    --sidebar-search-surface-hover: color-mix(
+      in srgb,
+      var(--sidebar-foreground) 11%,
+      var(--sidebar)
+    );
+    --sidebar-search-surface-focus: color-mix(
+      in srgb,
+      var(--sidebar-foreground) 9.5%,
+      var(--sidebar)
+    );
     /* Row metadata sits a step below read titles (75% white). */
     --secondary-label: #8f8f8f;
   }
@@ -1406,12 +1446,29 @@ html[data-theme-id]:not([data-theme-id=""]) {
   --sidebar-row-selected: var(--app-theme-sidebar-row-selected);
   --sidebar-border: var(--app-theme-sidebar-border);
   --sidebar-stage-fade: var(--app-theme-sidebar);
+  --sidebar-search-surface: color-mix(in srgb, var(--sidebar-foreground) 6.5%, var(--sidebar));
+  --sidebar-search-surface-hover: color-mix(in srgb, var(--sidebar-foreground) 9%, var(--sidebar));
+  --sidebar-search-surface-focus: color-mix(in srgb, var(--sidebar-foreground) 5%, var(--sidebar));
   --code-background: var(--app-theme-code-background);
   --code-foreground: var(--app-theme-code-foreground);
   --terminal-background: var(--app-theme-terminal-background);
   --terminal-foreground: var(--app-theme-terminal-foreground);
   --terminal-cursor: var(--app-theme-terminal-cursor);
   --terminal-selection-background: var(--app-theme-terminal-selection-background);
+
+  @variant dark {
+    --sidebar-search-surface: color-mix(in srgb, var(--sidebar-foreground) 8%, var(--sidebar));
+    --sidebar-search-surface-hover: color-mix(
+      in srgb,
+      var(--sidebar-foreground) 11%,
+      var(--sidebar)
+    );
+    --sidebar-search-surface-focus: color-mix(
+      in srgb,
+      var(--sidebar-foreground) 9.5%,
+      var(--sidebar)
+    );
+  }
 }
 
 /* Theme-token dependency probes are restored synchronously, before paint. Keep
@@ -1598,9 +1655,23 @@ html[data-theme-id] [data-app-sidebar] {
   --sidebar-row-selected: var(--app-theme-sidebar-row-selected);
   --sidebar-border: var(--app-theme-sidebar-border);
   --sidebar-stage-fade: var(--app-theme-sidebar);
+  --sidebar-search-surface: color-mix(in srgb, var(--sidebar-foreground) 6.5%, var(--sidebar));
+  --sidebar-search-surface-hover: color-mix(in srgb, var(--sidebar-foreground) 9%, var(--sidebar));
+  --sidebar-search-surface-focus: color-mix(in srgb, var(--sidebar-foreground) 5%, var(--sidebar));
   border-color: color-mix(in srgb, var(--contrast-sidebar-foreground) 10%, transparent);
 
   @variant dark {
+    --sidebar-search-surface: color-mix(in srgb, var(--sidebar-foreground) 8%, var(--sidebar));
+    --sidebar-search-surface-hover: color-mix(
+      in srgb,
+      var(--sidebar-foreground) 11%,
+      var(--sidebar)
+    );
+    --sidebar-search-surface-focus: color-mix(
+      in srgb,
+      var(--sidebar-foreground) 9.5%,
+      var(--sidebar)
+    );
     border-color: color-mix(in srgb, var(--contrast-sidebar-foreground) 8%, transparent);
   }
 }
