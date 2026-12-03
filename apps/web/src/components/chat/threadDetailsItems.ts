@@ -27,7 +27,7 @@ export const THREAD_DETAILS_ITEMS = [
   { id: "sideChats", label: msg("Side chats"), defaultVisible: true },
   { id: "fleetPulse", label: msg("Fleet pulse"), defaultVisible: true },
   { id: "planAnchor", label: msg("Plan anchor"), defaultVisible: true },
-  { id: "mailBridge", label: msg("Postroom & Godwit"), defaultVisible: true },
+  { id: "mailBridge", label: msg("Postroom"), defaultVisible: true },
   { id: "librarian", label: msg("Librarian & wiki"), defaultVisible: true },
   { id: "openbots", label: msg("OpenBot roster"), defaultVisible: true },
   { id: "browneEngine", label: msg("Browne engine"), defaultVisible: true },

@@ -13,6 +13,7 @@ import {
   DEFAULT_RUNTIME_MODE,
   MessageId,
   ThreadId,
+  buildFallbackDiscussEmailsPrompt,
   type DiscussEmailsScope,
   type EnvironmentId,
   type ModelSelection,
@@ -60,22 +61,6 @@ export const discussEmailsLaunchingAtom = Atom.make(false).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile:discuss-emails-launching"),
 );
-
-export function buildFallbackDiscussEmailsPrompt(scope: DiscussEmailsScope = "core"): string {
-  const scopeNote =
-    scope === "core"
-      ? "Focus on Nick's core accounts (nicolas@mrtns.io, nicolas@nicolasmertens.com, nick@mrtns.us, nicolas@stylecom.be)."
-      : "Check all configured accounts in Godwit (including mubotoys.com and peopleand.tech).";
-
-  return [
-    "Fetch Nick's most urgent and important emails right now so we can triage and discuss them.",
-    "",
-    scopeNote,
-    "- Check live mail on `maxbook` via `/Applications/Godwit.app/Contents/MacOS/Godwit call` (`ListAccounts`, `SavedViews` -> `To handle` `ViewContents`, `ListThreads` unified inbox) plus recent `~/system-architecture/data/mail/triage/decisions.jsonl`, falling back to `~/dev/40-bin/postroom-search --json` if Godwit is closed, and open mail/waiting loops in `/srv/journal/planner/primary/now.json` on `journal`.",
-    "- Open with a crisp, mobile-scannable briefing grouped into **Urgent / Act now**, **Needs your decision**, and **Follow-ups (incl. Victor candidates)**, then ask Nick which item(s) to open or draft.",
-    "- Follow `~/.agents/skills/nick-email/SKILL.md`, `~/.grok/rules/mail-stalwart-client.md`, `~/.grok/rules/mail-from-aliases.md`, and `~/.grok/rules/mail-follow-up-owned.md`: read-only on launch, drafts only in chat + Godwit/Postroom Drafts, and never send email without Nick's explicit instruction in this thread.",
-  ].join("\n");
-}
 
 function resolveScratchEnvironmentId(preferred?: EnvironmentId): EnvironmentId | null {
   const serverConfigs = appAtomRegistry.get(environmentServerConfigsAtom);

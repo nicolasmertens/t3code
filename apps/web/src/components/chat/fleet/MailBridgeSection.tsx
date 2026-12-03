@@ -1,6 +1,6 @@
 import type { FleetMailPayload } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { MailIcon, RefreshCwIcon, SendIcon, ShieldCheckIcon } from "lucide-react";
+import { MailIcon, RefreshCwIcon, ShieldCheckIcon } from "lucide-react";
 import { useState } from "react";
 
 import { ThreadDetailsControl } from "../ThreadDetailsControl";
@@ -12,7 +12,6 @@ export function MailBridgeSection(props: {
   readonly busy: boolean;
   readonly onSearch: (query: string) => void;
   readonly onFetchAndInject: (query: string, messageId: string) => void;
-  readonly onOpenGodwit: () => void;
 }) {
   const gt = useGT();
   const [query, setQuery] = useState(props.data.queryUsed);
@@ -20,22 +19,9 @@ export function MailBridgeSection(props: {
   return (
     <FleetModuleSection
       headingId="thread-details-mail-bridge-heading"
-      title={gt("Postroom & Godwit")}
+      title={gt("Postroom")}
       status={props.data.status}
       note={props.data.note}
-      actions={
-        <ThreadDetailsControl
-          size="xs"
-          variant="ghost"
-          part="meta"
-          disabled={props.busy}
-          onClick={props.onOpenGodwit}
-          aria-label={gt("Open Godwit drafts on maxbook (never auto-sends)")}
-        >
-          <SendIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-          <span>{gt("Godwit draft")}</span>
-        </ThreadDetailsControl>
-      }
     >
       <div className="flex items-center gap-1 rounded bg-muted/40 px-1.5 py-1 text-2xs text-muted-foreground">
         <ShieldCheckIcon className="size-3 shrink-0 text-success" aria-hidden />

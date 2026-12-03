@@ -2,6 +2,7 @@ import {
   type FleetPanelActionInput,
   type FleetPanelContextInput,
   type FleetPanelContextResult,
+  type PrepareDiscussEmailsInput,
 } from "@t3tools/contracts";
 import { executeConnectedEnvironmentHttpRequest } from "@t3tools/client-runtime/state/environmentHttpAuth";
 import {
@@ -14,6 +15,7 @@ import { connectionAtomRuntime } from "../connection/runtime";
 import { type ComposerThreadTarget, useComposerDraftStore } from "../composerDraftStore";
 
 const FLEET_PANEL_TIMEOUT_MS = 12_000;
+const DISCUSS_EMAILS_TIMEOUT_MS = 25_000;
 
 export type FleetPanelContextQueryState =
   | { readonly status: "ready"; readonly data: FleetPanelContextResult }
@@ -71,6 +73,17 @@ export const fleetPanelEnvironment = {
         url: (urls) => urls.action(),
         timeoutMs: FLEET_PANEL_TIMEOUT_MS,
         request: ({ client, headers }) => client.action({ headers, payload: input }),
+      }),
+  }),
+  prepareDiscussEmails: createEnvironmentCommand(connectionAtomRuntime, {
+    label: "fleet-panel:prepare-discuss-emails",
+    execute: (input: PrepareDiscussEmailsInput) =>
+      executeConnectedEnvironmentHttpRequest({
+        group: "fleetPanel",
+        method: "POST",
+        url: (urls) => urls.prepareDiscussEmails(),
+        timeoutMs: DISCUSS_EMAILS_TIMEOUT_MS,
+        request: ({ client, headers }) => client.prepareDiscussEmails({ headers, payload: input }),
       }),
   }),
 };

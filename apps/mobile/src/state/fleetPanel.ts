@@ -4,7 +4,7 @@ import { createEnvironmentCommand } from "@t3tools/client-runtime/state/runtime"
 
 import { connectionAtomRuntime } from "../connection/runtime";
 
-const DISCUSS_EMAILS_TIMEOUT_MS = 15_000;
+const DISCUSS_EMAILS_TIMEOUT_MS = 25_000;
 
 export const fleetPanelEnvironment = {
   prepareDiscussEmails: createEnvironmentCommand(connectionAtomRuntime, {
