@@ -3305,7 +3305,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "(이 페이지를 연 컴퓨터)"]
+      "c": [
+        " ",
+        "(이 페이지를 연 컴퓨터)"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3317,7 +3320,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· 실행하는 사람이 이 액세스 권한을 얻습니다"]
+      "c": [
+        " ",
+        "· 실행하는 사람이 이 액세스 권한을 얻습니다"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "방금 시작한 로그인만 승인하세요.",
@@ -3434,6 +3440,67 @@
     },
     " tok"
   ],
+  "3bbcc1b826fef537": "빠름",
+  "077ca0a8bb1aea28": "Daily",
+  "e100c021efa923d3": "Deep",
+  "5f4ecba253b19c56": "Unfiltered",
+  "42a02a4b27828027": "사용할 수 없음",
+  "91b174961eb0abc4": "Smart Dial",
+  "6f7f966f11c092ac": "Regular mode",
+  "77d704e766a61a93": [
+    "Gemini ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "%"
+  ],
+  "042f267001f0cbf9": [
+    "Claude ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "%"
+  ],
+  "368761f287528d7d": [
+    "API $",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "04476ede040963a0": [
+    "Routed to",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    " ",
+    "via ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 4,
+      "k": "_gt_value_4",
+      "v": "v"
+    },
+    ")"
+  ],
+  "7f559681d838e21a": "Smart Dial (experimental)",
   "28bb7ce40dfd349a": "질문 답변에는 터미널 출력을 추가할 수 없습니다.",
   "801cb8edea94b8f6": "먼저 질문에 답하거나 닫은 후 채팅에 추가하세요.",
   "aa5507f20d94d5a9": "질문 답변과 함께 파일을 보내려면 이 서버를 업데이트하세요",
@@ -4374,7 +4441,6 @@
   "b16fdf56b16d99c9": "예상대로",
   "90f977e97ae8b6c6": "예상보다 느림",
   "b560c47847c88b2e": "한도",
-  "42a02a4b27828027": "사용할 수 없음",
   "16fb3b76d0abbb2e": "컨텍스트 창",
   "83bbceecef0f6872": "컨텍스트",
   "d996426072afbeb2": "{used}% 사용됨",
@@ -5996,6 +6062,34 @@
   "4333d220c55ba5e4": "작업 영역 쿼리에 실패했습니다.",
   "422c1671dfcfe474": "''{path}''이(가) 없습니다.",
   "20194b81e50497ad": "폴더를 불러올 수 없습니다.",
+  "16db0bfbcd6a9bd7": "최근 24시간 상태 점검",
+  "40151fc938112ccd": "정상",
+  "b2ad1dbc3fa36e3e": "저하",
+  "b96133a2ef4ed65b": "중단",
+  "47970747492b965a": "키 없음",
+  "9d9870101c63689c": "아직 점검 안 됨",
+  "c2b97e96f46d6816": "오늘 Browne 턴 {turns}개, 중앙값 {seconds}초, 실패 {failed}개",
+  "d340d31f177f3381": "가동률 24시간",
+  "e0560999ee3a5162": "응답",
+  "4c2acdf982a4e7f4": "상태 점검 왕복 시간 중앙값, 최근 24시간",
+  "c7cc4bff5d7ca9fc": "첫 토큰",
+  "a36b32209979fecf": "구독은 테스트 호출하지 않습니다",
+  "659b90215ae6df6d": "매시간 테스트 호출의 첫 토큰까지 시간 중앙값",
+  "be948190e1c9dc52": "tok/s",
+  "85ee8db6b20e6a33": "도구를 포함한 전체 Browne 턴의 출력 토큰. 순수 모델 속도가 아닙니다.",
+  "c4eeff7b92ab75c2": "매시간 테스트 호출의 출력 속도 중앙값",
+  "288c2d92df27a68c": "모델",
+  "129d601c223507ec": "GPU",
+  "2273aba82be68a20": "서버",
+  "f654cefc4b587a77": "플릿 서비스",
+  "aa033a097c0d9bb4": "플릿 제공자",
+  "eaf2994523d49cdc": "정상 {count}",
+  "c958d3ac1717e93f": "저하 {count}",
+  "f10c83c6b87fa7e6": "중단 {count}",
+  "eb429266cc830f0e": "지금 점검",
+  "dc6190b2ec245ece": "플릿 제공자 불러오는 중...",
+  "a5b7d0c521720144": "최근 24시간",
+  "ae25f40902d0a812": "상태 점검은 모든 항목에 대해 {health}분마다 실행됩니다. 유료 API는 첫 토큰과 tok/s 측정을 위해 매시간 작은 테스트 호출을 받습니다. 구독은 테스트 호출하지 않으며 실제 Browne 턴에서 수치를 얻습니다.",
   "0061fff77e36bd4f": "서버에 연결할 수 없습니다.",
   "04dfdd46e3dd4a2e": "문제가 발생했습니다. 다시 시도하세요.",
   "084bb2d8127a508d": "보냄",
@@ -9011,6 +9105,12 @@
   "93c4c53562d30a98": "요청하면 에이전트가 T3 Code에 관한 짧은 보고서를 보여주고, 승인하면 T3 팀에 보냅니다.",
   "cd9ee803e8727017": "에이전트가 직접 겪은 T3 Code 문제도 보고합니다. 예를 들어 T3 도구가 실패한 경우입니다.",
   "45fa271ea0e1ac8e": "베타",
+  "d0e858b9d5848f20": "Browne experimental",
+  "ad68f0f3182efb8a": "Smart Dial",
+  "2413c2dec45ad889": "Four routing presets (Fast, Daily, Deep, Unfiltered) above the model list that pick a model from remaining quota and live speed. Off shows the regular model picker only. You can also switch from the picker itself.",
+  "16b452cffdb176fc": "Automatic Shackles",
+  "eb3e01feb6fb83fd": "Near the context limit, hand a thread over to a fresh provider session with a compact conclusion instead of compacting. Off keeps the regular provider session and compaction.",
+  "445bb7cf45e71a78": "The Fleet providers page in the sidebar, with free health checks every 5 minutes and one small paid test call per hour for paid APIs. Off hides the page and stops all checks and test calls.",
   "55c76dbd538afb16": "사이드바 스레드를 프로젝트 폴더로 묶습니다. 고정된 스레드는 맨 위에, 작업 중, 다시 알림, 정리됨은 폴더 아래에 유지됩니다.",
   "e4e91d155cb6a9b4": "단순 사이드바(프로젝트별 그룹화)",
   "f079556d67367fe7": "폴더 스레드를 두 줄로 표시합니다. 첫 줄은 제목, 둘째 줄은 브랜치, 풀 리퀘스트, 에이전트입니다.",
@@ -9497,7 +9597,6 @@
   "c45028de5c2f6cbb": "인스턴스 레이블",
   "cf69675106e4bf46": "설정",
   "22078dd501ba3102": "런타임",
-  "288c2d92df27a68c": "모델",
   "68a76cecbc1e0b6d": "변수 추가",
   "e141c49816ed7a1f": "이 프로젝트에서 재정의됨",
   "ab4e8ccc69c28a8c": [
@@ -11984,6 +12083,9 @@
   "4a21cf825a2045b0": "베타 탭 자동 완성 다음 메시지 예측 Claude Codex 고스트 텍스트",
   "fea2dc36585c4a20": "Simlock 기기 호스트(알파)",
   "9d834d178130180e": "베타 알파 simlock callstack 시뮬레이터 에뮬레이터 iOS Android 풀 임대 게이트웨이",
+  "ee27621e07521cea": "browne experimental smart dial routing model picker fast daily deep regular",
+  "72698a6fe05e7dbe": "browne experimental shackles rollover context handoff compaction engine",
+  "a55b9afd6d02c939": "browne experimental fleet providers health probes uptime latency",
   "bcb520297a9ae143": "베타 빠른 워크트리 체크아웃 복제 apfs copy-on-write 캐시 macOS 속도",
   "4c83ac419da342bd": "마이크 오디오 보내기 받아쓰기 대상 음성 stt 받아쓰기 환경 머신 동의 개인정보 클라우드 OpenAI Grok OpenRouter",
   "f9c000e92379d027": "마이크 입력 오디오 장치 순서 우선순위 선호",
@@ -12660,7 +12762,6 @@
   "3f0dfe0cb15a3272": "캐시 쓰기",
   "1c9d860be42b1c02": "출력",
   "684e516076de81fe": "표준",
-  "3bbcc1b826fef537": "빠름",
   "66796576034c18ea": "초고속",
   "218d7bca77da345b": "{target}이(가) 이 모델을 매핑합니다. \"적용 대상\"에서 제거하거나 먼저 매핑을 지우세요.",
   "60ccdf9bdb7c3149": "다른 모델에 매핑하세요.",
@@ -13013,7 +13114,6 @@
   "663932df9c914a26": "Pull latest Screen Observer still from maxbook",
   "67d69661837edcad": "Screen",
   "425be7ecd878142d": "Live",
-  "b2ad1dbc3fa36e3e": "Degraded",
   "70d231def4fb0350": "Restricted",
   "97984262a0d02891": "Queue decision or event for Librarian remember.py",
   "1646c7dfdff5defd": "Commit",

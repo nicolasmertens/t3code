@@ -3306,7 +3306,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "on the computer that opened this page"]
+      "c": [
+        " ",
+        "on the computer that opened this page"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3318,7 +3321,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· whoever runs it gets this access"]
+      "c": [
+        " ",
+        "· whoever runs it gets this access"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -3435,6 +3441,67 @@
     },
     " tok"
   ],
+  "3bbcc1b826fef537": "Fast",
+  "077ca0a8bb1aea28": "Daily",
+  "e100c021efa923d3": "Deep",
+  "5f4ecba253b19c56": "Unfiltered",
+  "42a02a4b27828027": "Unavailable",
+  "91b174961eb0abc4": "Smart Dial",
+  "6f7f966f11c092ac": "Regular mode",
+  "77d704e766a61a93": [
+    "Gemini ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "%"
+  ],
+  "042f267001f0cbf9": [
+    "Claude ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "%"
+  ],
+  "368761f287528d7d": [
+    "API $",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "04476ede040963a0": [
+    "Routed to",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    " ",
+    "via ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 4,
+      "k": "_gt_value_4",
+      "v": "v"
+    },
+    ")"
+  ],
+  "7f559681d838e21a": "Smart Dial (experimental)",
   "28bb7ce40dfd349a": "Terminal output can't be added to a question answer.",
   "801cb8edea94b8f6": "Answer or dismiss the question first, then add it to chat.",
   "aa5507f20d94d5a9": "Update this server to send files with question answers",
@@ -4388,7 +4455,6 @@
   "b16fdf56b16d99c9": "On pace",
   "90f977e97ae8b6c6": "Under pace",
   "b560c47847c88b2e": "Limits",
-  "42a02a4b27828027": "Unavailable",
   "16fb3b76d0abbb2e": "Context window",
   "83bbceecef0f6872": "Context",
   "d996426072afbeb2": "{used}% used",
@@ -6017,6 +6083,34 @@
   "4333d220c55ba5e4": "Workspace query failed.",
   "422c1671dfcfe474": "''{path}'' does not exist.",
   "20194b81e50497ad": "Unable to load folder.",
+  "16db0bfbcd6a9bd7": "Last 24 hours of health checks",
+  "40151fc938112ccd": "Up",
+  "b2ad1dbc3fa36e3e": "Degraded",
+  "b96133a2ef4ed65b": "Down",
+  "47970747492b965a": "No key",
+  "9d9870101c63689c": "Not checked yet",
+  "c2b97e96f46d6816": "{turns} Browne turns today, median {seconds} s, {failed} failed",
+  "d340d31f177f3381": "Uptime 24h",
+  "e0560999ee3a5162": "Response",
+  "4c2acdf982a4e7f4": "Median health check round trip, last 24 hours",
+  "c7cc4bff5d7ca9fc": "First token",
+  "a36b32209979fecf": "Subscriptions are never test-called",
+  "659b90215ae6df6d": "Median time to first token of the hourly test call",
+  "be948190e1c9dc52": "tok/s",
+  "85ee8db6b20e6a33": "Output tokens over whole Browne turns, tools included. Not raw model speed.",
+  "c4eeff7b92ab75c2": "Median output speed of the hourly test call",
+  "288c2d92df27a68c": "Models",
+  "129d601c223507ec": "GPU",
+  "2273aba82be68a20": "Servers",
+  "f654cefc4b587a77": "Fleet services",
+  "aa033a097c0d9bb4": "Fleet providers",
+  "eaf2994523d49cdc": "{count} up",
+  "c958d3ac1717e93f": "{count} degraded",
+  "f10c83c6b87fa7e6": "{count} down",
+  "eb429266cc830f0e": "Check now",
+  "dc6190b2ec245ece": "Loading fleet providers...",
+  "a5b7d0c521720144": "Last 24h",
+  "ae25f40902d0a812": "Health checks run every {health} minutes for everything. Paid APIs get one small test call per hour for first token and tok/s. Subscriptions are never test-called: their numbers come from real Browne turns.",
   "0061fff77e36bd4f": "Could not reach the server.",
   "04dfdd46e3dd4a2e": "Something went wrong. Try again.",
   "084bb2d8127a508d": "Sent",
@@ -9060,6 +9154,12 @@
   "93c4c53562d30a98": "When you ask, agents show you a short report about T3 Code and send it to the T3 team if you approve.",
   "cd9ee803e8727017": "Agents also report T3 Code problems they hit on their own, such as a T3 tool that failed.",
   "45fa271ea0e1ac8e": "Beta",
+  "d0e858b9d5848f20": "Browne experimental",
+  "ad68f0f3182efb8a": "Smart Dial",
+  "2413c2dec45ad889": "Four routing presets (Fast, Daily, Deep, Unfiltered) above the model list that pick a model from remaining quota and live speed. Off shows the regular model picker only. You can also switch from the picker itself.",
+  "16b452cffdb176fc": "Automatic Shackles",
+  "eb3e01feb6fb83fd": "Near the context limit, hand a thread over to a fresh provider session with a compact conclusion instead of compacting. Off keeps the regular provider session and compaction.",
+  "445bb7cf45e71a78": "The Fleet providers page in the sidebar, with free health checks every 5 minutes and one small paid test call per hour for paid APIs. Off hides the page and stops all checks and test calls.",
   "55c76dbd538afb16": "Group sidebar threads into project folders. Pinned threads stay on top, and Working, Snoozed, and Settled stay below the folders.",
   "e4e91d155cb6a9b4": "Boring sidebar (group by project)",
   "f079556d67367fe7": "Show folder threads on two lines: the title, then the branch, pull request, and agent.",
@@ -9547,7 +9647,6 @@
   "c45028de5c2f6cbb": "Instance label",
   "cf69675106e4bf46": "Setup",
   "22078dd501ba3102": "Runtime",
-  "288c2d92df27a68c": "Models",
   "68a76cecbc1e0b6d": "Add variable",
   "e141c49816ed7a1f": "Overridden for this project",
   "ab4e8ccc69c28a8c": [
@@ -12047,6 +12146,9 @@
   "4a21cf825a2045b0": "beta tab autocomplete predict next message claude codex ghost text",
   "fea2dc36585c4a20": "Simlock device hosts (alpha)",
   "9d834d178130180e": "beta alpha simlock callstack simulator emulator ios android pool lease gateway",
+  "ee27621e07521cea": "browne experimental smart dial routing model picker fast daily deep regular",
+  "72698a6fe05e7dbe": "browne experimental shackles rollover context handoff compaction engine",
+  "a55b9afd6d02c939": "browne experimental fleet providers health probes uptime latency",
   "bcb520297a9ae143": "beta fast worktree checkout clone apfs copy-on-write cache macos speed",
   "4c83ac419da342bd": "send microphone audio dictation destination speech voice stt transcription environment machine consent privacy cloud OpenAI Grok OpenRouter",
   "f9c000e92379d027": "mic input audio device order priority preferred",
@@ -12723,7 +12825,6 @@
   "3f0dfe0cb15a3272": "Cache write",
   "1c9d860be42b1c02": "Output",
   "684e516076de81fe": "Standard",
-  "3bbcc1b826fef537": "Fast",
   "66796576034c18ea": "Ultrafast",
   "218d7bca77da345b": "{target} maps this model. Remove it from \"Apply to\" or clear its mapping first.",
   "60ccdf9bdb7c3149": "Map to a different model.",
@@ -13083,7 +13184,6 @@
   "663932df9c914a26": "Pull latest Screen Observer still from maxbook",
   "67d69661837edcad": "Screen",
   "425be7ecd878142d": "Live",
-  "b2ad1dbc3fa36e3e": "Degraded",
   "70d231def4fb0350": "Restricted",
   "97984262a0d02891": "Queue decision or event for Librarian remember.py",
   "1646c7dfdff5defd": "Commit",

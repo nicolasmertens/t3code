@@ -96,6 +96,7 @@ import {
   FleetPanelContextInput,
   FleetPanelContextResult,
 } from "./fleetPanel.ts";
+import { FleetProvidersInput, FleetProvidersResult } from "./fleetProviders.ts";
 import {
   PullRequestDiffInput,
   PullRequestDiffResult,
@@ -1144,6 +1145,14 @@ class EnvironmentFleetPanelHttpApi extends HttpApiGroup.make("fleetPanel")
       headers: OptionalBearerHeaders,
       payload: BringEmailInput,
       success: BringEmailResult,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("providers", "/api/fleet-panel/providers", {
+      headers: OptionalBearerHeaders,
+      payload: FleetProvidersInput,
+      success: FleetProvidersResult,
       error: EnvironmentScopedOperationErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}

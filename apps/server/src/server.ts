@@ -54,6 +54,7 @@ import * as BringEmailService from "./fleet/BringEmailService.ts";
 import * as DiscussEmailsService from "./fleet/DiscussEmailsService.ts";
 import * as FleetPanelHttp from "./fleet/FleetPanelHttp.ts";
 import * as FleetPanelService from "./fleet/FleetPanelService.ts";
+import * as FleetProvidersService from "./fleet/FleetProvidersService.ts";
 import * as PullRequestHttp from "./pullRequest/http.ts";
 import * as DirectApnsService from "./push/DirectApnsService.ts";
 import * as DirectApnsHttp from "./push/directApnsHttp.ts";
@@ -919,6 +920,7 @@ const layerMakeRoutes = Layer.mergeAll(
               ),
               DiscussEmailsService.DiscussEmailsService.layer,
               BringEmailService.BringEmailService.layer,
+              FleetProvidersService.FleetProvidersService.layer,
             ),
           ),
         ),

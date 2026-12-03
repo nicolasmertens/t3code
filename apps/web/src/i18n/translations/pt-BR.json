@@ -3306,7 +3306,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "no computador que abriu esta página"]
+      "c": [
+        " ",
+        "no computador que abriu esta página"
+      ]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3318,7 +3321,10 @@
     {
       "t": "span",
       "i": 2,
-      "c": [" ", "· quem executar recebe este acesso"]
+      "c": [
+        " ",
+        "· quem executar recebe este acesso"
+      ]
     }
   ],
   "c54cc9c75db9dc58": "Aprove apenas um login que você acabou de iniciar.",
@@ -3435,6 +3441,67 @@
     },
     " tok"
   ],
+  "3bbcc1b826fef537": "Rápido",
+  "077ca0a8bb1aea28": "Daily",
+  "e100c021efa923d3": "Deep",
+  "5f4ecba253b19c56": "Unfiltered",
+  "42a02a4b27828027": "Indisponível",
+  "91b174961eb0abc4": "Smart Dial",
+  "6f7f966f11c092ac": "Regular mode",
+  "77d704e766a61a93": [
+    "Gemini ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "%"
+  ],
+  "042f267001f0cbf9": [
+    "Claude ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "%"
+  ],
+  "368761f287528d7d": [
+    "API $",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "04476ede040963a0": [
+    "Routed to",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    " ",
+    "via ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 4,
+      "k": "_gt_value_4",
+      "v": "v"
+    },
+    ")"
+  ],
+  "7f559681d838e21a": "Smart Dial (experimental)",
   "28bb7ce40dfd349a": "A saída do terminal não pode ser adicionada à resposta de uma pergunta.",
   "801cb8edea94b8f6": "Responda ou dispense a pergunta primeiro e depois adicione ao chat.",
   "aa5507f20d94d5a9": "Atualize este servidor para enviar arquivos com respostas a perguntas",
@@ -4386,7 +4453,6 @@
   "b16fdf56b16d99c9": "No ritmo",
   "90f977e97ae8b6c6": "Abaixo do ritmo",
   "b560c47847c88b2e": "Limites",
-  "42a02a4b27828027": "Indisponível",
   "16fb3b76d0abbb2e": "Janela de contexto",
   "83bbceecef0f6872": "Contexto",
   "d996426072afbeb2": "{used}% usado",
@@ -6015,6 +6081,34 @@
   "4333d220c55ba5e4": "Falha na consulta ao workspace.",
   "422c1671dfcfe474": "''{path}'' não existe.",
   "20194b81e50497ad": "Não foi possível carregar a pasta.",
+  "16db0bfbcd6a9bd7": "Últimas 24 horas de verificações",
+  "40151fc938112ccd": "Ativo",
+  "b2ad1dbc3fa36e3e": "Degradado",
+  "b96133a2ef4ed65b": "Fora do ar",
+  "47970747492b965a": "Sem chave",
+  "9d9870101c63689c": "Ainda não verificado",
+  "c2b97e96f46d6816": "{turns} turnos do Browne hoje, mediana {seconds} s, {failed} com falha",
+  "d340d31f177f3381": "Disponibilidade 24 h",
+  "e0560999ee3a5162": "Resposta",
+  "4c2acdf982a4e7f4": "Mediana do tempo de verificação, últimas 24 horas",
+  "c7cc4bff5d7ca9fc": "Primeiro token",
+  "a36b32209979fecf": "Assinaturas nunca recebem chamadas de teste",
+  "659b90215ae6df6d": "Mediana do tempo até o primeiro token da chamada de teste horária",
+  "be948190e1c9dc52": "tok/s",
+  "85ee8db6b20e6a33": "Tokens de saída em turnos inteiros do Browne, ferramentas incluídas. Não é a velocidade pura do modelo.",
+  "c4eeff7b92ab75c2": "Mediana da velocidade de saída da chamada de teste horária",
+  "288c2d92df27a68c": "Modelos",
+  "129d601c223507ec": "GPU",
+  "2273aba82be68a20": "Servidores",
+  "f654cefc4b587a77": "Serviços da frota",
+  "aa033a097c0d9bb4": "Provedores da frota",
+  "eaf2994523d49cdc": "{count} ativos",
+  "c958d3ac1717e93f": "{count} degradados",
+  "f10c83c6b87fa7e6": "{count} fora do ar",
+  "eb429266cc830f0e": "Verificar agora",
+  "dc6190b2ec245ece": "Carregando provedores da frota...",
+  "a5b7d0c521720144": "Últimas 24 h",
+  "ae25f40902d0a812": "As verificações rodam a cada {health} minutos para tudo. APIs pagas recebem uma pequena chamada de teste por hora para primeiro token e tok/s. Assinaturas nunca recebem chamadas de teste: seus números vêm de turnos reais do Browne.",
   "0061fff77e36bd4f": "Não foi possível acessar o servidor.",
   "04dfdd46e3dd4a2e": "Algo deu errado. Tente novamente.",
   "084bb2d8127a508d": "Enviada",
@@ -9050,6 +9144,12 @@
   "93c4c53562d30a98": "Quando você pede, os agentes mostram um breve relatório sobre o T3 Code e o enviam para a equipe do T3 se você aprovar.",
   "cd9ee803e8727017": "Os agentes também relatam por conta própria os problemas que encontram no T3 Code, como uma ferramenta do T3 que falhou.",
   "45fa271ea0e1ac8e": "Beta",
+  "d0e858b9d5848f20": "Browne experimental",
+  "ad68f0f3182efb8a": "Smart Dial",
+  "2413c2dec45ad889": "Four routing presets (Fast, Daily, Deep, Unfiltered) above the model list that pick a model from remaining quota and live speed. Off shows the regular model picker only. You can also switch from the picker itself.",
+  "16b452cffdb176fc": "Automatic Shackles",
+  "eb3e01feb6fb83fd": "Near the context limit, hand a thread over to a fresh provider session with a compact conclusion instead of compacting. Off keeps the regular provider session and compaction.",
+  "445bb7cf45e71a78": "The Fleet providers page in the sidebar, with free health checks every 5 minutes and one small paid test call per hour for paid APIs. Off hides the page and stops all checks and test calls.",
   "55c76dbd538afb16": "Agrupa as threads da barra lateral em pastas de projeto. As threads fixadas ficam no topo, e Trabalhando, Adiadas e Concluídas ficam abaixo das pastas.",
   "e4e91d155cb6a9b4": "Barra lateral sem graça (agrupar por projeto)",
   "f079556d67367fe7": "Mostra as threads das pastas em duas linhas: o título e, abaixo, o branch, o pull request e o agente.",
@@ -9539,7 +9639,6 @@
   "c45028de5c2f6cbb": "Rótulo da instância",
   "cf69675106e4bf46": "Configuração",
   "22078dd501ba3102": "Runtime",
-  "288c2d92df27a68c": "Modelos",
   "68a76cecbc1e0b6d": "Adicionar variável",
   "e141c49816ed7a1f": "Substituído neste projeto",
   "ab4e8ccc69c28a8c": [
@@ -12037,6 +12136,9 @@
   "4a21cf825a2045b0": "beta tab autocompletar prever próxima mensagem claude codex texto fantasma",
   "fea2dc36585c4a20": "Hosts de dispositivos Simlock (alfa)",
   "9d834d178130180e": "beta alpha simlock callstack simulador emulador ios android pool lease gateway",
+  "ee27621e07521cea": "browne experimental smart dial routing model picker fast daily deep regular",
+  "72698a6fe05e7dbe": "browne experimental shackles rollover context handoff compaction engine",
+  "a55b9afd6d02c939": "browne experimental fleet providers health probes uptime latency",
   "bcb520297a9ae143": "beta rápido worktree checkout clonar apfs copy-on-write cache macos velocidade",
   "4c83ac419da342bd": "enviar áudio do microfone ditado destino fala voz stt transcrição ambiente máquina consentimento privacidade nuvem OpenAI Grok OpenRouter",
   "f9c000e92379d027": "microfone entrada áudio dispositivo ordem prioridade preferido",
@@ -12713,7 +12815,6 @@
   "3f0dfe0cb15a3272": "Gravação de cache",
   "1c9d860be42b1c02": "Saída",
   "684e516076de81fe": "Padrão",
-  "3bbcc1b826fef537": "Rápido",
   "66796576034c18ea": "Ultrarrápido",
   "218d7bca77da345b": "{target} mapeia este modelo. Remova-o de \"Aplicar a\" ou limpe o mapeamento dele primeiro.",
   "60ccdf9bdb7c3149": "Mapeie para outro modelo.",
@@ -13073,7 +13174,6 @@
   "663932df9c914a26": "Pull latest Screen Observer still from maxbook",
   "67d69661837edcad": "Screen",
   "425be7ecd878142d": "Live",
-  "b2ad1dbc3fa36e3e": "Degraded",
   "70d231def4fb0350": "Restricted",
   "97984262a0d02891": "Queue decision or event for Librarian remember.py",
   "1646c7dfdff5defd": "Commit",
