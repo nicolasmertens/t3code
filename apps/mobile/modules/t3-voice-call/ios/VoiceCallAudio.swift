@@ -312,7 +312,8 @@ final class VoiceCallAudioEngine {
     mixer.outputVolume = 0
 
     inputNode.removeTap(onBus: 0)
-    inputNode.installTap(onBus: 0, bufferSize: 2_048, format: hwInputFormat) { [weak self] buffer, _ in
+    let tapFrames = AVAudioFrameCount(max(320, Int((hwInputFormat.sampleRate * 0.04).rounded())))
+    inputNode.installTap(onBus: 0, bufferSize: tapFrames, format: hwInputFormat) { [weak self] buffer, _ in
       self?.handleCapturedBuffer(buffer)
     }
 

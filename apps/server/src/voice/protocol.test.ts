@@ -10,6 +10,10 @@ import {
   encodeTalkToFleetAudioFrame,
 } from "@t3tools/contracts";
 
+import { DEFAULT_PHONIC_MODEL } from "./PhonicProvider.ts";
+import { buildVoiceSystemPrompt } from "./VoicePrompt.ts";
+import { extractBoostedKeywordsFromSnapshot } from "./VoiceTools.ts";
+
 describe("TalkToFleet binary audio framing", () => {
   it("encodes and decodes client 16kHz frames with big-endian turnId", () => {
     const pcm = new Uint8Array([0x10, 0x20, 0x30, 0x40]);
@@ -105,5 +109,92 @@ describe("TalkToFleet binary audio framing", () => {
         },
       }),
     ).toMatchObject({ type: "card", seq: 7 });
+  });
+});
+
+describe("Browne voice defaults, keywords, and prompt guidance", () => {
+  it("defaults to phonic-1.1", () => {
+    expect(DEFAULT_PHONIC_MODEL).toBe("phonic-1.1");
+  });
+
+  it("filters generic English stopwords from boosted keywords and caps dynamic entries at 10", () => {
+    const keywords = extractBoostedKeywordsFromSnapshot({
+      projects: [
+        "Agents server",
+        "No project",
+        "Planning & Goals",
+        "Code",
+        "Tools",
+        "Postroom",
+        "Mubo",
+        "MRTNS",
+      ],
+      attentionThreads: [],
+      activeThreads: [
+        {
+          id: "t-1",
+          title: "Fix bugs for all open tasks",
+          projectTitle: "Code",
+          status: "idle",
+          attention: null,
+          updatedAt: "2026-12-02T20:00:00.000Z",
+        },
+        {
+          id: "t-2",
+          title: "Godwit",
+          projectTitle: "Mubo",
+          status: "idle",
+          attention: null,
+          updatedAt: "2026-12-02T20:00:00.000Z",
+        },
+        {
+          id: "t-3",
+          title: "Vlaamse Stem",
+          projectTitle: "Postroom",
+          status: "idle",
+          attention: null,
+          updatedAt: "2026-12-02T20:00:00.000Z",
+        },
+        {
+          id: "t-4",
+          title: "DossierKit Stalwart Antwerpen Helvetia Bredabaan",
+          projectTitle: "MRTNS",
+          status: "idle",
+          attention: null,
+          updatedAt: "2026-12-02T20:00:00.000Z",
+        },
+      ],
+    });
+
+    expect(keywords).toHaveLength(10);
+    expect(keywords).toContain("Postroom");
+    expect(keywords).toContain("Mubo");
+    expect(keywords).toContain("MRTNS");
+    expect(keywords).toContain("Godwit");
+    expect(keywords).toContain("Vlaamse Stem");
+    for (const stopword of [
+      "Agents server",
+      "Agents",
+      "server",
+      "No project",
+      "project",
+      "Planning & Goals",
+      "Planning",
+      "Goals",
+      "Code",
+      "Tools",
+      "Fix bugs for all open tasks",
+      "Fix",
+      "bugs",
+      "for",
+    ]) {
+      expect(keywords).not.toContain(stopword);
+    }
+  });
+
+  it("includes minor Dutch ASR slip tolerance guidance without em-dashes or en-dashes", () => {
+    const prompt = buildVoiceSystemPrompt({ briefingText: "Test" });
+    expect(prompt).toContain("een en het ander");
+    expect(prompt).not.toMatch(/[\u2013\u2014]/u);
   });
 });

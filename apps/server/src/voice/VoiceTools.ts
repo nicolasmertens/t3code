@@ -419,12 +419,67 @@ function summarizeProjectionActivity(
   return summaries.slice(-limit);
 }
 
+const GENERIC_BOOST_STOPWORDS = new Set([
+  "project",
+  "no project",
+  "server",
+  "code",
+  "mail",
+  "tools",
+  "goals",
+  "planning",
+  "architecture",
+  "thread",
+  "chat",
+  "voice",
+  "app",
+  "build",
+  "latest",
+  "features",
+  "fix",
+  "bugs",
+  "update",
+  "test",
+  "monitor",
+  "follow",
+  "pilot",
+  "status",
+  "plan",
+  "notes",
+  "temp",
+  "marketing",
+  "agents",
+  "and",
+  "the",
+  "for",
+  "with",
+  "from",
+  "into",
+  "over",
+  "under",
+  "this",
+  "that",
+  "new",
+  "open",
+  "all",
+  "task",
+  "tasks",
+]);
+
+function isGenericBoostTerm(term: string): boolean {
+  const lower = term.toLowerCase();
+  if (GENERIC_BOOST_STOPWORDS.has(lower)) return true;
+  const words = lower.split(/[\s/:.,()[\]&-]+/u).filter((w) => w.length > 0);
+  return words.length > 0 && words.every((w) => GENERIC_BOOST_STOPWORDS.has(w));
+}
+
 export function extractBoostedKeywordsFromSnapshot(live: LiveBrowneSnapshot): string[] {
   const keywords: string[] = [];
   const seen = new Set<string>();
   const addTerm = (raw: string) => {
     const trimmed = raw.trim().replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9]+$/gu, "");
     if (trimmed.length < 3 || trimmed.length > 32) return;
+    if (isGenericBoostTerm(trimmed)) return;
     const key = trimmed.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
@@ -446,7 +501,7 @@ export function extractBoostedKeywordsFromSnapshot(live: LiveBrowneSnapshot): st
   for (const thread of live.activeThreads.slice(0, 6)) {
     addPhraseAndWords(thread.title);
   }
-  return keywords.slice(0, 25);
+  return keywords.slice(0, 10);
 }
 
 export const readLiveBrowneSnapshot = Effect.fn("voice.readLiveBrowneSnapshot")(function* (

@@ -20,12 +20,14 @@ import {
 
 const PHONIC_WS_ENDPOINT = "wss://api.phonic.ai/v1/sts/ws";
 const PHONIC_AGENTS_ENDPOINT = "https://api.phonic.ai/v1/agents";
+export const DEFAULT_PHONIC_MODEL = "phonic-1.1";
 const PHONIC_PCM_CHUNK_BYTES = 640; // 20 ms at 16 kHz Int16 mono
 const PHONIC_KEEPALIVE_INTERVAL_MS = 100;
-const PHONIC_SILENCE_GAP_MS = 200;
-const PHONIC_SILENCE_FRAME = new Uint8Array(3200);
+const PHONIC_SILENCE_GAP_MS = 400;
+const PHONIC_SILENCE_FRAME = new Uint8Array(1280); // 40 ms at 16 kHz Int16 mono
+const PHONIC_READY_TIMEOUT_MS = 12_000;
 const MAX_TOOL_OUTPUT_BYTES = 15_000;
-const MAX_BOOSTED_KEYWORDS = 60;
+const MAX_BOOSTED_KEYWORDS = 30;
 
 const DEFAULT_BOOSTED_KEYWORDS: ReadonlyArray<string> = [
   "Browne",
@@ -40,20 +42,16 @@ const DEFAULT_BOOSTED_KEYWORDS: ReadonlyArray<string> = [
   "Vlaamse Stem",
   "Mubo",
   "DossierKit",
-  "Sidechat",
-  "Worktree",
-  "Commit",
-  "Branch",
-  "Deploy",
+  "MRTNS",
   "Bredabaan",
   "Geuzenstraat",
   "Volkstraat",
   "Frankrijklei",
   "Werkblad",
   "Offerte",
-  "Versta je me",
-  "Met jou",
   "Nick",
+  "Eline",
+  "William",
 ];
 
 interface PhonicAgentSummary {
@@ -188,6 +186,7 @@ async function connectPhonicVoiceProvider(
   }
   const project = process.env.PHONIC_PROJECT?.trim() || "main";
   const agentName = process.env.PHONIC_AGENT_NAME?.trim() || "talk-to-fleet";
+  const model = process.env.PHONIC_MODEL?.trim() || DEFAULT_PHONIC_MODEL;
   const agentOverrides =
     options?.fetchOverrides === false
       ? null
@@ -204,11 +203,53 @@ async function connectPhonicVoiceProvider(
   let assistantSpeaking = false;
   let lastAudioSentAt = Date.now();
   let keepaliveTimer: ReturnType<typeof setInterval> | null = null;
+  let readyTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const cleanup = () => {
+    if (readyTimer !== null) {
+      clearTimeout(readyTimer);
+      readyTimer = null;
+    }
+    if (keepaliveTimer !== null) {
+      clearInterval(keepaliveTimer);
+      keepaliveTimer = null;
+    }
+  };
 
   const sendJson = (payload: unknown) => {
     if (closed || ws.readyState !== UndiciWebSocket.OPEN) return;
-    ws.send(JSON.stringify(payload));
+    try {
+      ws.send(JSON.stringify(payload));
+    } catch {
+      if (closed) return;
+      closed = true;
+      cleanup();
+      callbacks.onError("phonic_send_failed", "Lost connection to Phonic voice service.", true);
+      try {
+        ws.close(1000, "send_failed");
+      } catch {
+        // ignore close errors after send failure
+      }
+      callbacks.onClosed("send_failed");
+    }
   };
+
+  readyTimer = setTimeout(() => {
+    if (closed || ready) return;
+    closed = true;
+    cleanup();
+    callbacks.onError(
+      "phonic_ready_timeout",
+      "Timed out connecting to Phonic voice service.",
+      true,
+    );
+    try {
+      ws.close(1000, "ready_timeout");
+    } catch {
+      // ignore close errors during ready timeout
+    }
+    callbacks.onClosed("ready_timeout");
+  }, PHONIC_READY_TIMEOUT_MS);
 
   const sendAudioChunks = (pcm: Uint8Array) => {
     if (closed || !ready || ws.readyState !== UndiciWebSocket.OPEN) return;
@@ -221,13 +262,6 @@ async function connectPhonicVoiceProvider(
         type: "audio_chunk",
         audio: Buffer.from(slice.buffer, slice.byteOffset, slice.byteLength).toString("base64"),
       });
-    }
-  };
-
-  const cleanup = () => {
-    if (keepaliveTimer !== null) {
-      clearInterval(keepaliveTimer);
-      keepaliveTimer = null;
     }
   };
 
@@ -244,9 +278,9 @@ async function connectPhonicVoiceProvider(
     const minWordsToInterrupt =
       Number.isInteger(envMinWords) && envMinWords >= 1
         ? envMinWords
-        : Math.max(2, agentOverrides?.min_words_to_interrupt ?? 2);
+        : (agentOverrides?.min_words_to_interrupt ?? 1);
     const intelligenceLevel =
-      process.env.PHONIC_INTELLIGENCE_LEVEL?.trim() || config.intelligenceLevel || "high";
+      process.env.PHONIC_INTELLIGENCE_LEVEL?.trim() || config.intelligenceLevel || "standard";
     const enableBackchannel = process.env.PHONIC_ENABLE_BACKCHANNEL === "1";
     const boostedKeywords = mergeBoostedKeywords(
       DEFAULT_BOOSTED_KEYWORDS,
@@ -258,7 +292,7 @@ async function connectPhonicVoiceProvider(
       type: "config",
       agent: agentName,
       project,
-      model: "phonic-1",
+      model,
       system_prompt: config.systemPrompt,
       voice_id: voiceId,
       audio_speed: audioSpeed,
@@ -311,8 +345,12 @@ async function connectPhonicVoiceProvider(
     const kind = parsed.type;
     if (kind === "ready_to_start_conversation") {
       ready = true;
+      if (readyTimer !== null) {
+        clearTimeout(readyTimer);
+        readyTimer = null;
+      }
       lastAudioSentAt = Date.now();
-      callbacks.onReady({ provider: "phonic", model: "phonic-1" });
+      callbacks.onReady({ provider: "phonic", model });
       return;
     }
     if (kind === "input_text" && typeof parsed.text === "string" && parsed.text.length > 0) {
@@ -386,7 +424,11 @@ async function connectPhonicVoiceProvider(
       closed = true;
       cleanup();
       callbacks.onClosed("assistant_ended");
-      ws.close();
+      try {
+        ws.close(1000, "assistant_ended");
+      } catch {
+        // ignore close errors during teardown
+      }
     }
   });
 
@@ -422,7 +464,7 @@ async function connectPhonicVoiceProvider(
       closed = true;
       cleanup();
       try {
-        ws.close();
+        ws.close(1000, "client_ended");
       } catch {
         // ignore close errors during teardown
       }
