@@ -1,4 +1,4 @@
-import { type DockMenu, DockMenuSchema } from "@t3tools/contracts";
+import { type DockMenu, type DockMenuIcon, DockMenuSchema } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -7,6 +7,22 @@ import * as Electron from "electron";
 import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import { SET_DOCK_MENU_CHANNEL } from "../channels.ts";
+
+const DOCK_MENU_SYMBOLS: Record<DockMenuIcon, string> = {
+  compose: "square.and.pencil",
+  clipboard: "doc.on.clipboard",
+  mail: "envelope",
+};
+
+function dockMenuIcon(icon: DockMenuIcon | undefined): Electron.NativeImage | undefined {
+  if (icon === undefined) return undefined;
+  try {
+    const image = Electron.nativeImage.createMenuSymbol(DOCK_MENU_SYMBOLS[icon]);
+    return image.isEmpty() ? undefined : image;
+  } catch {
+    return undefined;
+  }
+}
 
 export function buildDockMenuTemplate(
   menu: DockMenu,
@@ -18,16 +34,14 @@ export function buildDockMenuTemplate(
         return { type: "separator" };
       case "header":
         return { label: entry.label, enabled: false };
-      case "action":
-        return { label: entry.label, click: () => onAction(entry.action) };
-      case "submenu":
+      case "action": {
+        const icon = dockMenuIcon(entry.icon);
         return {
           label: entry.label,
-          submenu: entry.entries.map((leaf) => ({
-            label: leaf.label,
-            click: () => onAction(leaf.action),
-          })),
+          ...(icon ? { icon } : {}),
+          click: () => onAction(entry.action),
         };
+      }
     }
   });
 }

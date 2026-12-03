@@ -10,7 +10,6 @@ import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import {
   buildFallbackDiscussEmailsPrompt,
   type EnvironmentId,
-  type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -44,11 +43,9 @@ const COMPOSER_FOCUS_FRAMES = 60;
 function dockLabels(): DockMenuLabels {
   return {
     needsYou: m(msg("Needs you", { $context: "dock menu section header" })),
-    recent: m(msg("Recent", { $context: "dock menu section header, recent threads" })),
     newBlank: m(msg("New blank thread")),
     newFromClipboard: m(msg("New thread from clipboard")),
     discussEmails: m(msg("Discuss emails")),
-    newInProject: m(msg("New thread in", { $context: "dock submenu, followed by project names" })),
     attention: {
       approval: m(msg("approval", { $context: "dock menu, thread waits for an approval" })),
       input: m(msg("question", { $context: "dock menu, thread waits for an answer" })),
@@ -134,8 +131,6 @@ export function installDesktopDockMenu(router: AnyRouter): () => void {
         continue;
       }
       projects.push({
-        environmentId: project.environmentId,
-        projectId: project.id,
         projectKey: scopedProjectKey(scopeProjectRef(project.environmentId, project.id)),
         title: project.title,
       });
@@ -236,12 +231,6 @@ export function installDesktopDockMenu(router: AnyRouter): () => void {
             threadId: parsed.threadId as ThreadId,
           },
         });
-        return;
-      case "new-in-project":
-        await handleNewThread(
-          scopeProjectRef(parsed.environmentId as EnvironmentId, parsed.projectId as ProjectId),
-        );
-        await focusComposerWhenReady();
         return;
       case "new-blank":
         await startBlank();
