@@ -25,6 +25,7 @@ import { cn } from "~/lib/utils";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { ModelPickerContent, resolveModelPickerSelectedModel } from "./ModelPickerContent";
 import { retainedModelWhileProviderLocked } from "./ProviderModelPicker.logic";
+import { BrowneSmartDial } from "./BrowneSmartDial";
 import { ChatGptSharingControl } from "./ChatGptSharingControl";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ModelEsque, getDisplayModelName, getTriggerDisplayModelName } from "./providerIconUtils";
@@ -523,6 +524,16 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         {props.effortColumn ? (
           <DockedPickerContext value={{ modelLabel: triggerTitle }}>
             <div className="flex max-h-(--available-height) flex-col">
+              {props.selectedModels === undefined ? (
+                <BrowneSmartDial
+                  environmentId={props.environmentId}
+                  activeInstanceId={activeInstanceId}
+                  activeModel={props.model}
+                  instanceEntries={props.instanceEntries}
+                  modelOptionsByInstance={props.modelOptionsByInstance}
+                  onSelect={handleInstanceModelChange}
+                />
+              ) : null}
               {/* One fixed height (matching MODEL_PICKER_MAX_HEIGHT_UNITS so all 9 jump-shortcut
                   rows fit without clipping), so a model with more options never resizes the popup.
                   Short windows shrink it and keep the footer. */}
