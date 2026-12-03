@@ -6,6 +6,7 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import {
   markdownForNativeRendering,
+  markdownWithDisambiguatedBlockActions,
   markdownWithFileEmbeds,
   markdownForNativeParsing,
   markdownWithInlineFileLinks,
@@ -13,7 +14,14 @@ import {
   markdownWithTextDirection,
 } from "../lib/markdownDocument";
 import { useGT } from "gt-react-native";
-import { isValidElement, useMemo, useState, type ReactElement, type ReactNode } from "react";
+import {
+  isValidElement,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { Platform, Share, StyleSheet, useWindowDimensions, View } from "react-native";
 import {
   EnrichedMarkdownText,
@@ -272,8 +280,10 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   const { markdown, fileHrefs } = useMemo(() => {
     if (!fileEmbedLabel) {
       return {
-        markdown: markdownWithTextDirection(
-          markdownForNativeRendering(props.markdown, ENRICHED_INLINE_FILE_LINK_REGEX),
+        markdown: markdownWithDisambiguatedBlockActions(
+          markdownWithTextDirection(
+            markdownForNativeRendering(props.markdown, ENRICHED_INLINE_FILE_LINK_REGEX),
+          ),
         ),
         fileHrefs: new Set<string>(),
       };
@@ -285,18 +295,37 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     const files = markdownWithFileEmbeds(content, fileEmbedLabel);
     return {
       ...files,
-      markdown: markdownWithTextDirection(markdownWithTableBreaks(files.markdown)),
+      markdown: markdownWithDisambiguatedBlockActions(
+        markdownWithTextDirection(markdownWithTableBreaks(files.markdown)),
+      ),
     };
   }, [props.markdown, fileEmbedLabel]);
-  const [parsedLinkUrls, setParsedLinkUrls] = useState<ReadonlyArray<string>>([]);
+  const [parsedLinks, setParsedLinks] = useState<
+    ReadonlyArray<{ readonly url: string; readonly label: string }>
+  >([]);
+  const parsedLinkLabelsRef = useRef<ReadonlyMap<string, string>>(new Map());
   const onLinksChange = (links: MarkdownLinkOccurrence[]) => {
-    const urls = [...new Set(links.map((link) => link.url))];
-    setParsedLinkUrls((previous) =>
-      previous.length === urls.length && previous.every((url, index) => url === urls[index])
+    const next = new Map<string, string>();
+    for (const link of links) {
+      if (!next.has(link.url)) next.set(link.url, link.label);
+    }
+    parsedLinkLabelsRef.current = next;
+    const entries = [...next].map(([url, label]) => ({ url, label }));
+    setParsedLinks((previous) =>
+      previous.length === entries.length &&
+      previous.every(
+        (entry, index) =>
+          entry.url === entries[index]?.url && entry.label === entries[index]?.label,
+      )
         ? previous
-        : urls,
+        : entries,
     );
   };
+  const parsedLinkUrls = useMemo(() => parsedLinks.map((entry) => entry.url), [parsedLinks]);
+  const parsedLinkLabels = useMemo(
+    () => new Map(parsedLinks.map((entry) => [entry.url, entry.label])),
+    [parsedLinks],
+  );
   const textLinkRegex = useMemo(
     () => enrichedTextLinkRegex(props.skills, props.models),
     [props.skills, props.models],
@@ -321,12 +350,18 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   } | null>(null);
   const { fileContextMenu, onFileContextMenuAction } = props;
   const onLinkPress = (url: string) => {
+    const label = parsedLinkLabelsRef.current.get(url);
     const model = enrichedModelReference(url, props.models);
     if (model) {
       Dialog.alert(model.label, enrichedModelDetails(model));
       return;
     }
-    (fileHrefs.has(url) ? (props.onImagePress ?? props.onLinkPress) : props.onLinkPress)?.(url);
+    if (fileHrefs.has(url)) {
+      if (props.onImagePress) props.onImagePress(url);
+      else props.onLinkPress?.(url, label);
+      return;
+    }
+    props.onLinkPress?.(url, label);
   };
   const modelContextMenu = (url: string) => {
     const model = enrichedModelReference(url, props.models);
@@ -341,17 +376,19 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
       : undefined;
   };
   const performMenuAction = (url: string, actionId: string) => {
+    const label = parsedLinkLabelsRef.current.get(url);
     if (actionId === "enriched-open-link") onLinkPress(url);
     else if (actionId === "enriched-copy-link") copyTextWithHaptic(url);
     else if (actionId === "enriched-share-link") void Share.share({ message: url });
-    else onFileContextMenuAction?.(url, actionId);
+    else onFileContextMenuAction?.(url, actionId, label);
   };
   const linkContextMenuItems =
     Platform.OS === "ios" && (fileContextMenu || props.onLinkPress || props.onImagePress)
       ? Object.fromEntries(
           linkUrls.map((url) => {
+            const label = parsedLinkLabels.get(url);
             const menu = modelContextMenu(url) ??
-              fileContextMenu?.(url) ?? {
+              fileContextMenu?.(url, label) ?? {
                 title: url,
                 actions: [
                   { id: "enriched-open-link", title: gt("Open link") },
@@ -438,8 +475,9 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     const onLinkLongPress =
       Platform.OS === "android" && props.fileContextMenu
         ? ({ url }: { url: string }) => {
+            const label = parsedLinkLabelsRef.current.get(url);
             const menu = modelContextMenu(url) ??
-              props.fileContextMenu?.(url) ?? {
+              props.fileContextMenu?.(url, label) ?? {
                 title: url,
                 actions: [
                   { id: "enriched-open-link", title: gt("Open link") },

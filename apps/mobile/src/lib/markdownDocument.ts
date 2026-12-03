@@ -2,6 +2,7 @@ import type { Root, RootContent } from "mdast";
 import { unified, type Processor } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
+import { parseBlockActionHref } from "@t3tools/shared/blockActions";
 import { remarkKeepWindowsProsePaths } from "@t3tools/shared/markdownWindowsPaths";
 import {
   absoluteFilePathMatches,
@@ -659,5 +660,43 @@ export function markdownWithTextDirection(markdown: string): string {
     };
     mark(block);
   }
+  return applyMarkdownEdits(markdown, edits);
+}
+
+/**
+ * Gives duplicate `t3-action://` destinations distinct fragments so native link-variant keys
+ * and per-pill tap states can track `[Approve](t3-action://run)` and `[Cancel](t3-action://run)`
+ * independently without touching code blocks or unique action URLs.
+ */
+export function markdownWithDisambiguatedBlockActions(markdown: string): string {
+  if (!/t3-action:\/\//iu.test(markdown)) return markdown;
+  const edits: MarkdownEdit[] = [];
+  const seenCounts = new Map<string, number>();
+  function record(
+    this: { resume(): string; sliceSerialize(token: DestinationToken): string },
+    token: DestinationToken,
+  ) {
+    this.resume();
+    const authored = this.sliceSerialize(token);
+    if (parseBlockActionHref(authored) === null) return;
+    const count = seenCounts.get(authored) ?? 0;
+    seenCounts.set(authored, count + 1);
+    if (count === 0) return;
+    const suffix = authored.includes("#") ? `-dup-${count}` : `#t3-action-${count}`;
+    edits.push({
+      start: token.start.offset,
+      end: token.end.offset,
+      content: `${authored}${suffix}`,
+    });
+  }
+  unified()
+    .use(remarkParse)
+    .use(remarkGfm)
+    .use(function (this: Processor) {
+      (this.data().fromMarkdownExtensions ??= []).push({
+        exit: { resourceDestinationString: record, definitionDestinationString: record },
+      });
+    })
+    .parse(markdown);
   return applyMarkdownEdits(markdown, edits);
 }

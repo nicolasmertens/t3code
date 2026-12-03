@@ -513,6 +513,18 @@ function itemIsProminent(item: OrchestrationV2TurnItem): boolean {
 
 function itemStatus(item: OrchestrationV2TurnItem): ThreadFeedActivity["status"] {
   if (item.type === "notification") return item.outcome === "failed" ? "failure" : null;
+  if (item.type === "system_notice" && item.sideChatOutcome !== undefined) {
+    switch (item.sideChatOutcome.status) {
+      case "completed":
+        return "success";
+      case "failed":
+        return "failure";
+      case "running":
+      case "interrupted":
+      case "cancelled":
+        return "neutral";
+    }
+  }
   if (item.type === "error") {
     if (item.status === "failed")
       return item.failure.class === "usage_limit" ? "neutral" : "failure";
@@ -608,6 +620,19 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
     case "subagent":
       return "hammer";
     case "system_notice":
+      if (item.sideChatOutcome !== undefined) {
+        switch (item.sideChatOutcome.status) {
+          case "running":
+            return "zap";
+          case "completed":
+            return "check";
+          case "failed":
+            return "alert";
+          case "interrupted":
+          case "cancelled":
+            return "warning";
+        }
+      }
       return item.level === "info" ? "zap" : "warning";
     case "run_interrupt_request":
     case "run_interrupt_result":
@@ -649,13 +674,32 @@ function itemToolPresentation(
   );
 }
 
+function summarizeSideChatOutcomeMessage(message: string): string {
+  const firstLine = message
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+  return firstLine ?? message.trim();
+}
+
 function itemSummary(
   item: OrchestrationV2TurnItem,
   toolPresentation: T3McpToolPresentation | null,
   resolve: MessageResolver,
 ): string {
   if (item.type === "notification") return item.summary;
-  if (item.type === "system_notice") return item.message;
+  if (item.type === "system_notice") {
+    if (item.sideChatOutcome !== undefined) {
+      const preview =
+        item.sideChatOutcome.status === "running"
+          ? resolve(msg("Running in background…"))
+          : summarizeSideChatOutcomeMessage(item.message);
+      return preview
+        ? `${item.sideChatOutcome.actionLabel} · ${preview}`
+        : item.sideChatOutcome.actionLabel;
+    }
+    return item.message;
+  }
   if (item.type === "compaction") return contextCompactionLabel(item, resolve);
   const title =
     (item.type === "dynamic_tool"
@@ -900,9 +944,15 @@ function toFeedActivity(
   resolve: MessageResolver,
 ): ThreadFeedActivity {
   const item = row.item;
+  const sideChatNotice =
+    item.type === "system_notice" && item.sideChatOutcome !== undefined ? item : null;
+  const sideChatOutcome = sideChatNotice?.sideChatOutcome;
   const toolPresentation = itemToolPresentation(item, resolve);
   const summary = itemSummary(item, toolPresentation, resolve);
-  const detail = item.type === "notification" ? null : itemPreview(item, resolve);
+  const detail =
+    item.type === "notification" || sideChatOutcome !== undefined
+      ? null
+      : itemPreview(item, resolve);
   const createdAt = DateTime.formatIso(item.startedAt ?? item.updatedAt);
   const workEntry = toWorkLogEntry(item, createdAt, summary, detail, resolve);
   const readPaths =
@@ -916,7 +966,11 @@ function toFeedActivity(
         ? readPaths.join("\n") || null
         : item.type === "notification"
           ? item.detail?.trim() || null
-          : formatItemFullDetail(row, item),
+          : sideChatNotice !== null
+            ? sideChatNotice.sideChatOutcome!.status === "running"
+              ? null
+              : sideChatNotice.message.trim() || null
+            : formatItemFullDetail(row, item),
   );
   const getCopyText = memoizeValue(() =>
     item.type === "proposed_plan"
@@ -936,10 +990,13 @@ function toFeedActivity(
     summary,
     detail,
     canExpand:
-      !(item.type === "error" && item.status === "failed") &&
-      (readPaths
-        ? readPaths.length > 0 || turnItemNeedsDetailFetch(item)
-        : turnItemHasDetail(item) || workEntry.questionAnswer !== undefined),
+      sideChatNotice !== null
+        ? sideChatNotice.sideChatOutcome!.status !== "running" &&
+          sideChatNotice.message.trim().length > 0
+        : !(item.type === "error" && item.status === "failed") &&
+          (readPaths
+            ? readPaths.length > 0 || turnItemNeedsDetailFetch(item)
+            : turnItemHasDetail(item) || workEntry.questionAnswer !== undefined),
     fetchesDetail: turnItemNeedsDetailFetch(item),
     getFullDetail,
     getCopyText,
@@ -954,6 +1011,7 @@ function toFeedActivity(
           ? "failure"
           : itemStatus(item),
     lifecycleStatus: itemLifecycleStatus(item),
+    ...(sideChatOutcome?.status === "running" ? { live: true } : {}),
     workEntry,
     projectedItem: row,
   };
