@@ -2,7 +2,7 @@ import { MISSING_FILE_ACCESS_MESSAGE } from "@t3tools/client-runtime/state/asset
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactElement } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../test/render";
@@ -16,6 +16,7 @@ import {
 } from "../rightPanelStore";
 import type { MarkdownExtensions } from "../markdown/wordsHast";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
+import { resetBlockActionPillStateForTests } from "./chat/blocks/BlockActionPill";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
 
@@ -1416,6 +1417,82 @@ describe("ChatMarkdown inline image grid and aspect sizing", () => {
     });
     await expect.element(pill).toHaveAttribute("data-action-status", "started");
     await expect.element(pill).toBeDisabled();
+  });
+
+  it("decodes Nick's Dutch action pill URL and persists started state per threadRef across unmount", async () => {
+    setup();
+    resetBlockActionPillStateForTests();
+    onTestFinished(() => {
+      resetBlockActionPillStateForTests();
+    });
+
+    const onRunBlockAction = vi.fn(async () => true);
+    const threadRefA = {
+      environmentId: EnvironmentId.make("env-1"),
+      threadId: ThreadId.make("thread-dutch-1"),
+    };
+    const threadRefB = {
+      environmentId: EnvironmentId.make("env-1"),
+      threadId: ThreadId.make("thread-dutch-2"),
+    };
+    const markdownText =
+      "[Verstuur draft naar Thierry](t3-action://run?prompt=Verstuur%20de%20draft%20aan%20Thierry) | [Zet help@atait.com in CC en verstuur](t3-action://run?prompt=Zet%20help%40atait.com%20in%20CC%20op%20de%20draft%20aan%20Thierry%20op%20nicolas%40peopleand.tech%20en%20verstuur%20de%20mail%20met%20ticketreferentie%20%5BID%3A0158323%5D)";
+
+    const renderPills = (threadRef: typeof threadRefA) =>
+      render(
+        <ChatMarkdown
+          cwd="/tmp/project"
+          text={markdownText}
+          isStreaming={false}
+          threadRef={threadRef}
+          onRunBlockAction={onRunBlockAction}
+        />,
+      );
+
+    const screenA1 = await renderPills(threadRefA);
+    const secondPill = screenA1.getByRole("button", {
+      name: "Zet help@atait.com in CC en verstuur",
+    });
+    const firstPill = screenA1.getByRole("button", { name: "Verstuur draft naar Thierry" });
+
+    await expect.element(firstPill).toHaveAttribute("data-action-status", "idle");
+    await expect.element(secondPill).toHaveAttribute("data-action-status", "idle");
+
+    await userEvent.click(secondPill);
+    expect(onRunBlockAction).toHaveBeenCalledTimes(1);
+    expect(onRunBlockAction).toHaveBeenCalledWith({
+      label: "Zet help@atait.com in CC en verstuur",
+      prompt:
+        "Zet help@atait.com in CC op de draft aan Thierry op nicolas@peopleand.tech en verstuur de mail met ticketreferentie [ID:0158323]",
+      captured: null,
+    });
+    await expect.element(secondPill).toHaveAttribute("data-action-status", "started");
+    await expect.element(secondPill).toBeDisabled();
+    await expect.element(firstPill).toHaveAttribute("data-action-status", "idle");
+    await expect.element(firstPill).toBeEnabled();
+
+    await screenA1[Symbol.asyncDispose]();
+
+    // Remounting in the same thread keeps the clicked pill in "started" state.
+    await using screenA2 = await renderPills(threadRefA);
+    await expect
+      .element(screenA2.getByRole("button", { name: "Zet help@atait.com in CC en verstuur" }))
+      .toHaveAttribute("data-action-status", "started");
+    await expect
+      .element(screenA2.getByRole("button", { name: "Zet help@atait.com in CC en verstuur" }))
+      .toBeDisabled();
+    await expect
+      .element(screenA2.getByRole("button", { name: "Verstuur draft naar Thierry" }))
+      .toHaveAttribute("data-action-status", "idle");
+
+    // Rendering in a different thread leaves both pills idle.
+    await using screenB = await renderPills(threadRefB);
+    await expect
+      .element(screenB.getByRole("button", { name: "Zet help@atait.com in CC en verstuur" }))
+      .toHaveAttribute("data-action-status", "idle");
+    await expect
+      .element(screenB.getByRole("button", { name: "Zet help@atait.com in CC en verstuur" }))
+      .toBeEnabled();
   });
 });
 

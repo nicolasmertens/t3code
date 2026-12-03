@@ -15,8 +15,10 @@ import {
   TurnItemId,
   ScheduledTaskId,
   ThreadId,
+  TrimmedNonEmptyString,
   type OrchestrationV2Subagent,
 } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { type LegendListRef } from "@legendapp/list/react";
 import {
   createRef,
@@ -55,6 +57,7 @@ import { toastManager } from "../ui/toast";
 import type { CitedHistory } from "./citationProcedure";
 import type { TimelineNavigation } from "./timelineViewport";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
+import { ensureClientSettingsHydrated, persistClientSettingsPatch } from "../../hooks/useSettings";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
@@ -2874,5 +2877,107 @@ describe("MessagesTimeline latest-turn opening", () => {
     expect(openButtons).toHaveLength(2);
     await click(openButtons[1]!);
     expect(onOpenThread).toHaveBeenCalledWith(sideChatThreadId, undefined, "primary");
+  });
+
+  it("renders a run-anchored sideChatOutcome row below the completed assistant answer in zen mode", async () => {
+    await ensureClientSettingsHydrated();
+    await act(() => persistClientSettingsPatch({ toolCallVisibility: "zen" }, async () => {}));
+    onTestFinished(async () => {
+      await act(() =>
+        persistClientSettingsPatch(
+          { toolCallVisibility: DEFAULT_CLIENT_SETTINGS.toolCallVisibility },
+          async () => {},
+        ),
+      );
+    });
+
+    const parentRunId = RunId.make("run-parent-zen-1");
+    const sideChatThreadId = ThreadId.make("thread-side-zen-1");
+    const sideChatRunId = RunId.make("run-side-zen-1");
+
+    const userMsg = message("Prepare email to Thierry", { runId: parentRunId }, "zen-user-1");
+    const toolWork = work("zen-tool-1", {
+      runId: parentRunId,
+      itemType: "command_execution",
+      tone: "tool",
+      label: "Read draft",
+      toolLifecycleStatus: "completed",
+      projectedItem: v2Item("command_execution", {
+        id: "zen-tool-1",
+        runId: parentRunId,
+        ordinal: 1_000_002,
+        input: "read_draft",
+        output: "ok",
+        exitCode: 0,
+      }),
+    });
+    const assistantMsg = message(
+      "Draft ready for Thierry.",
+      { role: "assistant", runId: parentRunId },
+      "zen-assistant-1",
+    );
+    const outcomeRow = work("turn-item:side-chat-outcome:zen:run-1", {
+      runId: parentRunId,
+      itemType: "system_notice",
+      tone: "info",
+      label: "Zet help@atait.com in CC en verstuur",
+      detail: "Sent email with help@atait.com in CC.",
+      projectedItem: v2Item("system_notice", {
+        id: "turn-item:side-chat-outcome:zen:run-1",
+        runId: parentRunId,
+        ordinal: 1_000_004,
+        status: "completed",
+        title: "Zet help@atait.com in CC en verstuur",
+        message: "Sent email with help@atait.com in CC.",
+        sideChatOutcome: {
+          sideChatThreadId,
+          sideChatRunId,
+          actionLabel: TrimmedNonEmptyString.make("Zet help@atait.com in CC en verstuur"),
+          status: "completed",
+        },
+      }),
+    });
+
+    await using screen = await renderTimeline([userMsg, toolWork, assistantMsg, outcomeRow], {
+      isWorking: false,
+      latestRun: {
+        runId: parentRunId,
+        status: "completed",
+        startedAt: CREATED_AT,
+        completedAt: CREATED_AT,
+      },
+      runs: [
+        {
+          id: parentRunId,
+          ordinal: 1,
+          status: "completed",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          modelSelection: {
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "test-model",
+          },
+          requestedAt: CREATED_AT,
+          startedAt: CREATED_AT,
+          completedAt: CREATED_AT,
+          contextHandoffId: null,
+        } as never,
+      ],
+    });
+
+    await vi.waitFor(() => {
+      const outcomeEl = screen.container.querySelector<HTMLElement>(
+        '[data-testid="side-chat-outcome-row"]',
+      );
+      expect(outcomeEl).not.toBeNull();
+      expect(outcomeEl?.getAttribute("data-side-chat-status")).toBe("completed");
+      expect(screen.text()).toContain("Draft ready for Thierry.");
+      expect(screen.text()).toContain("Zet help@atait.com in CC en verstuur");
+      expect(screen.text()).toContain("Sent email with help@atait.com in CC.");
+      expect(screen.text()).not.toContain("Read draft");
+      const text = screen.text();
+      expect(text.indexOf("Zet help@atait.com in CC en verstuur")).toBeGreaterThan(
+        text.indexOf("Draft ready for Thierry."),
+      );
+    });
   });
 });

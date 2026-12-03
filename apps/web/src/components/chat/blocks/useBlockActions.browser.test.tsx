@@ -8,10 +8,11 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useEffect } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { render } from "../../../../test/render";
 import { formatAssistantCitationForComposer } from "~/composer-logic";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { toastManager } from "~/components/ui/toast";
 import type { NewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useRightPanelStore } from "~/rightPanelStore";
 import type { CapturedBlockCitation } from "./blockTargeting";
@@ -327,5 +328,96 @@ describe("useBlockActions", () => {
       },
     );
     expect(useRightPanelStore.getState().byThreadKey).toEqual({});
+  });
+
+  it("omits separator-only captured citations and shows confirmation toasts only on launch success", async () => {
+    const toastSpy = vi.spyOn(toastManager, "add");
+    onTestFinished(() => {
+      toastSpy.mockRestore();
+    });
+
+    const onOpenSideChat = vi.fn(async () => true);
+    const { screen, getActions } = await mountActions({ onOpenSideChat });
+    await using _screen = screen;
+
+    const baseCaptured = makeCapturedBlock();
+    const separatorCaptured: CapturedBlockCitation = {
+      ...baseCaptured,
+      citation: {
+        ...baseCaptured.citation,
+        text: " | ",
+      },
+      copyText: " | ",
+    };
+
+    toastSpy.mockClear();
+    const okSeparator = await getActions().onRunInlineAction({
+      label: "Zet help@atait.com in CC en verstuur",
+      prompt: "Zet help@atait.com in CC op de draft",
+      captured: separatorCaptured,
+    });
+    expect(okSeparator).toBe(true);
+    expect(onOpenSideChat).toHaveBeenNthCalledWith(
+      1,
+      {
+        text: "Zet help@atait.com in CC op de draft",
+        attachments: [],
+        titleSeed: "Zet help@atait.com in CC en verstuur",
+      },
+      {
+        openPanel: false,
+        reportOutcomeToParent: true,
+        titleOverride: "Zet help@atait.com in CC en verstuur",
+      },
+    );
+    expect(toastSpy).toHaveBeenCalledTimes(1);
+    expect(toastSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: "info",
+        title: "Started in background",
+        description: "Zet help@atait.com in CC en verstuur",
+      }),
+    );
+
+    toastSpy.mockClear();
+    const okMeaningful = await getActions().onRunInBackground(baseCaptured);
+    expect(okMeaningful).toBe(true);
+    expect(onOpenSideChat).toHaveBeenNthCalledWith(
+      2,
+      {
+        text: `${formatAssistantCitationForComposer(baseCaptured.citation)}\n\nCarry out the action proposed in this block and report the outcome concisely.`,
+        attachments: [],
+        titleSeed: "Spare iPhone 13 mini needs relink",
+      },
+      {
+        openPanel: false,
+        reportOutcomeToParent: true,
+        titleOverride: "Spare iPhone 13 mini needs relink",
+      },
+    );
+    expect(toastSpy).toHaveBeenCalledTimes(1);
+    expect(toastSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: "info",
+        title: "Started in background",
+        description: "Spare iPhone 13 mini needs relink",
+      }),
+    );
+
+    toastSpy.mockClear();
+    onOpenSideChat.mockResolvedValueOnce(false);
+    const failedInline = await getActions().onRunInlineAction({
+      label: "Retry task",
+      prompt: "Run the retry",
+      captured: baseCaptured,
+    });
+    expect(failedInline).toBe(false);
+    expect(toastSpy).not.toHaveBeenCalled();
+
+    toastSpy.mockClear();
+    onOpenSideChat.mockResolvedValueOnce(false);
+    const failedBlock = await getActions().onRunInBackground(baseCaptured);
+    expect(failedBlock).toBe(false);
+    expect(toastSpy).not.toHaveBeenCalled();
   });
 });
