@@ -9,6 +9,7 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@t3tools/contracts";
+import { cleanSharedUrl, cleanUrlsInText } from "@t3tools/shared/researchUrl";
 import * as Schema from "effect/Schema";
 import type { ResolvedSharePayload, SharePayload } from "expo-sharing";
 import { msg } from "gt-react-native";
@@ -174,7 +175,12 @@ function sharedText(payloads: ReadonlyArray<SharePayload>): string {
     if (payload.shareType !== "text" && payload.shareType !== "url") {
       continue;
     }
-    const value = payload.value.trim();
+    const rawValue = payload.value.trim();
+    if (!rawValue) {
+      continue;
+    }
+    const value =
+      payload.shareType === "url" ? cleanSharedUrl(rawValue) : cleanUrlsInText(rawValue);
     if (!value || seen.has(value)) {
       continue;
     }

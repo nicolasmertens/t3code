@@ -20,7 +20,12 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import {
+  isAtomCommandInterrupted,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import {
   CommonActions,
   StackActions,
@@ -45,7 +50,7 @@ import { ComposerEditor, type ComposerEditorHandle } from "../../components/Comp
 import { composerContextImportsAtom } from "../../state/use-composer-drafts";
 import { abortComposerDraftOperations } from "../../state/composerDraftOperations";
 import { composerContextSendBlockReason } from "../../lib/composerContext";
-import { ComposerInlineControl } from "../../components/ComposerToolbar";
+import { ComposerInlineControl, ComposerToolbarScroller } from "../../components/ComposerToolbar";
 
 import {
   composerAttachmentUploadBlockReason,
@@ -65,7 +70,8 @@ import {
   updateComposerDraftSettings,
   scheduleUnusedComposerAttachmentCleanup,
 } from "../../state/use-composer-drafts";
-import { useEnvironmentServerConfig, useProjects } from "../../state/entities";
+import { useEnvironmentServerConfig, useProjects, useServerConfigs } from "../../state/entities";
+import { fleetPanelEnvironment } from "../../state/fleetPanel";
 import { useProjectClone } from "../../state/projectClones";
 import { projectEnvironment } from "../../state/projects";
 import { sourceControlEnvironment } from "../../state/sourceControl";
@@ -93,6 +99,10 @@ import {
   resolveNewTaskWorkspaceLabel,
 } from "./new-task-context-presentation";
 import { incomingShareImports, useIncomingShare } from "../sharing/IncomingShareProvider";
+import {
+  applyIncomingShareSummarizePreset,
+  buildIncomingShareResearchPayload,
+} from "../sharing/incoming-share-presets";
 import { idleShareFlagAtom, idleShareImportPhaseAtom } from "./incomingShareImport";
 import { newTaskFlowKey } from "./new-task-flow-state";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
@@ -167,6 +177,7 @@ export function NewTaskDraftScreen(props: {
   const m = useMessages();
   const [creationMetadata] = useState(makeTurnCommandMetadata);
   const projects = useProjects();
+  const serverConfigs = useServerConfigs();
   const flow = useNewTaskFlow();
   const navigation = useNavigation();
   const isFocused = useIsFocused();
@@ -174,6 +185,11 @@ export function NewTaskDraftScreen(props: {
   const currentRoute = useRoute();
   const flowKey = newTaskFlowKey(currentRoute);
   const { getShare, isLoading: isIncomingShareInboxLoading } = useIncomingShare();
+  const [dismissedShareId, setDismissedShareId] = useState<string | null>(null);
+  const [isLaunchingResearch, setIsLaunchingResearch] = useState(false);
+  const launchResearch = useAtomCommand(fleetPanelEnvironment.bringResearch, {
+    reportFailure: false,
+  });
   const { projectScopes, selectedProject, selectedProjectKey, setProject } = flow;
   // selectedProject falls back to the environment's first project; remember only a chosen one.
   useRememberThreadProject(
@@ -368,7 +384,7 @@ export function NewTaskDraftScreen(props: {
   const contextImports = useAtomValue(composerContextImportsAtom);
   const isImportingContext = flow.draftKey ? contextImports[flow.draftKey] === true : false;
   const isComposerInteractionLocked =
-    isIncomingShareTransferPending || flow.submitting || isImportingContext;
+    isIncomingShareTransferPending || flow.submitting || isImportingContext || isLaunchingResearch;
   const { environments, selectedEnvironmentId, switchEnvironment, switchingToEnvironmentId } = flow;
   const cycleEnvironment = () => {
     if (isComposerInteractionLocked) return true;
@@ -379,7 +395,9 @@ export function NewTaskDraftScreen(props: {
   const cycleEnvironmentCommands = environments.length > 1 ? (["cycleHost"] as const) : [];
   useHardwareKeyboardCommand(cycleEnvironmentCommands, cycleEnvironment);
   const preventRemove =
-    (isIncomingShareHoldingRoute && !isProjectPickerReturnActive) || flow.submitting;
+    (isIncomingShareHoldingRoute && !isProjectPickerReturnActive) ||
+    flow.submitting ||
+    isLaunchingResearch;
   usePreventRemove(preventRemove, () => undefined);
   const isIncomingShareReady =
     !props.incomingShareId ||
@@ -476,6 +494,16 @@ export function NewTaskDraftScreen(props: {
 
     const preferences = appAtomRegistry.get(mobilePreferencesAtom);
     const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
+    const preferredScratchEnvironmentId =
+      flow.selectedEnvironmentId ?? saved?.lastThreadProject?.environmentId ?? null;
+    const scratchProjects = projects.filter(
+      (project) =>
+        project.archivedAt == null &&
+        isScratchProject(project, serverConfigs.get(project.environmentId)?.scratchWorkspaceRoot),
+    );
+    const preferredScratchProject =
+      scratchProjects.find((project) => project.environmentId === preferredScratchEnvironmentId) ??
+      scratchProjects[0];
     const selection = resolveDraftProjectSelection(
       selectedProjectKey,
       projects,
@@ -485,6 +513,7 @@ export function NewTaskDraftScreen(props: {
         pickerClosed: initialPickerRef.current === "open" && isFocused,
         useLastProject: saved?.useLastProjectForNewThreads,
         lastProject: saved?.lastThreadProject,
+        scratchProject: preferredScratchProject,
       },
     );
     if (selection.kind === "preserve") {
@@ -511,7 +540,9 @@ export function NewTaskDraftScreen(props: {
     isFocused,
     projectScopes,
     projects,
+    serverConfigs,
     flow.draftKey,
+    flow.selectedEnvironmentId,
     props.initialProjectRef,
     props.incomingShareId,
     props.draftId,
@@ -980,8 +1011,112 @@ export function NewTaskDraftScreen(props: {
     </View>
   );
 
+  const showIncomingSharePresets =
+    props.incomingShareId !== undefined &&
+    hasImportedIncomingShare &&
+    dismissedShareId !== props.incomingShareId &&
+    flow.prompt.trim().length > 0 &&
+    !isIncomingShareTransferPending &&
+    !flow.submitting &&
+    !isImportingContext;
+
+  const handleResearchPreset = async () => {
+    if (!selectedProject || !flow.draftKey || isLaunchingResearch) {
+      return;
+    }
+    if (!environmentConnected) {
+      Dialog.alert(
+        gt("Environment offline"),
+        gt("Connect to {label} before starting research.", { label: selectedEnvironmentLabel }),
+      );
+      return;
+    }
+    if (!readEnvironmentScope(selectedProject.environmentId, AuthOrchestrationOperateScope)) {
+      Dialog.alert(
+        gt("Could not start research"),
+        gt("This device does not have permission to start threads on that machine."),
+      );
+      return;
+    }
+    const draftKey = flow.draftKey;
+    const payload = buildIncomingShareResearchPayload(flow.prompt);
+    setIsLaunchingResearch(true);
+    const result = await launchResearch({
+      environmentId: selectedProject.environmentId,
+      input: payload,
+    });
+    setIsLaunchingResearch(false);
+    if (AsyncResult.isFailure(result)) {
+      if (!isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        Dialog.alert(
+          gt("Could not start research"),
+          error instanceof Error
+            ? (errorDisplayMessage(error, m) ?? error.message)
+            : gt("The research thread could not be created."),
+        );
+      }
+      return;
+    }
+    promptInputRef.current?.blur();
+    navigation.dispatch(
+      CommonActions.setParams(
+        submittedThreadParams(String(result.value.environmentId), String(result.value.threadId)),
+      ),
+    );
+    abortComposerDraftOperations(draftKey);
+    const draftSnapshot = getComposerDraftSnapshot(draftKey);
+    clearComposerDraftContent(draftKey, {
+      clearModelSelection: true,
+      clearWorkspaceSelection: true,
+      deferAttachmentCleanup: true,
+    });
+    scheduleUnusedComposerAttachmentCleanup(draftSnapshot.attachments);
+  };
+
+  const handleSummarizePreset = () => {
+    flow.setPrompt(
+      applyIncomingShareSummarizePreset(
+        flow.prompt,
+        gt("Summarize the key points and concrete takeaways:"),
+      ),
+    );
+    setDismissedShareId(props.incomingShareId ?? null);
+  };
+
   const draftControls = (viewportHeight: number) => (
     <View className="pb-1">
+      {showIncomingSharePresets ? (
+        <View className="flex-row items-center px-2 pb-1" testID="incoming-share-presets">
+          <ComposerToolbarScroller fadeSurface="sheet">
+            <ComposerInlineControl
+              accessibilityLabel={gt("Research for projects")}
+              disabled={isLaunchingResearch}
+              emphasized
+              icon="magnifyingglass"
+              label={isLaunchingResearch ? gt("Starting research…") : gt("Research for projects")}
+              showChevron={false}
+              onPress={() => void handleResearchPreset()}
+            />
+            <ComposerInlineControl
+              accessibilityLabel={gt("Summarize")}
+              disabled={isLaunchingResearch}
+              icon="text.alignleft"
+              label={gt("Summarize")}
+              showChevron={false}
+              onPress={handleSummarizePreset}
+            />
+            <ComposerInlineControl
+              accessibilityLabel={gt("Just paste")}
+              disabled={isLaunchingResearch}
+              icon="doc.on.doc"
+              label={gt("Just paste")}
+              showChevron={false}
+              onPress={() => setDismissedShareId(props.incomingShareId ?? null)}
+            />
+          </ComposerToolbarScroller>
+        </View>
+      ) : null}
       {projectClone && projectClone.phase !== "done" && selectedProject ? (
         <View className="px-1 pb-2">
           <ProjectCloneBanner

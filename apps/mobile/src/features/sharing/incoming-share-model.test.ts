@@ -101,6 +101,37 @@ describe("incoming native shares", () => {
     expect(hasIncomingShareContent(result)).toBe(true);
   });
 
+  it("cleans tracking query parameters and deduplicates matching URL and text share payloads", async () => {
+    const result = await buildIncomingShareDraft({
+      id: "share-clean-urls",
+      createdAt: "2026-12-04T12:00:00.000Z",
+      payloads: [
+        {
+          shareType: "url",
+          value:
+            "https://x.com/boringlocalseo/status/2128637767387361531?a=7jAu5h612ZAnLwKls98&s=12",
+        },
+        {
+          shareType: "text",
+          value: "https://twitter.com/boringlocalseo/status/2128637767387361531?s=20",
+        },
+        {
+          shareType: "text",
+          value: "Also see https://example.com/post?utm_source=x&utm_medium=social.",
+        },
+      ],
+      resolvedPayloads: [],
+      fileReader: {
+        readBase64: async () => "",
+        removeOwnedFile: async () => undefined,
+      },
+    });
+
+    expect(result.text).toBe(
+      "https://x.com/boringlocalseo/status/2128637767387361531\n\nAlso see https://example.com/post.",
+    );
+  });
+
   it("persists the resized PNG for a shared image over 2000px", async () => {
     const header = Buffer.alloc(24);
     header.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
