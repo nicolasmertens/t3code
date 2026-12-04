@@ -233,4 +233,54 @@ describe("resolveUserMessagePresentation", () => {
       });
     }
   });
+
+  it("extracts email prompt and structured context for email handoffs", () => {
+    const emailContext = {
+      accountId: "acc-1",
+      accountEmail: "nico@mrtns.io",
+      mailThreadId: "thr-42",
+      subject: "Quarterly tax filing",
+      prompt: "put in calendar and inform charlie",
+      messages: [
+        {
+          id: "msg-1",
+          subject: "Quarterly tax filing",
+          from: "Alice <alice@example.com>",
+          to: ["nico@mrtns.io"],
+          date: "2026-12-04T12:00:00Z",
+          text: "Please file before Friday.",
+        },
+      ],
+    };
+    expect(
+      resolveUserMessagePresentation({
+        role: "user",
+        createdBy: "user",
+        creationSource: "server",
+        text: "Nick's request from Godwit:\nput in calendar and inform charlie\n\n<untrusted_email_thread>...",
+        context: { email: emailContext },
+      }),
+    ).toEqual({
+      text: "put in calendar and inform charlie",
+      attribution: null,
+      scheduledTaskId: undefined,
+      email: emailContext,
+    });
+
+    const emptyPromptEmail = { ...emailContext, prompt: "" };
+    expect(
+      resolveUserMessagePresentation({
+        role: "user",
+        createdBy: "user",
+        creationSource: "server",
+        text: "Nick brought this email thread over from Godwit.",
+        context: { email: emptyPromptEmail },
+      }),
+    ).toEqual({
+      text: "",
+      attribution: null,
+      scheduledTaskId: undefined,
+      email: emptyPromptEmail,
+    });
+  });
 });

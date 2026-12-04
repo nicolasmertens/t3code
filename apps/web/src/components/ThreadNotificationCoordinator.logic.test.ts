@@ -140,6 +140,16 @@ describe("createThreadNotificationGate", () => {
     expect(notify.mock.calls).toEqual([["thread", "completion"]]);
   });
 
+  it("silences completion notifications while quiet (background mode) yet notifies when attention is needed", () => {
+    const { notify, observe } = harness();
+    observe(working, { ...visible, quiet: true });
+    observe(completed(2), { ...visible, quiet: true });
+    expect(notify).not.toHaveBeenCalled();
+
+    observe({ ...working, attention: "approval:req-1" }, { ...visible, quiet: true });
+    expect(notify.mock.calls).toEqual([["thread", "input"]]);
+  });
+
   it("forgets handled completions when a thread is removed or the gate is cleared", () => {
     for (const reset of [
       (gate: ReturnType<typeof createThreadNotificationGate<string>>) => gate.retain(new Set()),

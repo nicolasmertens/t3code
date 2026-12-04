@@ -2618,12 +2618,17 @@
   "2d1c111e1b4ae0b0": "Delete thread \"{title}\"?",
   "c568ab8dad798ec5": "This permanently clears conversation history for this thread.",
   "0fd1c746a0e38003": "Failed to delete thread",
+  "44a3585412f04b98": "Background threads ({count})",
+  "cb0595082b8106c7": "Back to main sidebar",
   "8e705603b16313ae": "Projects: Untagged",
   "69499160cb808ca2": "Projects: Excluding {tags}",
   "1c8fc3c4a42949ab": "Projects: {projects}",
   "4c1197b422538300": "Thread search results",
   "792fd010fcd31023": "Couldn't search thread messages",
   "c1ebd6fc41cec538": "No threads found",
+  "14cc61259dbf5888": "Background ({count})",
+  "a79a6b743887b2f7": "Background threads",
+  "79aef8a91f23490c": "No background threads",
   "78bed2b0b3d01c87": "No active untagged threads",
   "a9a819f4fc6d1402": "No untagged threads yet",
   "dc8b6e6f357f9a6d": "No active threads outside excluded tags",
@@ -3293,10 +3298,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "on the computer that opened this page"
-      ]
+      "c": [" ", "on the computer that opened this page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3308,10 +3310,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· whoever runs it gets this access"
-      ]
+      "c": [" ", "· whoever runs it gets this access"]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -3545,10 +3544,17 @@
   ],
   "3dbc42464b2bfb20": "Fast and Ultrafast are unavailable with this ChatGPT connection. Use an existing Codex CLI login for speed options your account supports.",
   "5c0eb4217bb673bd": "Using ChatGPT plan",
+  "27d49dca098c46b7": "Background mode",
+  "d4efa435157bc8e3": "Keep in sidebar",
   "3e545d70d0c3535c": "Thread breadcrumb",
   "890c34762a621a66": "Open parent thread: {title}",
   "7514746d2bd43a1c": "Thread title",
   "ab42a6d2ab6073d9": "Thread actions for {title}",
+  "318e4a56480fb973": "Click to keep in sidebar",
+  "3902f97f4e97d4b0": "Click to run in background",
+  "84853da6b47fd3ab": "Background",
+  "b75e8cbfb98fd458": "In sidebar",
+  "5ed58fc37057eff3": "Click to run in background (hides from main sidebar)",
   "c14a027793ef5b96": "Open active voice sidechat",
   "21b1343fca66d4a8": "Voice sidechat",
   "1c983a010570cdbb": [
@@ -3782,6 +3788,20 @@
   "06b6bb85f2e34802": "What should we build in {project}?",
   "5a405f15d9985bd6": "What should we build?",
   "3cfe2f5f8fd93355": "Favorite models",
+  "b50c41465e5408b3": "Email",
+  "74b5bcfea977f185": "Email thread: {subject}",
+  "4711519466b5a393": "{count} messages",
+  "6c288e4584699e9b": "Hide 1 earlier message",
+  "c57088f836db063d": "1 earlier message",
+  "4d6e1a8b96a26da7": "Hide {count} earlier messages",
+  "ca735020ceded8ad": "{count} earlier messages",
+  "9afc136a6566c560": "From",
+  "6b571e8616a566c8": "To",
+  "c175c1d220d6f53f": "Cc",
+  "12a46f713d714e93": "Date",
+  "9e2b80d5721fc87e": "Subject",
+  "14ff618ef10bd9de": "Message truncated by Godwit",
+  "39916212b19373d6": "(Empty message body)",
   "613f8257a433cec4": "Media",
   "e3baa1d5c822a835": "Show screenshot",
   "267cc83b60e5e771": "Show accessibility JSON",
@@ -11529,7 +11549,6 @@
   ],
   "74718b8533319acb": "Follows the text generation model",
   "b2ae5ae37b088f1b": "No models match.",
-  "84853da6b47fd3ab": "Background",
   "76ded36bf5337e44": "Toolbar background",
   "a2d389ecc8a8bcb8": "Toolbar text",
   "d83ad4343988511f": "Toolbar border",
@@ -13223,7 +13242,6 @@
   "16c7399e366bb4fa": "Reply",
   "1cc87f7701158f07": "Block actions",
   "b1258c7ec227ea13": "Origin thread",
-  "9afc136a6566c560": "From",
   "6554683ea668a71a": "Running in background…",
   "8ab06cccb1fcb2d9": "Could not copy block to clipboard.",
   "8ce754729c2c77dc": "Could not find a completed run to fork from.",

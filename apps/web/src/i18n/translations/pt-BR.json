@@ -2618,12 +2618,17 @@
   "2d1c111e1b4ae0b0": "Excluir a thread \"{title}\"?",
   "c568ab8dad798ec5": "Isso apaga permanentemente o histórico de conversa desta thread.",
   "0fd1c746a0e38003": "Falha ao excluir a thread",
+  "44a3585412f04b98": "Background threads ({count})",
+  "cb0595082b8106c7": "Back to main sidebar",
   "8e705603b16313ae": "Projetos: Sem tag",
   "69499160cb808ca2": "Projetos: Excluindo {tags}",
   "1c8fc3c4a42949ab": "Projetos: {projects}",
   "4c1197b422538300": "Resultados da pesquisa de threads",
   "792fd010fcd31023": "Não foi possível pesquisar nas mensagens das threads",
   "c1ebd6fc41cec538": "Nenhuma thread encontrada",
+  "14cc61259dbf5888": "Background ({count})",
+  "a79a6b743887b2f7": "Background threads",
+  "79aef8a91f23490c": "No background threads",
   "78bed2b0b3d01c87": "Nenhuma thread ativa sem tag",
   "a9a819f4fc6d1402": "Ainda não há threads sem tag",
   "dc8b6e6f357f9a6d": "Nenhuma thread ativa fora das tags excluídas",
@@ -3293,10 +3298,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "no computador que abriu esta página"
-      ]
+      "c": [" ", "no computador que abriu esta página"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3308,10 +3310,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quem executar recebe este acesso"
-      ]
+      "c": [" ", "· quem executar recebe este acesso"]
     }
   ],
   "c54cc9c75db9dc58": "Aprove apenas um login que você acabou de iniciar.",
@@ -3545,10 +3544,17 @@
   ],
   "3dbc42464b2bfb20": "Fast e Ultrafast não estão disponíveis com esta conexão do ChatGPT. Use um login existente do Codex CLI para as opções de velocidade que sua conta permite.",
   "5c0eb4217bb673bd": "Usando o plano do ChatGPT",
+  "27d49dca098c46b7": "Background mode",
+  "d4efa435157bc8e3": "Keep in sidebar",
   "3e545d70d0c3535c": "Trilha da thread",
   "890c34762a621a66": "Abrir a thread principal: {title}",
   "7514746d2bd43a1c": "Título da thread",
   "ab42a6d2ab6073d9": "Ações da thread {title}",
+  "318e4a56480fb973": "Click to keep in sidebar",
+  "3902f97f4e97d4b0": "Click to run in background",
+  "84853da6b47fd3ab": "Fundo",
+  "b75e8cbfb98fd458": "In sidebar",
+  "5ed58fc37057eff3": "Click to run in background (hides from main sidebar)",
   "c14a027793ef5b96": "Open active voice sidechat",
   "21b1343fca66d4a8": "Voice sidechat",
   "1c983a010570cdbb": [
@@ -3782,6 +3788,20 @@
   "06b6bb85f2e34802": "O que vamos construir em {project}?",
   "5a405f15d9985bd6": "O que vamos construir?",
   "3cfe2f5f8fd93355": "Modelos favoritos",
+  "b50c41465e5408b3": "Email",
+  "74b5bcfea977f185": "Email thread: {subject}",
+  "4711519466b5a393": "{count} messages",
+  "6c288e4584699e9b": "Hide 1 earlier message",
+  "c57088f836db063d": "1 earlier message",
+  "4d6e1a8b96a26da7": "Hide {count} earlier messages",
+  "ca735020ceded8ad": "{count} earlier messages",
+  "9afc136a6566c560": "De",
+  "6b571e8616a566c8": "To",
+  "c175c1d220d6f53f": "Cc",
+  "12a46f713d714e93": "Date",
+  "9e2b80d5721fc87e": "Subject",
+  "14ff618ef10bd9de": "Message truncated by Godwit",
+  "39916212b19373d6": "(Empty message body)",
   "613f8257a433cec4": "Mídia",
   "e3baa1d5c822a835": "Mostrar captura de tela",
   "267cc83b60e5e771": "Mostrar JSON de acessibilidade",
@@ -11519,7 +11539,6 @@
   ],
   "74718b8533319acb": "Segue o modelo de geração de texto",
   "b2ae5ae37b088f1b": "Nenhum modelo corresponde.",
-  "84853da6b47fd3ab": "Fundo",
   "76ded36bf5337e44": "Fundo da barra de ferramentas",
   "a2d389ecc8a8bcb8": "Texto da barra de ferramentas",
   "d83ad4343988511f": "Borda da barra de ferramentas",
@@ -13213,7 +13232,6 @@
   "16c7399e366bb4fa": "Responder",
   "1cc87f7701158f07": "Ações do bloco",
   "b1258c7ec227ea13": "Thread de origem",
-  "9afc136a6566c560": "De",
   "6554683ea668a71a": "Executando em segundo plano…",
   "8ab06cccb1fcb2d9": "Não foi possível copiar o bloco para a área de transferência.",
   "8ce754729c2c77dc": "Não foi possível encontrar uma execução concluída para bifurcar.",

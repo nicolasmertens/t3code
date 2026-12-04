@@ -106,6 +106,7 @@ export interface ThreadLaunchInput {
   readonly generateTitle?: boolean;
   /** The caller chose `title`, so a first message keeps it. */
   readonly titleRenamed?: boolean;
+  readonly background?: boolean;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
@@ -1487,6 +1488,7 @@ const make = Effect.gen(function* () {
                 projectId: input.projectId,
                 title: input.title,
                 ...(input.titleRenamed === true ? { titleRenamed: true } : {}),
+                ...(input.background === true ? { background: true } : {}),
                 modelSelection: input.modelSelection,
                 runtimeMode: input.runtimeMode,
                 interactionMode: input.interactionMode,

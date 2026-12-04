@@ -651,6 +651,20 @@ export const setThreadTag = Effect.fn("EnvironmentCommands.setThreadTag")(functi
   });
 });
 
+export interface SetThreadBackgroundInput extends ThreadCommandInput {
+  readonly background: boolean;
+}
+export const setThreadBackground = Effect.fn("EnvironmentCommands.setThreadBackground")(function* (
+  input: SetThreadBackgroundInput,
+) {
+  return yield* dispatch({
+    type: "thread.background.set",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    background: input.background,
+  });
+});
+
 export const reorderPinnedThread = Effect.fn("EnvironmentCommands.reorderPinnedThread")(function* (
   input: ReorderPinnedThreadInput,
 ) {

@@ -1,6 +1,7 @@
 import {
   type ChatAttachment,
   type ChatFileAttachment,
+  type EmailThreadMessageContext,
   type GuestMessageAttribution,
   type OrchestrationMessageContext,
   type OrchestrationV2Actor,
@@ -66,13 +67,20 @@ export function resolveUserMessagePresentation(message: {
   readonly createdBy?: OrchestrationV2Actor;
   readonly creationSource?: OrchestrationV2CreationSource;
   readonly scheduledTaskId?: ScheduledTaskId | undefined;
-  readonly context?: { readonly guest?: GuestMessageAttribution | undefined } | undefined;
+  readonly context?:
+    | {
+        readonly guest?: GuestMessageAttribution | undefined;
+        readonly email?: EmailThreadMessageContext | undefined;
+      }
+    | undefined;
 }): {
   readonly text: string;
   readonly attribution: "automation" | "agent" | "t3code" | "guest" | null;
   readonly scheduledTaskId: ScheduledTaskId | undefined;
   /** Set when `attribution` is "guest". */
   readonly guestName?: string;
+  /** Set when the message originated from an email handoff with structured email metadata. */
+  readonly email?: EmailThreadMessageContext;
 } {
   if (message.role !== "user") {
     return { text: message.text, attribution: null, scheduledTaskId: undefined };
@@ -85,6 +93,15 @@ export function resolveUserMessagePresentation(message: {
       attribution: "guest",
       scheduledTaskId: undefined,
       guestName: guest.name,
+    };
+  }
+  const email = message.context?.email;
+  if (email !== undefined) {
+    return {
+      text: email.prompt,
+      attribution: null,
+      scheduledTaskId: undefined,
+      email,
     };
   }
   if (message.scheduledTaskId !== undefined) {

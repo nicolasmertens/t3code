@@ -3637,6 +3637,9 @@ export default function ChatView(props: ChatViewProps) {
               isServerThread={isServerThread}
               draftId={draftId}
               activeThreadTags={isServerThread ? activeThreadShell?.tags : draftThread?.tags}
+              activeThreadBackground={
+                isServerThread ? activeThreadShell?.background === true : false
+              }
               activeThreadTitle={activeThread.title}
               activeThreadLinkOrigin={activeThreadShell?.linkOrigin?.label ?? null}
               activeProject={activeProject ?? null}

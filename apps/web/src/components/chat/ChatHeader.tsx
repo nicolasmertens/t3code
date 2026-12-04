@@ -7,12 +7,14 @@ import {
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, Var } from "gt-react";
-import { AudioLinesIcon, ChevronDownIcon } from "lucide-react";
+import { AudioLinesIcon, ChevronDownIcon, LayersIcon, PanelLeftIcon } from "lucide-react";
+import { m } from "~/i18n/messages";
 import {
   memo,
   useEffect,
@@ -25,7 +27,7 @@ import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { toastManager } from "../ui/toast";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
 import { threadEnvironment } from "../../state/threads";
@@ -61,6 +63,7 @@ interface ChatHeaderProps {
   isServerThread: boolean;
   draftId?: DraftId | null | undefined;
   activeThreadTags?: readonly string[] | undefined;
+  activeThreadBackground?: boolean | undefined;
   activeProject: EnvironmentProject | null;
   parentThreadLink: { threadId: ThreadId; title: string } | null;
   onOpenThread: (threadId: ThreadId) => void;
@@ -89,6 +92,7 @@ export const ChatHeader = memo(function ChatHeader({
   isServerThread,
   draftId = null,
   activeThreadTags,
+  activeThreadBackground = false,
   activeProject,
   parentThreadLink,
   onOpenThread,
@@ -118,6 +122,37 @@ export const ChatHeader = memo(function ChatHeader({
   const updateThreadMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
+  const setThreadBackground = useOrchestrationCommand(threadEnvironment.setBackground, {
+    reportFailure: false,
+  });
+  const [backgroundPending, setBackgroundPending] = useState(false);
+  const resolvedTags = activeThreadTags ?? EMPTY_TAGS;
+  const hasEmailTag = resolvedTags.some((tag) => tag.toLowerCase() === "email");
+  const showBackgroundToggle = isServerThread && (activeThreadBackground || hasEmailTag);
+  const handleToggleBackground = () => {
+    if (!isServerThread || !canOperateThread || backgroundPending) return;
+    const nextBackground = !activeThreadBackground;
+    setBackgroundPending(true);
+    void setThreadBackground({
+      environmentId: activeThreadEnvironmentId,
+      input: { threadId: activeThreadId, background: nextBackground },
+    })
+      .then((result) => {
+        if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+          const error = squashAtomCommandFailure(result);
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: nextBackground ? gt("Background mode") : gt("Keep in sidebar"),
+              description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+            }),
+          );
+        }
+      })
+      .finally(() => {
+        setBackgroundPending(false);
+      });
+  };
   const [renaming, setRenaming] = useState<{
     threadId: ThreadId;
     environmentId: EnvironmentId;
@@ -420,11 +455,54 @@ export const ChatHeader = memo(function ChatHeader({
               threadId={activeThreadId}
               draftId={draftId}
               isServerThread={isServerThread}
-              tags={activeThreadTags ?? EMPTY_TAGS}
+              tags={resolvedTags}
               canEdit={isServerThread ? canOperateThread : draftId !== null}
               targetLabel={activeThreadTitle}
               showEmptyTrigger
             />
+          ) : null}
+          {renamingTitle === null && showBackgroundToggle ? (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    data-testid="thread-background-toggle"
+                    disabled={!canOperateThread || backgroundPending}
+                    aria-pressed={activeThreadBackground}
+                    aria-label={
+                      activeThreadBackground
+                        ? gt("Click to keep in sidebar")
+                        : gt("Click to run in background")
+                    }
+                    onClick={handleToggleBackground}
+                    className={cn(
+                      "inline-flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded border px-1.5 text-2xs font-medium leading-none transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-default disabled:opacity-50 [-webkit-app-region:no-drag]",
+                      activeThreadBackground
+                        ? "border-warning/30 bg-warning-surface text-warning-foreground hover:bg-warning-surface/80"
+                        : "border-border/60 bg-background/60 text-muted-foreground hover:border-border hover:bg-secondary/50 hover:text-foreground",
+                    )}
+                  />
+                }
+              >
+                {activeThreadBackground ? (
+                  <>
+                    <LayersIcon className="size-2.5 shrink-0" aria-hidden />
+                    <span>{gt("Background")}</span>
+                  </>
+                ) : (
+                  <>
+                    <PanelLeftIcon className="size-2.5 shrink-0" aria-hidden />
+                    <span>{gt("In sidebar")}</span>
+                  </>
+                )}
+              </TooltipTrigger>
+              <TooltipPopup side="bottom">
+                {activeThreadBackground
+                  ? gt("Click to keep in sidebar")
+                  : gt("Click to run in background (hides from main sidebar)")}
+              </TooltipPopup>
+            </Tooltip>
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>

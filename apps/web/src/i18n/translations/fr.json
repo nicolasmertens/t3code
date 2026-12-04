@@ -2618,12 +2618,17 @@
   "2d1c111e1b4ae0b0": "Supprimer le fil « {title} » ?",
   "c568ab8dad798ec5": "Cela efface définitivement l’historique de conversation de ce fil.",
   "0fd1c746a0e38003": "Échec de la suppression du fil",
+  "44a3585412f04b98": "Background threads ({count})",
+  "cb0595082b8106c7": "Back to main sidebar",
   "8e705603b16313ae": "Projets : Sans étiquette",
   "69499160cb808ca2": "Projets : Sauf {tags}",
   "1c8fc3c4a42949ab": "Projets : {projects}",
   "4c1197b422538300": "Résultats de la recherche de fils",
   "792fd010fcd31023": "Impossible de rechercher dans les messages des fils",
   "c1ebd6fc41cec538": "Aucun fil trouvé",
+  "14cc61259dbf5888": "Background ({count})",
+  "a79a6b743887b2f7": "Background threads",
+  "79aef8a91f23490c": "No background threads",
   "78bed2b0b3d01c87": "Aucun fil actif sans étiquette",
   "a9a819f4fc6d1402": "Pas encore de fil sans étiquette",
   "dc8b6e6f357f9a6d": "Aucun fil actif en dehors des étiquettes exclues",
@@ -3293,10 +3298,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "sur l’ordinateur qui a ouvert cette page"
-      ]
+      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3308,10 +3310,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quiconque l’exécute obtient cet accès"
-      ]
+      "c": [" ", "· quiconque l’exécute obtient cet accès"]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -3545,10 +3544,17 @@
   ],
   "3dbc42464b2bfb20": "Fast et Ultrafast ne sont pas disponibles avec cette connexion ChatGPT. Utilisez une connexion Codex CLI existante pour les options de vitesse prises en charge par votre compte.",
   "5c0eb4217bb673bd": "Forfait ChatGPT utilisé",
+  "27d49dca098c46b7": "Background mode",
+  "d4efa435157bc8e3": "Keep in sidebar",
   "3e545d70d0c3535c": "Fil d’Ariane du fil",
   "890c34762a621a66": "Ouvrir le fil parent : {title}",
   "7514746d2bd43a1c": "Titre du fil",
   "ab42a6d2ab6073d9": "Actions du fil {title}",
+  "318e4a56480fb973": "Click to keep in sidebar",
+  "3902f97f4e97d4b0": "Click to run in background",
+  "84853da6b47fd3ab": "Arrière-plan",
+  "b75e8cbfb98fd458": "In sidebar",
+  "5ed58fc37057eff3": "Click to run in background (hides from main sidebar)",
   "c14a027793ef5b96": "Open active voice sidechat",
   "21b1343fca66d4a8": "Voice sidechat",
   "1c983a010570cdbb": [
@@ -3782,6 +3788,20 @@
   "06b6bb85f2e34802": "Que devons-nous construire dans {project} ?",
   "5a405f15d9985bd6": "Que construit-on ?",
   "3cfe2f5f8fd93355": "Modèles favoris",
+  "b50c41465e5408b3": "Email",
+  "74b5bcfea977f185": "Email thread: {subject}",
+  "4711519466b5a393": "{count} messages",
+  "6c288e4584699e9b": "Hide 1 earlier message",
+  "c57088f836db063d": "1 earlier message",
+  "4d6e1a8b96a26da7": "Hide {count} earlier messages",
+  "ca735020ceded8ad": "{count} earlier messages",
+  "9afc136a6566c560": "Depuis",
+  "6b571e8616a566c8": "To",
+  "c175c1d220d6f53f": "Cc",
+  "12a46f713d714e93": "Date",
+  "9e2b80d5721fc87e": "Subject",
+  "14ff618ef10bd9de": "Message truncated by Godwit",
+  "39916212b19373d6": "(Empty message body)",
   "613f8257a433cec4": "Médias",
   "e3baa1d5c822a835": "Afficher la capture d’écran",
   "267cc83b60e5e771": "Afficher le JSON d’accessibilité",
@@ -11519,7 +11539,6 @@
   ],
   "74718b8533319acb": "Suit le modèle de génération de texte",
   "b2ae5ae37b088f1b": "Aucun modèle ne correspond.",
-  "84853da6b47fd3ab": "Arrière-plan",
   "76ded36bf5337e44": "Arrière-plan de la barre d’outils",
   "a2d389ecc8a8bcb8": "Texte de la barre d’outils",
   "d83ad4343988511f": "Bordure de la barre d’outils",
@@ -13213,7 +13232,6 @@
   "16c7399e366bb4fa": "Répondre",
   "1cc87f7701158f07": "Actions du bloc",
   "b1258c7ec227ea13": "Fil d’origine",
-  "9afc136a6566c560": "Depuis",
   "6554683ea668a71a": "Exécution en arrière-plan…",
   "8ab06cccb1fcb2d9": "Impossible de copier le bloc dans le presse-papiers.",
   "8ce754729c2c77dc": "Aucune exécution terminée trouvée pour créer un fork.",

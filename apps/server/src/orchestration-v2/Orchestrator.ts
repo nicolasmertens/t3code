@@ -673,6 +673,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.pin.reorder":
     case "thread.active.reorder":
     case "thread.tag.set":
+    case "thread.background.set":
     case "thread.visit":
     case "thread.mark-unread":
     case "thread.metadata.update":
@@ -4144,6 +4145,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projectId: command.projectId,
       title: command.title,
       ...(command.titleRenamed === true ? { titleRenamed: true } : {}),
+      ...(command.background === true ? { background: true } : {}),
       providerInstanceId: command.modelSelection.instanceId,
       modelSelection: command.modelSelection,
       runtimeMode: command.runtimeMode,
@@ -4489,6 +4491,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.unpin"
           | "thread.pin.reorder"
           | "thread.tag.set"
+          | "thread.background.set"
           | "thread.active.reorder"
           | "thread.mark-unread"
           | "thread.metadata.update"
@@ -4650,6 +4653,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command.type === "thread.wait-on" ||
         command.type === "thread.clear-waiting-on" ||
         command.type === "thread.auto-settle.set" ||
+        command.type === "thread.background.set" ||
         command.type === "thread.pin" ||
         command.type === "thread.unpin" ||
         command.type === "thread.pin.reorder" ||
@@ -5217,11 +5221,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         case "thread.pin": {
           const alreadyPinned = thread.pinnedAt != null;
           const promotes =
+            thread.background === true ||
             thread.settledOverride === "settled" ||
             thread.snoozedUntil != null ||
             thread.waitingOnAt != null;
           return {
             ...thread,
+            ...(thread.background === true ? { background: false } : {}),
             pinnedAt: alreadyPinned ? thread.pinnedAt : now,
             ...(alreadyPinned || command.orderKey === undefined
               ? {}
@@ -5271,6 +5277,37 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ? current
                 : [...current, command.tag]
               : current.filter((tag) => tag !== command.tag),
+          };
+        }
+        case "thread.background.set": {
+          if (command.background) {
+            const alreadyBackground =
+              thread.background === true &&
+              thread.pinnedAt == null &&
+              thread.pinOrderKey == null &&
+              thread.settledOverride !== "active";
+            return {
+              ...thread,
+              background: true,
+              pinnedAt: null,
+              pinOrderKey: null,
+              ...(thread.settledOverride === "active" ? { settledOverride: null } : {}),
+              updatedAt: alreadyBackground ? thread.updatedAt : now,
+            };
+          }
+          const wasBackground = thread.background === true;
+          const wasSettled = thread.settledOverride === "settled";
+          return {
+            ...thread,
+            background: false,
+            ...(wasSettled
+              ? {
+                  settledOverride: "active" as const,
+                  settledAt: null,
+                  unsettledAt: now,
+                }
+              : {}),
+            updatedAt: wasBackground || wasSettled ? now : thread.updatedAt,
           };
         }
         case "thread.mark-unread": {
@@ -5747,6 +5784,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.active-reordered" as const;
         case "thread.tag.set":
           return "thread.tags-updated" as const;
+        case "thread.background.set":
+          return "thread.background-updated" as const;
         case "thread.mark-unread":
           return "thread.marked-unread" as const;
         case "thread.metadata.update":
@@ -6119,7 +6158,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       threadId: command.threadId,
       providerInstanceId: thread.providerInstanceId,
       occurredAt: now,
-      payload: { ...thread, projectId: command.projectId, worktreePath: null, updatedAt: now },
+      payload: {
+        ...thread,
+        projectId: command.projectId,
+        worktreePath: null,
+        ...(thread.background === true
+          ? {
+              background: false,
+              ...(thread.settledOverride === "settled"
+                ? { settledOverride: "active" as const, settledAt: null, unsettledAt: now }
+                : {}),
+            }
+          : {}),
+        updatedAt: now,
+      },
     });
   });
 
@@ -6194,6 +6246,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           projectId: command.projectId,
           worktreePath: null,
           branch: null,
+          ...(thread.background === true
+            ? {
+                background: false,
+                ...(thread.settledOverride === "settled"
+                  ? { settledOverride: "active" as const, settledAt: null, unsettledAt: now }
+                  : {}),
+              }
+            : {}),
           updatedAt: now,
         },
       });
@@ -7827,6 +7887,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         command,
       )({
         type: "thread.waiting-on-cleared",
+        threadId: command.threadId,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: thread,
+      });
+      projection = applyToProjection(projection, event);
+    }
+    if (
+      projection.thread.background === true &&
+      command.createdBy === "user" &&
+      command.creationSource !== "server" &&
+      !automaticWake &&
+      command.scheduledTaskId === undefined &&
+      command.idleCompaction === undefined &&
+      command.guestMessageId === undefined
+    ) {
+      const now = yield* DateTime.now;
+      const thread: OrchestrationV2AppThread = {
+        ...projection.thread,
+        background: false,
+        updatedAt: now,
+      };
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.background-updated",
         threadId: command.threadId,
         providerInstanceId: thread.providerInstanceId,
         occurredAt: now,
@@ -16533,6 +16620,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.pin.reorder":
       case "thread.active.reorder":
       case "thread.tag.set":
+      case "thread.background.set":
       case "thread.mark-unread":
       case "thread.pull-request.link":
       case "thread.pull-request.unlink":

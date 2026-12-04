@@ -139,6 +139,7 @@ function shouldPublishAgentAwarenessEvent(
     case "thread.pin-reordered":
     case "thread.active-reordered":
     case "thread.tags-updated":
+    case "thread.background-updated":
     case "thread.visited":
     case "thread.visit-recorded":
     case "thread.marked-unread":
@@ -389,6 +390,7 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
     state:
       snoozedCompletion(input.thread.value, state) ||
       waitingOnCompletion(input.thread.value, state) ||
+      backgroundCompletion(input.thread.value, state) ||
       visitedTerminal(input.thread.value, state)
         ? null
         : sanitizeRelayAgentActivityState(state),
@@ -416,6 +418,13 @@ function waitingOnCompletion(
 ): boolean {
   if (state?.phase !== "completed") return false;
   return isWaitingOn(thread);
+}
+
+function backgroundCompletion(
+  thread: AgentAwarenessThread,
+  state: { readonly phase: string } | null,
+): boolean {
+  return state?.phase === "completed" && thread.background === true;
 }
 
 // A terminal result the user already read (e.g. while watching the thread during the 5s hold)

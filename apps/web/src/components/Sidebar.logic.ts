@@ -694,10 +694,47 @@ export function threadMatchesTagFilter(input: {
  * `delegatedUnderParent` holds the tasks linked environments run for a thread
  * the sidebar lists, by thread key; they show under that thread, as subagents do.
  */
+/**
+ * A background thread stays out of the main sidebar unless it requires the
+ * user's attention (approval, user input, guest request, usage limit, or failure).
+ */
+function backgroundThreadNeedsAttention(
+  thread: Partial<ThreadStatusInput & SidebarThreadStatusInput> & {
+    readonly background?: boolean | undefined;
+  },
+): boolean {
+  if ("runtime" in thread && thread.runtime !== undefined) {
+    const status = resolveSidebarRowStatus(thread as ThreadStatusInput & SidebarThreadStatusInput);
+    if (
+      status === "approval" ||
+      status === "input" ||
+      status === "request" ||
+      status === "failed" ||
+      status === "limited"
+    ) {
+      return true;
+    }
+    return thread.latestRun?.status === "failed";
+  }
+  return Boolean(
+    thread.hasPendingApprovals ||
+    thread.pendingSubagentRequest === "approval" ||
+    thread.hasPendingUserInput ||
+    thread.pendingSubagentRequest === "user_input" ||
+    (thread.pendingGuestMessageCount ?? 0) > 0 ||
+    thread.latestRun?.status === "failed",
+  );
+}
+
+/**
+ * Filters sidebar threads by scope, tag, and attention rules.
+ * Quiet `background` threads stay hidden unless `#email` or `showBackgroundThreads` is active.
+ */
 export function filterSidebarV2VisibleThreads<
   T extends Pick<SidebarThreadSummary, "archivedAt" | "environmentId" | "id" | "lineage"> & {
     projectId: string;
     tags?: readonly string[] | undefined;
+    background?: boolean | undefined;
   },
 >(
   threads: readonly T[],
@@ -710,9 +747,23 @@ export function filterSidebarV2VisibleThreads<
     readonly scratchProjectKeys?: ReadonlySet<string> | undefined;
     readonly threadTagFilter?: string | null | undefined;
     readonly effectiveTagsByProjectRefKey?: ReadonlyMap<string, readonly string[]> | undefined;
+    readonly showBackgroundThreads?: boolean | undefined;
   },
 ): T[] {
+  const emailFilterActive = options?.threadTagFilter?.trim().toLowerCase() === "email";
   return threads.filter((thread) => {
+    if (
+      thread.background === true &&
+      options?.showBackgroundThreads !== true &&
+      !emailFilterActive &&
+      !backgroundThreadNeedsAttention(
+        thread as Partial<ThreadStatusInput & SidebarThreadStatusInput> & {
+          readonly background?: boolean | undefined;
+        },
+      )
+    ) {
+      return false;
+    }
     const projectKey = `${thread.environmentId}:${thread.projectId}`;
     return (
       thread.archivedAt === null &&
