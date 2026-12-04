@@ -42,12 +42,14 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   AlarmClockIcon,
   AlarmClockOffIcon,
+  AlertTriangleIcon,
   ArrowRightLeftIcon,
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   CircleDashedIcon,
   CircleDotDashedIcon,
+  EyeIcon,
   FolderGit2Icon,
   FolderInputIcon,
   GitBranchIcon,
@@ -538,6 +540,12 @@ function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: 
   return <Icon aria-hidden className={cn("shrink-0", props.className)} />;
 }
 
+export interface SidebarConditionWatchBadge {
+  readonly heldCount: number;
+  readonly hasError: boolean;
+  readonly tooltip: string;
+}
+
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
@@ -555,6 +563,7 @@ type SidebarThreadRowProps = {
   dragOverPinned: boolean;
   sweepAction: SidebarSweepAction | null;
   snoozeWakeLabelText: string | null;
+  conditionWatchBadge?: SidebarConditionWatchBadge | null | undefined;
   wokeAt: string | null;
   isActive: boolean;
   // Set on the active row only; scrolls it into view when a reveal is owed.
@@ -1454,10 +1463,42 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                       )}
                     >
                       {variantAction === "unsnooze" && props.snoozeWakeLabelText !== null ? (
-                        <span className="inline-flex items-center gap-1 text-xs text-info-foreground tabular-nums">
-                          {/* The clock tells a wake time from an age at a glance. */}
-                          <AlarmClockIcon aria-hidden className="size-3" />
-                          {props.snoozeWakeLabelText}
+                        <span className="inline-flex items-center gap-1.5 text-xs text-info-foreground tabular-nums">
+                          {props.conditionWatchBadge ? (
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <span
+                                    data-testid="sidebar-condition-watch-badge"
+                                    aria-label={props.conditionWatchBadge.tooltip}
+                                    className={cn(
+                                      "inline-flex items-center gap-0.5 text-3xs font-medium",
+                                      props.conditionWatchBadge.hasError
+                                        ? "text-warning-foreground"
+                                        : "text-info-foreground",
+                                    )}
+                                  />
+                                }
+                              >
+                                {props.conditionWatchBadge.hasError ? (
+                                  <AlertTriangleIcon aria-hidden className="size-3" />
+                                ) : (
+                                  <EyeIcon aria-hidden className="size-3" />
+                                )}
+                                {props.conditionWatchBadge.heldCount > 0 ? (
+                                  <span>{props.conditionWatchBadge.heldCount}</span>
+                                ) : null}
+                              </TooltipTrigger>
+                              <TooltipPopup side="top">
+                                {props.conditionWatchBadge.tooltip}
+                              </TooltipPopup>
+                            </Tooltip>
+                          ) : null}
+                          <span className="inline-flex items-center gap-1">
+                            {/* The clock tells a wake time from an age at a glance. */}
+                            <AlarmClockIcon aria-hidden className="size-3" />
+                            {props.snoozeWakeLabelText}
+                          </span>
                         </span>
                       ) : isWaitingOnRow ? (
                         status === "preparing" || status === "working" ? (

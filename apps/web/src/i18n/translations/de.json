@@ -3294,10 +3294,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "auf dem Computer, der diese Seite geöffnet hat"
-      ]
+      "c": [" ", "auf dem Computer, der diese Seite geöffnet hat"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3309,10 +3306,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· wer es ausführt, erhält diesen Zugriff"
-      ]
+      "c": [" ", "· wer es ausführt, erhält diesen Zugriff"]
     }
   ],
   "c54cc9c75db9dc58": "Genehmige nur eine Anmeldung, die du gerade selbst gestartet hast.",
@@ -12581,7 +12575,6 @@
   "38c413e729772e13": "läuft",
   "fbbaeeeeca9d4d6a": "Keine weiteren aktiven Threads in dieser Umgebung.",
   "3dc30d1d74ceb0af": "Erscheint wieder, sobald ein neues Browne-Fenster oder eine Sitzung aktiv wird.",
-  "4eaccfc01079132e": "Prüft alle 5 Minuten neue Mails, WhatsApp, iMessage, Anrufe und den Kalender. Weckt nur bei einer echten Neuigkeit.",
   "ae46a8ee5c5bcd2a": "Prüft regelmäßig und weckt bei Erfüllung.",
   "9716f5e181ec2398": "Max. Wartezeit",
   "3a85b30ec784492b": "Max. Wartezeit zum Zurückstellen wählen",
@@ -13237,8 +13230,6 @@
   "b5230027fd6d41fa": "Thread geweckt",
   "9ee7545d2c30283e": "Max. Wartezeit erreicht",
   "fef5addc4115d06a": "Beendet",
-  "382f019bd55b5954": "Bewertet durch Frontier-Modell (Finanzen)",
-  "aac51ef9aa785645": "Bewertet durch Sonnet",
   "cabd02fa04abe292": "Wacht spätestens um {time} auf.",
   "5910c832cd9dbcc2": "Auslöser",
   "3b04bbe5e3fdd37e": "{count, plural, =1 {1 Aktualisierung zurückgehalten} other {{count} Aktualisierungen zurückgehalten}}",
@@ -13396,5 +13387,25 @@
   "27d76249d09eb69f": "Review-Leitfaden bereit",
   "faa3bb26abb39c93": "Review-Leitfaden fehlgeschlagen",
   "b7df38b7d8792d78": "Leitfaden öffnen",
-  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden"
+  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden",
+  "753a0defbf6b8a1d": "Treffer gefunden, Thread wird geweckt…",
+  "f55ec18cfe5e5f2f": "{count, plural, =1 {1 Aktualisierung konnte nicht ausgewertet werden} other {{count} Aktualisierungen konnten nicht ausgewertet werden}}",
+  "314888a96f4eeeec": "Prüft alle 5 Minuten neue E-Mails, WhatsApp, iMessage, Anrufe, Kalender und Notizen. Weckt nur bei einer echten Neuigkeit.",
+  "b50c41465e5408b3": "E-Mail",
+  "ffcc76cbe41d35a5": "WhatsApp",
+  "08127578353e96ef": "iMessage",
+  "f3dd004050774943": "Anruf",
+  "ba66d22c2646c308": "Aufnahme",
+  "4add1139ae8ec5c1": "Kontakt",
+  "7654c1c4192cfc7c": "X",
+  "11a72bad22ad2d50": "Bank",
+  "2a8b339ab5b2e1a7": "Aktualisierung konnte nicht gesendet werden",
+  "2dac7140e146b172": "Externe Aktualisierung",
+  "d8c1871bfeca2b9f": "Mit dieser Aktualisierung fortfahren",
+  "4ca5458f71967c03": "Überwacht: {condition}",
+  "383c064bd20d41f8": "Nächster Zeitpunkt: {eta}",
+  "17961c5f58515680": "{count, plural, =1 {1 frühere Aktualisierung zurückgehalten} other {{count} frühere Aktualisierungen zurückgehalten}}",
+  "c135f33563734e97": "Frontier-Bewertung",
+  "e971851d71664a7b": "Standard-Bewertung",
+  "957fed8972ba74ee": "Zuletzt geprüft: {time}"
 }

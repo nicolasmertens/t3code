@@ -1,7 +1,9 @@
 import { ThreadId, type WorktreeSetupSnapshot } from "@t3tools/contracts";
 import {
   CheckpointRef,
+  IsoDateTime,
   NodeId,
+  NonNegativeInt,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderTurnId,
@@ -5513,6 +5515,126 @@ describe("sideChatOutcome notices across tool visibility modes", () => {
         expect(ids).not.toContain(`turn-fold:${runId}:turn-item:side-chat-outcome:child:run-1`);
         expect(rows[noticeIndex]?.kind).toBe("work");
       }
+    },
+  );
+});
+
+describe("conditionWatchWake notices across tool visibility modes", () => {
+  const threadId = ThreadId.make("thread-cw-wake-vis");
+  const runId = RunId.make("run-cw-parent-1");
+  const at = (second: number) =>
+    DateTime.makeUnsafe(`2026-10-09T11:00:${String(second).padStart(2, "0")}Z`);
+
+  const base = (id: string, ordinal: number, second: number) => ({
+    id: TurnItemId.make(id),
+    threadId,
+    runId,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal,
+    status: "completed" as const,
+    title: null,
+    startedAt: at(second),
+    completedAt: at(second),
+    updatedAt: at(second),
+  });
+
+  it.each(["showAll", "hideSuccessful", "hideAll", "zen"] as const)(
+    "keeps conditionWatchWake notices unfolded after the assistant answer in %s mode",
+    (toolCallVisibility) => {
+      const items: OrchestrationV2TurnItem[] = [
+        {
+          ...base("user-1", 1, 0),
+          type: "user_message",
+          messageId: MessageId.make("msg-user-1"),
+          createdBy: "user",
+          creationSource: "web",
+          inputIntent: "turn_start",
+          text: "Monitor VAT refund email from Noel",
+          attachments: [],
+        },
+        {
+          ...base("tool-1", 2, 3),
+          type: "command_execution",
+          input: "check_mail",
+          output: "ok",
+          exitCode: 0,
+        },
+        {
+          ...base("assistant-1", 3, 10),
+          type: "assistant_message",
+          messageId: MessageId.make("assistant-1"),
+          text: "Snoozed with condition watch.",
+          streaming: false,
+        },
+        {
+          ...base("turn-item:condition-watch:thread-cw-wake-vis:103", 4, 20),
+          title: "Condition watch woke this thread",
+          type: "system_notice",
+          message: "Credit note arrived with corrected VAT.",
+          level: "info",
+          conditionWatchWake: {
+            signalId: 103,
+            source: "email",
+            occurredAt: IsoDateTime.make("2026-10-09T11:00:20.000Z"),
+            summary: "Re: Double VAT",
+            excerpt: "Attached credit note #42.",
+            reason: "Credit note arrived with corrected VAT.",
+            eta: null,
+            condition: "Any update on VAT credit note",
+            judge: "frontier",
+            heldCount: NonNegativeInt.make(1),
+          },
+        },
+      ];
+
+      const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: items.map((item) => ({
+          position: item.ordinal,
+          visibility: "local" as const,
+          sourceThreadId: threadId,
+          sourceItemId: item.id,
+          item,
+        })),
+        optimisticMessages: [],
+      });
+
+      const latestRun = {
+        runId,
+        status: "completed" as const,
+        startedAt: DateTime.formatIso(at(0)),
+        completedAt: DateTime.formatIso(at(10)),
+      };
+
+      const foldByEntry = timelineTurnFoldRunIdsByEntryId({
+        timelineEntries,
+        latestRun,
+        isWorking: false,
+        toolCallVisibility,
+      });
+      expect(foldByEntry.get("turn-item:condition-watch:thread-cw-wake-vis:103")).toBeUndefined();
+
+      const rows = deriveMessagesTimelineRows({
+        toolCallVisibility,
+        timelineEntries,
+        latestRun,
+        isWorking: false,
+        turnDiffSummaries: [],
+        supportsConversationRollback: false,
+      });
+
+      const ids = rows.map((row) => row.id);
+      const assistantIndex = ids.indexOf("assistant-1");
+      const noticeIndex = ids.indexOf("turn-item:condition-watch:thread-cw-wake-vis:103");
+      expect(assistantIndex).toBeGreaterThanOrEqual(0);
+      expect(noticeIndex).toBeGreaterThan(assistantIndex);
+      expect(ids).not.toContain(
+        `turn-fold:${runId}:turn-item:condition-watch:thread-cw-wake-vis:103`,
+      );
+      expect(rows[noticeIndex]?.kind).toBe("work");
     },
   );
 });

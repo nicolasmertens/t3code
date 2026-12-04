@@ -13,7 +13,7 @@ import { discardComposerDraft } from "../lib/discardComposerDraft";
 import { requestCustomSnooze } from "./CustomSnoozeDialog";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import {
   DndContext,
@@ -62,6 +62,7 @@ import {
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
+  type ConditionWatchView,
   type ContextMenuSource,
   ProjectId,
   type ScopedThreadRef,
@@ -174,6 +175,8 @@ import {
   useEnvironmentScope,
   useEnvironmentsWithScope,
 } from "../state/session";
+import { conditionWatchEnvironment } from "../state/conditionWatch";
+import { environmentAtomList, environmentIdsKey } from "../state/environmentAtomList";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
@@ -284,6 +287,7 @@ import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import {
   SidebarSearchResultRow,
   SortableThreadRow,
+  type SidebarConditionWatchBadge,
   type SidebarProviderEntry,
   type SidebarSweepAction,
 } from "./sidebar/SidebarThreadRow";
@@ -383,6 +387,39 @@ const sidebarProviderEntriesAtom = Atom.make((get) => {
   }
   return !changed && previous !== null ? previous : next;
 }).pipe(Atom.withLabel("sidebar-provider-entries"));
+
+const sidebarConditionWatchesAtom = environmentAtomList(
+  "sidebar:condition-watches",
+  (environmentId) => conditionWatchEnvironment.list({ environmentId, input: {} }),
+);
+
+function formatConditionWatchBadgeTooltip(
+  watch: ConditionWatchView,
+  gt: ReturnType<typeof useGT>,
+): string {
+  const parts = [watch.condition];
+  if (watch.held.length > 0) {
+    parts.push(
+      gt("{count, plural, =1 {1 update held} other {{count} updates held}}", {
+        count: watch.held.length,
+      }),
+    );
+  }
+  if (watch.lastError) {
+    parts.push(watch.lastError);
+  } else if (watch.status === "pending_wake") {
+    parts.push(gt("Match found, waking thread…"));
+  } else if ((watch.failedCandidates?.length ?? 0) > 0) {
+    const failedCount = watch.failedCandidates?.length ?? 0;
+    parts.push(
+      gt(
+        "{count, plural, =1 {1 update could not be evaluated} other {{count} updates could not be evaluated}}",
+        { count: failedCount },
+      ),
+    );
+  }
+  return parts.join(" · ");
+}
 
 const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Map();
 const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
@@ -1998,6 +2035,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ? scopedProjectGroupKeySet.has(group.projectKey)
         : group.pinned && !group.archived && !excludedProjectGroupKeySet.has(group.projectKey),
   });
+
+  const snoozedEnvironmentIds = [...new Set(snoozedThreads.map((t) => t.environmentId))].sort();
+  const snoozedConditionWatchResults = useAtomValue(
+    sidebarConditionWatchesAtom(environmentIdsKey(snoozedEnvironmentIds)),
+  );
+  const conditionWatchBadgeByKey = new Map<string, SidebarConditionWatchBadge>();
+  for (let index = 0; index < snoozedEnvironmentIds.length; index += 1) {
+    const envId = snoozedEnvironmentIds[index];
+    const result = snoozedConditionWatchResults[index];
+    if (!envId || !result) continue;
+    const watches = AsyncResult.getOrElse(result, () => null)?.watches ?? [];
+    for (const watch of watches) {
+      if (watch.status !== "active" && watch.status !== "pending_wake") continue;
+      const key = scopedThreadKey(scopeThreadRef(envId, watch.threadId));
+      conditionWatchBadgeByKey.set(key, {
+        heldCount: watch.held.length,
+        hasError:
+          Boolean(watch.lastError) ||
+          watch.status === "pending_wake" ||
+          (watch.failedCandidates?.length ?? 0) > 0,
+        tooltip: formatConditionWatchBadgeTooltip(watch, gt),
+      });
+    }
+  }
 
   const remoteQueuePreferencesUpdate = resolveRemoteSidebarQueuePreferencesUpdate(
     [...serverConfigs.values()].map((config) => config.settings?.sidebarQueuePreferences),
@@ -5137,6 +5198,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                     { now: new Date().toISOString() },
                                     messages,
                                   )
+                                : null
+                            }
+                            conditionWatchBadge={
+                              section === "snoozed"
+                                ? (conditionWatchBadgeByKey.get(threadKey) ?? null)
                                 : null
                             }
                             wokeAt={threadWokeAt(thread, { now: snoozeNow })}

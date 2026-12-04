@@ -9,7 +9,10 @@ import { AlertTriangleIcon, BellRingIcon, EyeIcon, PauseIcon, XIcon } from "luci
 import { useState } from "react";
 
 import { useClientSettings } from "../../../hooks/useSettings";
-import { conditionWatchEnvironment } from "../../../state/conditionWatch";
+import {
+  conditionWatchEnvironment,
+  refreshConditionWatchQueries,
+} from "../../../state/conditionWatch";
 import { useEnvironmentQuery } from "../../../state/query";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { formatDateTimeTimestamp } from "../../../timestampFormat";
@@ -17,25 +20,13 @@ import { ThreadDetailsControl } from "../ThreadDetailsControl";
 import { ThreadDetailsSection } from "../ThreadDetailsSection";
 import { THREAD_DETAILS_PANEL_ICON_CLASS } from "../threadDetailsPanelStyles";
 import { FleetStatusPill } from "./FleetSectionChrome";
-
-const SOURCE_LABELS: Record<string, string> = {
-  email: "Email",
-  whatsapp: "WhatsApp",
-  imessage: "iMessage",
-  call: "Call",
-  "call-digest": "Call",
-  recording: "Recording",
-  calendar_event: "Calendar",
-  "apple-note": "Note",
-  contact: "Contact",
-  "x-bookmark": "X",
-  bank_tx: "Bank",
-};
+import { conditionWatchSourceLabel } from "./conditionWatchLabels";
 
 function ObservationRow(props: {
   readonly item: ConditionWatchObservation;
   readonly tone: "fired" | "held";
 }) {
+  const gt = useGT();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const when = props.item.occurredAt
     ? formatDateTimeTimestamp(props.item.occurredAt, timestampFormat)
@@ -50,7 +41,7 @@ function ObservationRow(props: {
     >
       <div className="flex min-w-0 items-center gap-1 text-3xs text-muted-foreground">
         <span className="shrink-0 font-medium">
-          {SOURCE_LABELS[props.item.source] ?? props.item.source}
+          {conditionWatchSourceLabel(props.item.source, gt)}
         </span>
         {when ? <span className="truncate">· {when}</span> : null}
       </div>
@@ -66,6 +57,8 @@ function statusLabel(watch: ConditionWatchView, gt: ReturnType<typeof useGT>) {
   switch (watch.status) {
     case "active":
       return gt("Watching");
+    case "pending_wake":
+      return gt("Match found, waking thread…");
     case "fired":
       return gt("Woke the thread");
     case "expired":
@@ -92,17 +85,51 @@ export function ConditionWatchSection(props: {
   const cancel = useAtomCommand(conditionWatchEnvironment.cancel, {
     label: "condition-watch:cancel",
   });
+
+  const error = query.data?.error ?? null;
   const watch = query.data?.watch ?? null;
+
+  if (watch === null && error) {
+    return (
+      <ThreadDetailsSection
+        headingId="thread-details-condition-watch-heading"
+        title={gt("Condition watch")}
+        separated
+        actions={
+          <ThreadDetailsControl
+            part="meta"
+            size="xs"
+            variant="ghost"
+            onClick={() => refreshConditionWatchQueries(props.environmentId, props.threadId)}
+          >
+            {gt("Retry")}
+          </ThreadDetailsControl>
+        }
+      >
+        <div className="flex flex-col gap-1.5 px-2 pb-1">
+          <FleetStatusPill status="degraded" label={gt("Unavailable")} />
+          <div className="flex items-start gap-1.5 rounded bg-warning-surface px-1.5 py-1 text-3xs text-warning-foreground">
+            <AlertTriangleIcon className="mt-0.5 size-3 shrink-0" aria-hidden />
+            <span>{error}</span>
+          </div>
+        </div>
+      </ThreadDetailsSection>
+    );
+  }
+
   if (watch === null) return null;
 
+  const canCancel = watch.status === "active" || watch.status === "pending_wake";
+  const failedCandidates = watch.failedCandidates ?? [];
   const held = showAllHeld ? watch.held : watch.held.slice(-3);
+
   return (
     <ThreadDetailsSection
       headingId="thread-details-condition-watch-heading"
       title={gt("Condition watch")}
       separated
       actions={
-        watch.status === "active" ? (
+        canCancel ? (
           <ThreadDetailsControl
             size="icon-xs"
             variant="ghost"
@@ -112,7 +139,7 @@ export function ConditionWatchSection(props: {
               void cancel({
                 environmentId: props.environmentId,
                 input: { threadId: props.threadId },
-              }).then(() => query.refresh())
+              }).then(() => refreshConditionWatchQueries(props.environmentId, props.threadId))
             }
           >
             <XIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
@@ -123,13 +150,17 @@ export function ConditionWatchSection(props: {
       <div className="flex flex-col gap-1.5 px-2 pb-1">
         <div className="flex items-center gap-1.5">
           <FleetStatusPill
-            status={watch.status === "active" || watch.status === "fired" ? "ok" : "unknown"}
+            status={
+              watch.status === "active" || watch.status === "fired"
+                ? "ok"
+                : watch.status === "pending_wake"
+                  ? "limited"
+                  : "unknown"
+            }
             label={statusLabel(watch, gt)}
           />
           <span className="truncate text-3xs text-muted-foreground">
-            {watch.judge === "frontier"
-              ? gt("Judged by a frontier model (finance)")
-              : gt("Judged by Sonnet")}
+            {watch.judge === "frontier" ? gt("Frontier judge") : gt("Standard judge")}
           </span>
         </div>
         <div className="flex items-start gap-1.5 text-2xs text-foreground">
@@ -143,10 +174,49 @@ export function ConditionWatchSection(props: {
             })}
           </div>
         ) : null}
+        {watch.lastCheckedAt ? (
+          <div className="text-3xs text-muted-foreground">
+            {gt("Last checked {time}", {
+              time: formatDateTimeTimestamp(watch.lastCheckedAt, timestampFormat),
+            })}
+          </div>
+        ) : null}
         {watch.lastError ? (
           <div className="flex items-start gap-1.5 rounded bg-warning-surface px-1.5 py-1 text-3xs text-warning-foreground">
             <AlertTriangleIcon className="mt-0.5 size-3 shrink-0" aria-hidden />
             <span>{watch.lastError}</span>
+          </div>
+        ) : null}
+        {failedCandidates.length > 0 ? (
+          <div className="flex flex-col gap-1 rounded bg-warning-surface px-1.5 py-1 text-3xs text-warning-foreground">
+            <div className="flex items-center gap-1 font-medium">
+              <AlertTriangleIcon className="size-3 shrink-0" aria-hidden />
+              <span>
+                {gt(
+                  "{count, plural, =1 {1 update could not be evaluated} other {{count} updates could not be evaluated}}",
+                  { count: failedCandidates.length },
+                )}
+              </span>
+            </div>
+            {failedCandidates.map((candidate) => (
+              <div
+                key={candidate.signalId}
+                className="flex flex-col gap-0.5 border-t border-border/30 pt-1"
+              >
+                <div className="flex items-center gap-1 font-medium">
+                  <span>{conditionWatchSourceLabel(candidate.source, gt)}</span>
+                  {candidate.occurredAt ? (
+                    <span className="truncate opacity-80">
+                      · {formatDateTimeTimestamp(candidate.occurredAt, timestampFormat)}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="line-clamp-2 text-2xs text-foreground">
+                  {candidate.summary || candidate.excerpt}
+                </div>
+                <div className="opacity-85">{candidate.error}</div>
+              </div>
+            ))}
           </div>
         ) : null}
         {watch.fired ? (

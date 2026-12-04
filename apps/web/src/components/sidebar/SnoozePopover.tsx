@@ -30,7 +30,10 @@ import {
 } from "react";
 
 import { useFormattingLocale } from "../../i18n/I18nProvider";
-import { conditionWatchEnvironment } from "../../state/conditionWatch";
+import {
+  conditionWatchEnvironment,
+  refreshConditionWatchQueries,
+} from "../../state/conditionWatch";
 import { readThreadShells } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatShortTimestamp, formatTimeOfDay, weekStartsOn } from "../../timestampFormat";
@@ -1136,8 +1139,8 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                   <p className="text-2xs leading-snug text-muted-foreground">
                     {threadId ? (
                       <T>
-                        Checks new mail, WhatsApp, iMessage, calls and calendar every 5 minutes.
-                        Wakes only on a real update.
+                        Checks new email, WhatsApp, iMessage, calls, calendar and notes every 5
+                        minutes. Wakes only on a real update.
                       </T>
                     ) : (
                       <T>Checks periodically and resurfaces when matched.</T>
@@ -1188,7 +1191,10 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                       environmentId,
                       input: { threadId, condition: aiConditionText.trim(), maxWaitUntil: wakeAt },
                     }).then((result) => {
-                      if (result._tag === "Success") return;
+                      if (result._tag === "Success") {
+                        refreshConditionWatchQueries(environmentId, threadId);
+                        return;
+                      }
                       toastManager.add({
                         type: "warning",
                         title: gt("Snoozed, but the condition watch was not set"),

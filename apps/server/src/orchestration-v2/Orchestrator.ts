@@ -729,6 +729,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "secret_request.record":
     case "link_request.record":
     case "feedback_request.record":
+    case "thread.condition-watch.wake-notice":
       return command.threadId;
     case "thread.fork":
     case "thread.merge_back":
@@ -11460,6 +11461,82 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const dispatchConditionWatchWakeNotice = Effect.fn(
+    "orchestrationV2.dispatch.conditionWatchWakeNotice",
+  )(function* (
+    command: Extract<
+      OrchestrationV2InternalCommand,
+      { readonly type: "thread.condition-watch.wake-notice" }
+    >,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const existingThread = yield* findThread(command.threadId);
+    if (existingThread === null || existingThread.deletedAt !== null) {
+      return;
+    }
+    const projection = yield* projectionStore
+      .getThreadRecords(command.threadId, ["runs", "turnItems"], {
+        turnItemTypes: ["system_notice"],
+      })
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+        ),
+      );
+    if (projection.turnItems.some((item) => item.id === command.turnItemId)) {
+      return;
+    }
+    const latestRunByOrdinal = (runs: ReadonlyArray<OrchestrationV2Run>) =>
+      runs.reduce<OrchestrationV2Run | undefined>(
+        (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
+        undefined,
+      );
+    const anchorRun =
+      latestRunByOrdinal(
+        projection.runs.filter(
+          (run) =>
+            run.status !== "queued" &&
+            run.status !== "rolled_back" &&
+            !(run.status === "cancelled" && run.startedAt === null),
+        ),
+      ) ??
+      latestRunByOrdinal(projection.runs.filter((run) => run.status !== "rolled_back")) ??
+      null;
+    const targetRunId = anchorRun?.id ?? null;
+    const ordinal = yield* nextTurnItemOrdinal(projection);
+    const now = yield* DateTime.now;
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "turn-item.updated" as const,
+      threadId: command.threadId,
+      ...(targetRunId === null ? {} : { runId: targetRunId }),
+      providerInstanceId: anchorRun?.providerInstanceId ?? projection.thread.providerInstanceId,
+      occurredAt: now,
+      payload: {
+        id: command.turnItemId,
+        threadId: command.threadId,
+        runId: targetRunId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal,
+        type: "system_notice" as const,
+        status: "completed" as const,
+        title: command.title,
+        message: command.message,
+        level: "info" as const,
+        conditionWatchWake: command.conditionWatchWake,
+        startedAt: now,
+        completedAt: now,
+        updatedAt: now,
+      },
+    });
+  });
+
   const dispatchSecretRequestRecord = Effect.fn("orchestrationV2.dispatch.secretRequestRecord")(
     function* (
       command: Extract<OrchestrationV2InternalCommand, { readonly type: "secret_request.record" }>,
@@ -16815,6 +16892,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "link_request.record":
         yield* dispatchLinkRequestRecord(command, events, effects);
         break;
+      case "thread.condition-watch.wake-notice":
+        yield* dispatchConditionWatchWakeNotice(command, events);
+        break;
       default:
         return yield* dispatchUnsupported(command);
     }
@@ -16950,6 +17030,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // Closing a share again, or after it ended, is not an error.
           command.type === "thread.guest-share.close" ||
           command.type === "thread.project.move" ||
+          command.type === "thread.condition-watch.wake-notice" ||
           (command.type === "thread.delete" && command.onlyIfUnused === true),
         (_planned) =>
           new OrchestratorDispatchError({

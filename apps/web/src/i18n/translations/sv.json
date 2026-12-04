@@ -3293,10 +3293,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "på datorn som öppnade den här sidan"
-      ]
+      "c": [" ", "på datorn som öppnade den här sidan"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3308,10 +3305,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· den som kör den får den här åtkomsten"
-      ]
+      "c": [" ", "· den som kör den får den här åtkomsten"]
     }
   ],
   "c54cc9c75db9dc58": "Godkänn bara en inloggning som du själv precis har startat.",
@@ -12587,7 +12581,6 @@
   "38c413e729772e13": "körs",
   "fbbaeeeeca9d4d6a": "Inga andra aktiva trådar i den här miljön.",
   "3dc30d1d74ceb0af": "Återkommer när ett nytt Browne-fönster eller en ny session blir aktiv.",
-  "4eaccfc01079132e": "Kontrollerar ny e-post, WhatsApp, iMessage, samtal och kalender var 5:e minut. Väcker bara vid en verklig uppdatering.",
   "ae46a8ee5c5bcd2a": "Kontrollerar regelbundet och väcker när villkoret uppfylls.",
   "9716f5e181ec2398": "Max väntetid",
   "3a85b30ec784492b": "Välj en max väntetid för att snooza",
@@ -13243,8 +13236,6 @@
   "b5230027fd6d41fa": "Väckte tråden",
   "9ee7545d2c30283e": "Max väntetid nådd",
   "fef5addc4115d06a": "Stoppad",
-  "382f019bd55b5954": "Bedömd av en frontier-modell (ekonomi)",
-  "aac51ef9aa785645": "Bedömd av Sonnet",
   "cabd02fa04abe292": "Väcks senast {time}.",
   "5910c832cd9dbcc2": "Vad som väckte den",
   "3b04bbe5e3fdd37e": "{count, plural, =1 {1 uppdatering tillbakahållen} other {{count} uppdateringar tillbakahållna}}",
@@ -13403,5 +13394,25 @@
   "27d76249d09eb69f": "Granskningsguiden är klar",
   "faa3bb26abb39c93": "Granskningsguiden misslyckades",
   "b7df38b7d8792d78": "Öppna guiden",
-  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide"
+  "9e91e9a77b664e4e": "Kunde inte starta en granskningsguide",
+  "753a0defbf6b8a1d": "Träff hittad, väcker tråden…",
+  "f55ec18cfe5e5f2f": "{count, plural, =1 {1 uppdatering kunde inte utvärderas} other {{count} uppdateringar kunde inte utvärderas}}",
+  "314888a96f4eeeec": "Kontrollerar ny e-post, WhatsApp, iMessage, samtal, kalender och anteckningar var 5:e minut. Väcker bara vid en verklig uppdatering.",
+  "b50c41465e5408b3": "E-post",
+  "ffcc76cbe41d35a5": "WhatsApp",
+  "08127578353e96ef": "iMessage",
+  "f3dd004050774943": "Samtal",
+  "ba66d22c2646c308": "Inspelning",
+  "4add1139ae8ec5c1": "Kontakt",
+  "7654c1c4192cfc7c": "X",
+  "11a72bad22ad2d50": "Bank",
+  "2a8b339ab5b2e1a7": "Kunde inte skicka uppdatering",
+  "2dac7140e146b172": "Extern uppdatering",
+  "d8c1871bfeca2b9f": "Fortsätt med denna uppdatering",
+  "4ca5458f71967c03": "Övervakar: {condition}",
+  "383c064bd20d41f8": "Nästa tidpunkt: {eta}",
+  "17961c5f58515680": "{count, plural, =1 {1 tidigare uppdatering tillbakahållen} other {{count} tidigare uppdateringar tillbakahållna}}",
+  "c135f33563734e97": "Frontier-bedömare",
+  "e971851d71664a7b": "Standardbedömare",
+  "957fed8972ba74ee": "Senast kontrollerad: {time}"
 }

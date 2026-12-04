@@ -3293,10 +3293,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "en el ordenador que abrió esta página"
-      ]
+      "c": [" ", "en el ordenador que abrió esta página"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3308,10 +3305,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quien lo ejecute obtiene este acceso"
-      ]
+      "c": [" ", "· quien lo ejecute obtiene este acceso"]
     }
   ],
   "c54cc9c75db9dc58": "Aprueba solo un inicio de sesión que acabes de iniciar.",
@@ -12574,7 +12568,6 @@
   "38c413e729772e13": "en curso",
   "fbbaeeeeca9d4d6a": "No hay otros hilos activos en este entorno.",
   "3dc30d1d74ceb0af": "Reaparece cuando se active una nueva ventana o sesión de Browne.",
-  "4eaccfc01079132e": "Revisa correo, WhatsApp, iMessage, llamadas y calendario cada 5 minutos. Solo reactiva ante una novedad real.",
   "ae46a8ee5c5bcd2a": "Comprueba periódicamente y reactiva al cumplirse.",
   "9716f5e181ec2398": "Espera máx.",
   "3a85b30ec784492b": "Elige una espera máx. para posponer",
@@ -13230,8 +13223,6 @@
   "b5230027fd6d41fa": "Reactivó el hilo",
   "9ee7545d2c30283e": "Espera máx. alcanzada",
   "fef5addc4115d06a": "Detenido",
-  "382f019bd55b5954": "Evaluado por modelo frontier (finanzas)",
-  "aac51ef9aa785645": "Evaluado por Sonnet",
   "cabd02fa04abe292": "Se reactiva como muy tarde el {time}.",
   "5910c832cd9dbcc2": "Qué lo reactivó",
   "3b04bbe5e3fdd37e": "{count, plural, =1 {1 actualización retenida} other {{count} actualizaciones retenidas}}",
@@ -13391,5 +13382,25 @@
   "27d76249d09eb69f": "Guía de revisión lista",
   "faa3bb26abb39c93": "Falló la guía de revisión",
   "b7df38b7d8792d78": "Abrir guía",
-  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión"
+  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión",
+  "753a0defbf6b8a1d": "Coincidencia encontrada, reactivando hilo…",
+  "f55ec18cfe5e5f2f": "{count, plural, =1 {No se pudo evaluar 1 actualización} other {No se pudieron evaluar {count} actualizaciones}}",
+  "314888a96f4eeeec": "Revisa correo, WhatsApp, iMessage, llamadas, calendario y notas cada 5 minutos. Solo reactiva ante una novedad real.",
+  "b50c41465e5408b3": "Correo",
+  "ffcc76cbe41d35a5": "WhatsApp",
+  "08127578353e96ef": "iMessage",
+  "f3dd004050774943": "Llamada",
+  "ba66d22c2646c308": "Grabación",
+  "4add1139ae8ec5c1": "Contacto",
+  "7654c1c4192cfc7c": "X",
+  "11a72bad22ad2d50": "Banco",
+  "2a8b339ab5b2e1a7": "No se pudo enviar la actualización",
+  "2dac7140e146b172": "Actualización externa",
+  "d8c1871bfeca2b9f": "Continuar con esta actualización",
+  "4ca5458f71967c03": "Vigilando: {condition}",
+  "383c064bd20d41f8": "Próximo momento: {eta}",
+  "17961c5f58515680": "{count, plural, =1 {1 actualización anterior retenida} other {{count} actualizaciones anteriores retenidas}}",
+  "c135f33563734e97": "Evaluador Frontier",
+  "e971851d71664a7b": "Evaluador estándar",
+  "957fed8972ba74ee": "Última comprobación: {time}"
 }
