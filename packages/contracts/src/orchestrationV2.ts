@@ -1776,6 +1776,21 @@ export const OrchestrationV2SideChatOutcome = Schema.Struct({
 });
 export type OrchestrationV2SideChatOutcome = typeof OrchestrationV2SideChatOutcome.Type;
 
+/** Triggering signal metadata for a condition watch wake notice in the thread transcript. */
+export const OrchestrationV2ConditionWatchWake = Schema.Struct({
+  signalId: Schema.Number,
+  source: Schema.String,
+  occurredAt: Schema.NullOr(IsoDateTime),
+  summary: Schema.String,
+  excerpt: Schema.String,
+  reason: Schema.String,
+  eta: Schema.NullOr(Schema.String),
+  condition: Schema.String,
+  judge: Schema.Literals(["frontier", "standard"]),
+  heldCount: NonNegativeInt,
+});
+export type OrchestrationV2ConditionWatchWake = typeof OrchestrationV2ConditionWatchWake.Type;
+
 /** A same-harness model or effort change that took effect with this message. */
 export const OrchestrationV2ModelSwitch = Schema.Struct({
   from: ModelSelection,
@@ -2052,6 +2067,7 @@ export const OrchestrationV2TurnItem = Schema.Union([
     level: Schema.optional(OrchestrationV2SystemNoticeLevel),
     mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
     sideChatOutcome: Schema.optional(OrchestrationV2SideChatOutcome),
+    conditionWatchWake: Schema.optional(OrchestrationV2ConditionWatchWake),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemBaseFields,
@@ -2957,6 +2973,7 @@ export const OrchestrationV2TurnItemJson = Schema.Union([
     level: Schema.optional(OrchestrationV2SystemNoticeLevel),
     mcpSignIn: Schema.optional(OrchestrationV2McpSignIn),
     sideChatOutcome: Schema.optional(OrchestrationV2SideChatOutcome),
+    conditionWatchWake: Schema.optional(OrchestrationV2ConditionWatchWake),
   }),
   Schema.Struct({
     ...OrchestrationV2TurnItemJsonBaseFields,
@@ -4129,6 +4146,18 @@ const OrchestrationV2InternalCommand = Schema.Union([
         notification: OrchestrationV2Notification,
       }),
     ),
+  }),
+  /**
+   * Internal so only ConditionWatchService appends triggering-signal wake notices to a thread.
+   */
+  Schema.Struct({
+    type: Schema.Literal("thread.condition-watch.wake-notice"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    turnItemId: TurnItemId,
+    title: TrimmedNonEmptyString,
+    message: Schema.String,
+    conditionWatchWake: OrchestrationV2ConditionWatchWake,
   }),
 ]);
 export type OrchestrationV2InternalCommand = typeof OrchestrationV2InternalCommand.Type;

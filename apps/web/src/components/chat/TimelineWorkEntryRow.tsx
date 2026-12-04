@@ -1,4 +1,5 @@
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
+import { ConditionWatchWakeRow } from "./blocks/ConditionWatchWakeRow";
 import { SideChatOutcomeRow } from "./blocks/SideChatOutcomeRow";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
 import {
@@ -342,6 +343,15 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
       <SideChatOutcomeRow
         item={{ ...failureItem, sideChatOutcome: failureItem.sideChatOutcome }}
         onOpenThread={ctx.onOpenThread}
+      />
+    );
+  }
+  if (failureItem?.type === "system_notice" && failureItem.conditionWatchWake !== undefined) {
+    return (
+      <ConditionWatchWakeRow
+        item={{ ...failureItem, conditionWatchWake: failureItem.conditionWatchWake }}
+        canOperateThread={ctx.canOperateThread}
+        onSendAppMessage={ctx.onSendAppMessage}
       />
     );
   }

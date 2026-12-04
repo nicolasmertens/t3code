@@ -11,6 +11,7 @@ import {
   buildWatchJudgePrompt,
   parseWatchHints,
   parseWatchJudgement,
+  type WatchHeldSummary,
   type WatchJudgement,
   type WatchMatchHints,
   type WatchSignal,
@@ -23,18 +24,23 @@ const SIGNAL_HOST = "journal";
 const SIGNAL_DB = "/srv/journal/signal/signal.db";
 const SSH_TIMEOUT_MS = 30_000;
 const SSH_MAX_BUFFER_BYTES = 16 * 1024 * 1024;
+const FETCH_MAX_BYTES = 4 * 1024 * 1024;
 const CLAUDE_TIMEOUT_MS = 150_000;
+const CLAUDE_MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 
 export const FRONTIER_JUDGE_MODEL = "claude-opus-5-5";
 export const STANDARD_JUDGE_MODEL = "claude-sonnet-5-5";
 
-// Read-only. argv: after_id (-1 = only report max id), limit, comma-separated sources.
+// Read-only. argv: after_id (-1 = only report max id), limit, comma-separated sources, max_bytes.
 const FETCH_SCRIPT = `
 import json, sqlite3, sys
 after, limit, sources = int(sys.argv[1]), int(sys.argv[2]), [s for s in sys.argv[3].split(",") if s]
+max_bytes = int(sys.argv[4]) if len(sys.argv) > 4 else ${FETCH_MAX_BYTES}
 c = sqlite3.connect("file:${SIGNAL_DB}?mode=ro", uri=True, timeout=10)
 max_id = c.execute("SELECT max(id) FROM signals").fetchone()[0] or 0
 rows = []
+total_bytes = 0
+truncated = False
 if after >= 0 and sources:
     q = ",".join("?" for _ in sources)
     for r in c.execute(
@@ -43,14 +49,21 @@ if after >= 0 and sources:
         "WHERE id > ? AND source IN (" + q + ") ORDER BY id LIMIT ?",
         [after, *sources, limit],
     ):
-        rows.append(dict(id=r[0], source=r[1], sourceId=r[2] or "", occurredAt=r[3] if isinstance(r[3], (int, float)) else None, summary=r[4], body=r[5], contentHash=r[6]))
-print(json.dumps(dict(maxId=max_id, rows=rows)))
+        entry = dict(id=r[0], source=r[1], sourceId=r[2] or "", occurredAt=r[3] if isinstance(r[3], (int, float)) else None, summary=r[4], body=r[5], contentHash=r[6])
+        row_bytes = len(json.dumps(entry).encode("utf-8")) + 2
+        if rows and total_bytes + row_bytes > max_bytes:
+            truncated = True
+            break
+        rows.append(entry)
+        total_bytes += row_bytes
+print(json.dumps(dict(maxId=max_id, rows=rows, truncated=truncated)))
 `;
 const FETCH_SCRIPT_B64 = Buffer.from(FETCH_SCRIPT, "utf8").toString("base64");
 
 export interface SignalBatch {
   readonly maxId: number;
   readonly rows: ReadonlyArray<WatchSignal>;
+  readonly truncated?: boolean;
 }
 
 export async function fetchSignals(input: {
@@ -61,7 +74,7 @@ export async function fetchSignals(input: {
   const sources = input.sources.filter((source) => /^[a-z_-]+$/.test(source)).join(",");
   const remote = `python3 -c "import base64;exec(base64.b64decode('${FETCH_SCRIPT_B64}'))" ${
     input.afterId ?? -1
-  } ${Math.max(1, Math.floor(input.limit))} '${sources}'`;
+  } ${Math.max(1, Math.floor(input.limit))} '${sources}' ${FETCH_MAX_BYTES}`;
   const result = await execFileAsync(
     "ssh",
     ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8", SIGNAL_HOST, remote],
@@ -70,11 +83,16 @@ export async function fetchSignals(input: {
   const parsed = JSON.parse(result.stdout.trim()) as {
     readonly maxId?: unknown;
     readonly rows?: ReadonlyArray<WatchSignal>;
+    readonly truncated?: unknown;
   };
   if (typeof parsed.maxId !== "number" || !Array.isArray(parsed.rows)) {
     throw new Error("signal store returned an unexpected shape");
   }
-  return { maxId: parsed.maxId, rows: parsed.rows };
+  return {
+    maxId: parsed.maxId,
+    rows: parsed.rows,
+    ...(parsed.truncated === true ? { truncated: true } : {}),
+  };
 }
 
 /**
@@ -111,23 +129,51 @@ async function runClaudeStructured(input: {
     input.systemPrompt,
   ];
   const stdout = await new Promise<string>((resolve, reject) => {
+    const env = { ...process.env };
+    delete env.ANTHROPIC_API_KEY;
     const child = NodeChildProcess.spawn("claude", args, {
       stdio: ["pipe", "pipe", "pipe"],
-      env: process.env,
+      env,
     });
     let out = "";
     let err = "";
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error("judge timed out"));
-    }, CLAUDE_TIMEOUT_MS);
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (out += chunk));
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (err += chunk));
-    child.on("error", (error) => {
+    let outBytes = 0;
+    let errBytes = 0;
+    let settled = false;
+    const finishReject = (error: Error) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       reject(error);
+    };
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      finishReject(new Error("judge timed out"));
+    }, CLAUDE_TIMEOUT_MS);
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      outBytes += Buffer.byteLength(chunk, "utf8");
+      if (outBytes > CLAUDE_MAX_OUTPUT_BYTES) {
+        child.kill("SIGKILL");
+        finishReject(new Error("judge output exceeded buffer limit"));
+        return;
+      }
+      out += chunk;
+    });
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      errBytes += Buffer.byteLength(chunk, "utf8");
+      if (errBytes > CLAUDE_MAX_OUTPUT_BYTES) {
+        child.kill("SIGKILL");
+        finishReject(new Error("judge stderr exceeded buffer limit"));
+        return;
+      }
+      err += chunk;
+    });
+    child.on("error", (error) => {
+      finishReject(error);
     });
     child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       if (code === 0) resolve(out);
       else reject(new Error(`judge exited ${code}: ${(err || out).trim().slice(0, 300)}`));
@@ -158,6 +204,7 @@ export async function judgeSignal(input: {
   readonly condition: string;
   readonly threadTitle: string;
   readonly threadContext: string;
+  readonly held?: ReadonlyArray<WatchHeldSummary> | undefined;
   readonly row: WatchSignal;
 }): Promise<WatchJudgement> {
   const output = await runClaudeStructured({

@@ -18,7 +18,13 @@ export const ConditionWatchSource = Schema.Literals([
 ]);
 export type ConditionWatchSource = typeof ConditionWatchSource.Type;
 
-export const ConditionWatchStatus = Schema.Literals(["active", "fired", "expired", "cancelled"]);
+export const ConditionWatchStatus = Schema.Literals([
+  "active",
+  "pending_wake",
+  "fired",
+  "expired",
+  "cancelled",
+]);
 export type ConditionWatchStatus = typeof ConditionWatchStatus.Type;
 
 export const ConditionWatchVerdict = Schema.Literals(["unrelated", "holding", "substantive"]);
@@ -37,6 +43,18 @@ export const ConditionWatchObservation = Schema.Struct({
 });
 export type ConditionWatchObservation = typeof ConditionWatchObservation.Type;
 
+export const ConditionWatchFailedCandidate = Schema.Struct({
+  signalId: Schema.Number,
+  source: Schema.String,
+  occurredAt: Schema.NullOr(IsoDateTime),
+  summary: Schema.String,
+  excerpt: Schema.String,
+  error: Schema.String,
+  attempts: Schema.Number,
+  failedAt: IsoDateTime,
+});
+export type ConditionWatchFailedCandidate = typeof ConditionWatchFailedCandidate.Type;
+
 export const ConditionWatchView = Schema.Struct({
   threadId: ThreadId,
   condition: Schema.String,
@@ -51,6 +69,8 @@ export const ConditionWatchView = Schema.Struct({
   held: Schema.Array(ConditionWatchObservation),
   fired: Schema.NullOr(ConditionWatchObservation),
   lastError: Schema.NullOr(Schema.String),
+  wakeDeliveredAt: Schema.optional(Schema.NullOr(IsoDateTime)),
+  failedCandidates: Schema.optional(Schema.Array(ConditionWatchFailedCandidate)),
 });
 export type ConditionWatchView = typeof ConditionWatchView.Type;
 

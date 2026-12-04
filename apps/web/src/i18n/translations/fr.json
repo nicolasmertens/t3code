@@ -3293,10 +3293,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "sur l’ordinateur qui a ouvert cette page"
-      ]
+      "c": [" ", "sur l’ordinateur qui a ouvert cette page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3308,10 +3305,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· quiconque l’exécute obtient cet accès"
-      ]
+      "c": [" ", "· quiconque l’exécute obtient cet accès"]
     }
   ],
   "c54cc9c75db9dc58": "N’approuvez qu’une connexion que vous venez de lancer.",
@@ -12579,7 +12573,6 @@
   "38c413e729772e13": "en cours",
   "fbbaeeeeca9d4d6a": "Aucun autre fil actif dans cet environnement.",
   "3dc30d1d74ceb0af": "Réapparaît lorsqu’une nouvelle fenêtre ou session Browne devient active.",
-  "4eaccfc01079132e": "Vérifie nouveaux e-mails, WhatsApp, iMessage, appels et calendrier toutes les 5 minutes. Réveille uniquement en cas de vraie nouveauté.",
   "ae46a8ee5c5bcd2a": "Vérifie périodiquement et réveille lorsque la condition est remplie.",
   "9716f5e181ec2398": "Attente max.",
   "3a85b30ec784492b": "Choisissez un délai max. pour reporter",
@@ -13235,8 +13228,6 @@
   "b5230027fd6d41fa": "A réveillé le fil",
   "9ee7545d2c30283e": "Attente max. atteinte",
   "fef5addc4115d06a": "Arrêté",
-  "382f019bd55b5954": "Évalué par un modèle frontier (finance)",
-  "aac51ef9aa785645": "Évalué par Sonnet",
   "cabd02fa04abe292": "Se réveille au plus tard le {time}.",
   "5910c832cd9dbcc2": "Ce qui l’a réveillé",
   "3b04bbe5e3fdd37e": "{count, plural, =1 {1 mise à jour retenue} other {{count} mises à jour retenues}}",
@@ -13396,5 +13387,25 @@
   "27d76249d09eb69f": "Guide de revue prêt",
   "faa3bb26abb39c93": "Échec du guide de revue",
   "b7df38b7d8792d78": "Ouvrir le guide",
-  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue"
+  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
+  "753a0defbf6b8a1d": "Correspondance trouvée, réveil du fil…",
+  "f55ec18cfe5e5f2f": "{count, plural, =1 {1 mise à jour n'a pas pu être évaluée} other {{count} mises à jour n'ont pas pu être évaluées}}",
+  "314888a96f4eeeec": "Vérifie nouveaux e-mails, WhatsApp, iMessage, appels, calendrier et notes toutes les 5 minutes. Réveille uniquement en cas de vraie nouveauté.",
+  "b50c41465e5408b3": "E-mail",
+  "ffcc76cbe41d35a5": "WhatsApp",
+  "08127578353e96ef": "iMessage",
+  "f3dd004050774943": "Appel",
+  "ba66d22c2646c308": "Enregistrement",
+  "4add1139ae8ec5c1": "Contact",
+  "7654c1c4192cfc7c": "X",
+  "11a72bad22ad2d50": "Banque",
+  "2a8b339ab5b2e1a7": "Impossible d'envoyer la mise à jour",
+  "2dac7140e146b172": "Mise à jour externe",
+  "d8c1871bfeca2b9f": "Continuer avec cette mise à jour",
+  "4ca5458f71967c03": "Surveillance : {condition}",
+  "383c064bd20d41f8": "Prochaine échéance : {eta}",
+  "17961c5f58515680": "{count, plural, =1 {1 mise à jour précédente retenue} other {{count} mises à jour précédentes retenues}}",
+  "c135f33563734e97": "Évaluateur Frontier",
+  "e971851d71664a7b": "Évaluateur standard",
+  "957fed8972ba74ee": "Dernière vérification : {time}"
 }

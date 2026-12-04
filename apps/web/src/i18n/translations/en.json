@@ -3293,10 +3293,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "on the computer that opened this page"
-      ]
+      "c": [" ", "on the computer that opened this page"]
     }
   ],
   "b2d53b4d1d48fbef": [
@@ -3308,10 +3305,7 @@
     {
       "t": "span",
       "i": 2,
-      "c": [
-        " ",
-        "· whoever runs it gets this access"
-      ]
+      "c": [" ", "· whoever runs it gets this access"]
     }
   ],
   "c54cc9c75db9dc58": "Only approve a sign-in you just started.",
@@ -12589,7 +12583,6 @@
   "38c413e729772e13": "running",
   "fbbaeeeeca9d4d6a": "No other active threads in this environment.",
   "3dc30d1d74ceb0af": "Resurfaces when a new Browne window or session becomes active.",
-  "4eaccfc01079132e": "Checks new mail, WhatsApp, iMessage, calls and calendar every 5 minutes. Wakes only on a real update.",
   "ae46a8ee5c5bcd2a": "Checks periodically and resurfaces when matched.",
   "9716f5e181ec2398": "Max wait",
   "3a85b30ec784492b": "Select a max wait to snooze",
@@ -13245,8 +13238,6 @@
   "b5230027fd6d41fa": "Woke the thread",
   "9ee7545d2c30283e": "Max wait reached",
   "fef5addc4115d06a": "Stopped",
-  "382f019bd55b5954": "Judged by a frontier model (finance)",
-  "aac51ef9aa785645": "Judged by Sonnet",
   "cabd02fa04abe292": "Wakes by {time} at the latest.",
   "5910c832cd9dbcc2": "What woke it",
   "3b04bbe5e3fdd37e": "{count, plural, =1 {1 update held} other {{count} updates held}}",
@@ -13405,5 +13396,25 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "753a0defbf6b8a1d": "Match found, waking thread…",
+  "f55ec18cfe5e5f2f": "{count, plural, =1 {1 update could not be evaluated} other {{count} updates could not be evaluated}}",
+  "314888a96f4eeeec": "Checks new email, WhatsApp, iMessage, calls, calendar and notes every 5 minutes. Wakes only on a real update.",
+  "b50c41465e5408b3": "Email",
+  "ffcc76cbe41d35a5": "WhatsApp",
+  "08127578353e96ef": "iMessage",
+  "f3dd004050774943": "Call",
+  "ba66d22c2646c308": "Recording",
+  "4add1139ae8ec5c1": "Contact",
+  "7654c1c4192cfc7c": "X",
+  "11a72bad22ad2d50": "Bank",
+  "2a8b339ab5b2e1a7": "Could not send update",
+  "2dac7140e146b172": "External update",
+  "d8c1871bfeca2b9f": "Continue with this update",
+  "4ca5458f71967c03": "Watching: {condition}",
+  "383c064bd20d41f8": "Next timing: {eta}",
+  "17961c5f58515680": "{count, plural, =1 {1 earlier update held} other {{count} earlier updates held}}",
+  "c135f33563734e97": "Frontier judge",
+  "e971851d71664a7b": "Standard judge",
+  "957fed8972ba74ee": "Last checked {time}"
 }
