@@ -22,6 +22,7 @@ describe("use-thread-list-v2-grouping-preferences helpers", () => {
     expect(resolved.autoCollapseDone).toBe(false);
     expect(resolved.multilineRows).toBe(false);
     expect(resolved.workingShelfEnabled).toBe(true);
+    expect(resolved.oldestFirst).toBe(false);
     expect(resolved.collapsedProjectGroups.size).toBe(0);
     expect(resolved.collapsedStatusGroups.size).toBe(0);
     expect(resolved.collapsedShelfProjectGroups.size).toBe(0);
@@ -35,6 +36,7 @@ describe("use-thread-list-v2-grouping-preferences helpers", () => {
           urgencyOrder: false,
           autoCollapseDone: true,
           workingShelfEnabled: false,
+          oldestFirst: true,
           updatedAt: "2026-11-26T12:00:00.000Z",
         },
       ],
@@ -46,6 +48,7 @@ describe("use-thread-list-v2-grouping-preferences helpers", () => {
       threadListUrgencyOrder: false,
       threadListAutoCollapseDone: true,
       workingShelfEnabled: false,
+      threadListOldestFirst: true,
     });
 
     expect(

@@ -96,6 +96,7 @@ export const SidebarQueuePreferences = Schema.Struct({
   urgencyOrder: Schema.optionalKey(Schema.Boolean),
   autoCollapseDone: Schema.optionalKey(Schema.Boolean),
   workingShelfEnabled: Schema.optionalKey(Schema.Boolean),
+  oldestFirst: Schema.optionalKey(Schema.Boolean),
   updatedAt: Schema.optionalKey(Schema.String),
 });
 export type SidebarQueuePreferences = typeof SidebarQueuePreferences.Type;

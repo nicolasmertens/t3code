@@ -231,6 +231,42 @@ describe("createInboxReturnTracker", () => {
       "b",
       "a",
     ]);
+    expect(
+      sortInboxThreadsByReturn([b, a], tracker.returnedAt, { oldestFirst: true }).map(
+        (entry) => entry.id,
+      ),
+    ).toEqual(["a", "b"]);
+  });
+
+  it("sorts oldest-first FIFO when oldestFirst is enabled and tie-breaks deterministically", () => {
+    const oldest = { ...thread("oldest", false), createdAt: "2026-06-01T00:00:00.000Z" };
+    const tieA = {
+      ...thread("tie-a", false),
+      createdAt: "2026-06-02T00:00:00.000Z",
+      environmentId: EnvironmentId.make("env-b"),
+    };
+    const tieBEnvA = {
+      ...thread("tie-a", false),
+      createdAt: "2026-06-02T00:00:00.000Z",
+      environmentId: EnvironmentId.make("env-a"),
+    };
+    const returnedFresh = {
+      ...thread("returned-fresh", false),
+      createdAt: "2026-05-01T00:00:00.000Z",
+    };
+    const returnedAt = (entry: typeof oldest) =>
+      entry.id === "returned-fresh" ? Date.parse("2026-06-03T00:00:00.000Z") : undefined;
+
+    expect(
+      sortInboxThreadsByReturn([returnedFresh, tieA, oldest, tieBEnvA], returnedAt, {
+        oldestFirst: true,
+      }).map((entry) => `${entry.environmentId}:${entry.id}`),
+    ).toEqual([
+      "environment-1:oldest",
+      "env-a:tie-a",
+      "env-b:tie-a",
+      "environment-1:returned-fresh",
+    ]);
   });
 
   it("cancels pending timers for removed threads and disabled shelves", () => {
@@ -272,5 +308,10 @@ describe("sortWorkingThreadsBySend", () => {
     expect(
       sortWorkingThreadsBySend([launched, sentFirst, sentLast]).map((thread) => thread.id),
     ).toEqual(["sent-last", "sent-first", "launched"]);
+    expect(
+      sortWorkingThreadsBySend([sentLast, launched, sentFirst], { oldestFirst: true }).map(
+        (thread) => thread.id,
+      ),
+    ).toEqual(["launched", "sent-first", "sent-last"]);
   });
 });

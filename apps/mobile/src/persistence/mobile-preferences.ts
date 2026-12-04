@@ -184,6 +184,7 @@ export interface Preferences {
   readonly threadListUrgencyOrder?: boolean;
   readonly threadListAutoCollapseDone?: boolean;
   readonly threadListMultilineRows?: boolean;
+  readonly threadListOldestFirst?: boolean;
   readonly collapsedStatusGroups?: readonly string[];
   readonly collapsedShelfProjectGroups?: readonly string[];
   readonly sidebarQueuePreferencesSyncedAt?: string;
@@ -281,6 +282,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadListUrgencyOrder?: boolean;
     threadListAutoCollapseDone?: boolean;
     threadListMultilineRows?: boolean;
+    threadListOldestFirst?: boolean;
     collapsedStatusGroups?: readonly string[];
     collapsedShelfProjectGroups?: readonly string[];
     sidebarQueuePreferencesSyncedAt?: string;
@@ -459,6 +461,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   }
   if (typeof parsed.threadListMultilineRows === "boolean") {
     preferences.threadListMultilineRows = parsed.threadListMultilineRows;
+  }
+  if (typeof parsed.threadListOldestFirst === "boolean") {
+    preferences.threadListOldestFirst = parsed.threadListOldestFirst;
   }
   if (Array.isArray(parsed.collapsedStatusGroups)) {
     preferences.collapsedStatusGroups = parsed.collapsedStatusGroups.filter(

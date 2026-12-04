@@ -31,6 +31,7 @@ export interface ResolvedMobileGroupingPreferences {
   readonly autoCollapseDone: boolean;
   readonly multilineRows: boolean;
   readonly workingShelfEnabled: boolean;
+  readonly oldestFirst: boolean;
   readonly collapsedProjectGroups: ReadonlySet<string>;
   readonly collapsedStatusGroups: ReadonlySet<string>;
   readonly collapsedShelfProjectGroups: ReadonlySet<string>;
@@ -48,6 +49,7 @@ export function resolveMobileGroupingPreferences(
     autoCollapseDone: preferences?.threadListAutoCollapseDone === true,
     multilineRows: preferences?.threadListMultilineRows === true,
     workingShelfEnabled: preferences?.workingShelfEnabled !== false,
+    oldestFirst: preferences?.threadListOldestFirst === true,
     collapsedProjectGroups: new Set(preferences?.collapsedProjectGroups ?? []),
     collapsedStatusGroups: new Set(preferences?.collapsedStatusGroups ?? []),
     collapsedShelfProjectGroups: new Set(preferences?.collapsedShelfProjectGroups ?? []),
@@ -80,6 +82,7 @@ export function planInboundMobileQueuePreferencesPatch(
     ...(next.workingShelfEnabled !== undefined
       ? { workingShelfEnabled: next.workingShelfEnabled }
       : {}),
+    ...(next.oldestFirst !== undefined ? { threadListOldestFirst: next.oldestFirst } : {}),
   };
 }
 
@@ -133,6 +136,7 @@ export function useThreadListV2GroupingPreferences() {
     readonly urgencyOrder?: boolean;
     readonly autoCollapseDone?: boolean;
     readonly workingShelfEnabled?: boolean;
+    readonly oldestFirst?: boolean;
   }) => {
     if (!loaded) return;
     const updatedAt = new Date().toISOString();
@@ -147,6 +151,7 @@ export function useThreadListV2GroupingPreferences() {
       ...(next.workingShelfEnabled !== undefined
         ? { workingShelfEnabled: next.workingShelfEnabled }
         : {}),
+      ...(next.oldestFirst !== undefined ? { threadListOldestFirst: next.oldestFirst } : {}),
     });
     for (const environment of environments) {
       if (!supportsSharedSettingsSync(environment)) continue;
@@ -163,6 +168,7 @@ export function useThreadListV2GroupingPreferences() {
   const setAutoCollapseDone = (autoCollapseDone: boolean) => publishSynced({ autoCollapseDone });
   const setWorkingShelfEnabled = (workingShelfEnabled: boolean) =>
     publishSynced({ workingShelfEnabled });
+  const setOldestFirst = (oldestFirst: boolean) => publishSynced({ oldestFirst });
   const setMultilineRows = (multilineRows: boolean) => {
     if (!loaded) return;
     void savePreferences({ threadListMultilineRows: multilineRows });
@@ -308,6 +314,7 @@ export function useThreadListV2GroupingPreferences() {
     setAutoCollapseDone,
     setMultilineRows,
     setWorkingShelfEnabled,
+    setOldestFirst,
     toggleProjectFolder,
     setProjectFolderCollapsed,
     setCollapsedProjectGroups,
@@ -387,6 +394,7 @@ export function buildQueueGroupingHandlers(input: {
     autoCollapseDone: grouping.autoCollapseDone,
     multilineRows: grouping.multilineRows,
     workingShelfEnabled: grouping.workingShelfEnabled,
+    oldestFirst: grouping.oldestFirst,
     hasDoneOnlyGroups,
     onGroupModeChange: (mode: SidebarQueueGroupMode) => {
       grouping.setGroupMode(mode);
@@ -399,6 +407,7 @@ export function buildQueueGroupingHandlers(input: {
     },
     onMultilineRowsChange: grouping.setMultilineRows,
     onWorkingShelfEnabledChange: grouping.setWorkingShelfEnabled,
+    onOldestFirstChange: grouping.setOldestFirst,
     onExpandAllGroups: () => {
       if (grouping.groupMode === "project") {
         grouping.setCollapsedProjectGroups(

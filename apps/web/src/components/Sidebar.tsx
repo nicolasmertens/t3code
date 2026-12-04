@@ -426,6 +426,7 @@ interface SidebarThreadPartitionInput {
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly workingShelfEnabled: boolean;
+  readonly oldestFirst: boolean;
   /** Boring mode: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
   // Snooze wakes, the queued-turn grace and the Working shelf's exit grace depend
@@ -467,6 +468,7 @@ function resolveDraggedOrders(input: {
   readonly waitingOnThreads: readonly EnvironmentThreadShell[];
   readonly activeThreads: readonly EnvironmentThreadShell[];
   readonly workingShelfEnabled: boolean;
+  readonly oldestFirst: boolean;
 }): typeof NO_DRAGGED_ORDERS {
   const {
     drag,
@@ -475,6 +477,7 @@ function resolveDraggedOrders(input: {
     waitingOnThreads,
     activeThreads,
     workingShelfEnabled,
+    oldestFirst,
   } = input;
   const thread = threadByKey.get(drag.activeKey);
   if (thread === undefined) return NO_DRAGGED_ORDERS;
@@ -489,12 +492,14 @@ function resolveDraggedOrders(input: {
       ...others(waitingOnThreads),
       applySidebarThreadDrop(thread, "waiting-on", drag.occurredAt),
     ]).map(threadShellKey),
-    activeOrder: workingShelfEnabled
-      ? sortInboxThreadsByReturn(
-          [...others(activeThreads), applySidebarThreadDrop(thread, "active", drag.occurredAt)],
-          inboxReturns.returnedAt,
-        ).map(threadShellKey)
-      : undefined,
+    activeOrder:
+      workingShelfEnabled || oldestFirst
+        ? sortInboxThreadsByReturn(
+            [...others(activeThreads), applySidebarThreadDrop(thread, "active", drag.occurredAt)],
+            inboxReturns.returnedAt,
+            { oldestFirst },
+          ).map(threadShellKey)
+        : undefined,
   };
 }
 
@@ -530,6 +535,7 @@ function useSidebarThreads(input: {
   readonly urgencyOrder: boolean;
   readonly autoCollapseDone: boolean;
   readonly autoCollapseOpenedKeys: ReadonlySet<string>;
+  readonly oldestFirst: boolean;
   // Set in project-grouped mode: the project groups to fold active threads into, in order.
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
@@ -557,6 +563,7 @@ function useSidebarThreads(input: {
     urgencyOrder,
     autoCollapseDone,
     autoCollapseOpenedKeys,
+    oldestFirst,
     folderGroups,
     keepEmptyFolders: keepEmpty,
   } = input;
@@ -621,6 +628,7 @@ function useSidebarThreads(input: {
     connectedEnvironmentIds,
     optimisticDrop,
     workingShelfEnabled,
+    oldestFirst,
     sortActiveBySend: groupMode === "project",
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
@@ -964,6 +972,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     serverConfigs,
     optimisticDrop,
     workingShelfEnabled,
+    oldestFirst,
     sortActiveBySend,
   } = input;
   const preciseNow = new Date().toISOString();
@@ -1048,10 +1057,14 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   // Availability gates dragging only; sorting must stay consistent across clients.
   const sortedPinned = sortPinnedThreadsForSidebar(pinned);
   const sortedActive = workingShelfEnabled
-    ? sortInboxThreadsByReturn(active, inboxObservation.returnedAt)
-    : sortActiveBySend
-      ? sortWorkingThreadsBySend(active)
-      : sortThreadsForSidebar(active);
+    ? sortInboxThreadsByReturn(active, inboxObservation.returnedAt, { oldestFirst })
+    : oldestFirst
+      ? sortActiveBySend
+        ? sortWorkingThreadsBySend(active, { oldestFirst: true })
+        : sortInboxThreadsByReturn(active, undefined, { oldestFirst: true })
+      : sortActiveBySend
+        ? sortWorkingThreadsBySend(active)
+        : sortThreadsForSidebar(active);
   return {
     pinnedThreads:
       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
@@ -1343,6 +1356,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const setSidebarUrgencyOrder = useUiStateStore((store) => store.setSidebarUrgencyOrder);
   const sidebarAutoCollapseDone = useUiStateStore((store) => store.sidebarAutoCollapseDone);
   const setSidebarAutoCollapseDone = useUiStateStore((store) => store.setSidebarAutoCollapseDone);
+  const sidebarOldestFirst = useUiStateStore((store) => store.sidebarOldestFirst);
+  const setSidebarOldestFirst = useUiStateStore((store) => store.setSidebarOldestFirst);
   const sidebarQueuePreferencesSyncedAt = useUiStateStore(
     (store) => store.sidebarQueuePreferencesSyncedAt,
   );
@@ -1976,6 +1991,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     urgencyOrder: sidebarUrgencyOrder,
     autoCollapseDone: sidebarAutoCollapseDone,
     autoCollapseOpenedKeys,
+    oldestFirst: sidebarOldestFirst,
     folderGroups: projectModeFolderGroups,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0
@@ -2004,10 +2020,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (remote.workingShelfEnabled !== undefined) {
       void updateClientSettings({ sidebarWorkingShelfEnabled: remote.workingShelfEnabled });
     }
+    if (remote.oldestFirst !== undefined) {
+      setSidebarOldestFirst(remote.oldestFirst);
+    }
   }, [
     remoteQueuePreferencesUpdate,
     setSidebarAutoCollapseDone,
     setSidebarGroupMode,
+    setSidebarOldestFirst,
     setSidebarQueuePreferencesSyncedAt,
     setSidebarUrgencyOrder,
   ]);
@@ -2018,6 +2038,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       readonly urgencyOrder?: boolean;
       readonly autoCollapseDone?: boolean;
       readonly workingShelfEnabled?: boolean;
+      readonly oldestFirst?: boolean;
     }) => {
       const updatedAt = new Date().toISOString();
       setSidebarQueuePreferencesSyncedAt(updatedAt);
@@ -3176,6 +3197,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         waitingOnThreads,
         activeThreads,
         workingShelfEnabled,
+        oldestFirst: sidebarOldestFirst,
       });
   const sidebarSortingStrategy = createSidebarSortingStrategy({
     items: sidebarListItems,
@@ -3239,7 +3261,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             activeOrder: activeKeys,
             activeKeysById,
             activeReorderableKeys: activeReorderableThreadKeys,
-            activeTimeOrdered: workingShelfEnabled,
+            activeTimeOrdered: workingShelfEnabled || sidebarOldestFirst,
           }).kind !== "none"
         );
       },
@@ -3297,7 +3319,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       activeOrder: activeKeys,
       activeKeysById,
       activeReorderableKeys: activeReorderableThreadKeys,
-      activeTimeOrdered: workingShelfEnabled,
+      activeTimeOrdered: workingShelfEnabled || sidebarOldestFirst,
     });
     if (plan.kind === "none") return;
     if (plan.kind === "settle" && settlingThreadKeysRef.current.has(activeKey)) return;
@@ -4650,6 +4672,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   autoCollapseDone={sidebarAutoCollapseDone}
                   multilineRows={folderRowsMultiline}
                   workingShelfEnabled={workingShelfEnabled}
+                  oldestFirst={sidebarOldestFirst}
                   onModeChange={handleGroupModeChange}
                   onUrgencyOrderChange={(enabled) => {
                     setSidebarUrgencyOrder(enabled);
@@ -4666,6 +4689,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   onWorkingShelfEnabledChange={(enabled) => {
                     void updateClientSettings({ sidebarWorkingShelfEnabled: enabled });
                     publishSidebarQueuePreferences({ workingShelfEnabled: enabled });
+                  }}
+                  onOldestFirstChange={(enabled) => {
+                    setSidebarOldestFirst(enabled);
+                    publishSidebarQueuePreferences({ oldestFirst: enabled });
                   }}
                   onExpandAll={handleExpandAllGroups}
                   onCollapseDone={handleCollapseDoneGroups}

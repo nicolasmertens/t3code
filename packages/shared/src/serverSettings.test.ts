@@ -1102,12 +1102,14 @@ describe("sidebarQueuePreferences patching", () => {
       sidebarQueuePreferences: {
         groupMode: "project",
         urgencyOrder: true,
+        oldestFirst: true,
         updatedAt: "2026-11-26T12:00:00.000Z",
       },
     });
     expect(first.sidebarQueuePreferences).toEqual({
       groupMode: "project",
       urgencyOrder: true,
+      oldestFirst: true,
       updatedAt: "2026-11-26T12:00:00.000Z",
     });
 
@@ -1122,6 +1124,7 @@ describe("sidebarQueuePreferences patching", () => {
       groupMode: null,
       urgencyOrder: true,
       autoCollapseDone: true,
+      oldestFirst: true,
       updatedAt: "2026-11-26T12:01:00.000Z",
     });
   });
