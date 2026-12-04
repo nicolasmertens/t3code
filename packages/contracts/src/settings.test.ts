@@ -565,6 +565,7 @@ describe("sidebar queue preferences", () => {
         urgencyOrder: false,
         autoCollapseDone: true,
         workingShelfEnabled: false,
+        oldestFirst: true,
         updatedAt: "2026-11-26T12:00:00.000Z",
       },
     };

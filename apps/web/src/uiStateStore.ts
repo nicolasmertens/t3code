@@ -45,6 +45,7 @@ export interface PersistedUiState {
   sidebarGroupMode?: SidebarQueueGroupMode | null;
   sidebarUrgencyOrder?: boolean;
   sidebarAutoCollapseDone?: boolean;
+  sidebarOldestFirst?: boolean;
   sidebarQueuePreferencesSyncedAt?: string | null;
   sidebarStatusGroupExpandedById?: Record<string, boolean>;
   sidebarShelfFolderExpandedById?: Record<string, boolean>;
@@ -69,6 +70,7 @@ export interface UiProjectState {
   sidebarGroupMode: SidebarQueueGroupMode | null;
   sidebarUrgencyOrder: boolean;
   sidebarAutoCollapseDone: boolean;
+  sidebarOldestFirst: boolean;
   sidebarQueuePreferencesSyncedAt: string | null;
   sidebarStatusGroupExpandedById: Record<string, boolean>;
   sidebarShelfFolderExpandedById: Record<string, boolean>;
@@ -108,6 +110,7 @@ const initialState: UiState = {
   sidebarGroupMode: null,
   sidebarUrgencyOrder: true,
   sidebarAutoCollapseDone: false,
+  sidebarOldestFirst: false,
   sidebarQueuePreferencesSyncedAt: null,
   sidebarStatusGroupExpandedById: {},
   sidebarShelfFolderExpandedById: {},
@@ -336,6 +339,10 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
       typeof parsed.sidebarAutoCollapseDone === "boolean"
         ? parsed.sidebarAutoCollapseDone
         : initialState.sidebarAutoCollapseDone,
+    sidebarOldestFirst:
+      typeof parsed.sidebarOldestFirst === "boolean"
+        ? parsed.sidebarOldestFirst
+        : initialState.sidebarOldestFirst,
     sidebarQueuePreferencesSyncedAt: sanitizeOptionalKey(parsed.sidebarQueuePreferencesSyncedAt),
     sidebarStatusGroupExpandedById: sanitizeBooleanRecord(parsed.sidebarStatusGroupExpandedById),
     sidebarShelfFolderExpandedById: sanitizeBooleanRecord(parsed.sidebarShelfFolderExpandedById),
@@ -403,6 +410,7 @@ export function persistState(state: UiState): void {
         sidebarGroupMode: state.sidebarGroupMode,
         sidebarUrgencyOrder: state.sidebarUrgencyOrder,
         sidebarAutoCollapseDone: state.sidebarAutoCollapseDone,
+        sidebarOldestFirst: state.sidebarOldestFirst,
         sidebarQueuePreferencesSyncedAt: state.sidebarQueuePreferencesSyncedAt,
         sidebarStatusGroupExpandedById: state.sidebarStatusGroupExpandedById,
         sidebarShelfFolderExpandedById: state.sidebarShelfFolderExpandedById,
@@ -669,6 +677,10 @@ function setSidebarAutoCollapseDone(state: UiState, enabled: boolean): UiState {
     : { ...state, sidebarAutoCollapseDone: enabled };
 }
 
+function setSidebarOldestFirst(state: UiState, enabled: boolean): UiState {
+  return state.sidebarOldestFirst === enabled ? state : { ...state, sidebarOldestFirst: enabled };
+}
+
 function setSidebarQueuePreferencesSyncedAt(state: UiState, syncedAt: string | null): UiState {
   return state.sidebarQueuePreferencesSyncedAt === syncedAt
     ? state
@@ -779,6 +791,7 @@ interface UiStateStore extends UiState {
   setSidebarGroupMode: (mode: SidebarQueueGroupMode | null) => void;
   setSidebarUrgencyOrder: (enabled: boolean) => void;
   setSidebarAutoCollapseDone: (enabled: boolean) => void;
+  setSidebarOldestFirst: (enabled: boolean) => void;
   setSidebarQueuePreferencesSyncedAt: (syncedAt: string | null) => void;
   setStatusGroupExpanded: (statusKey: string, expanded: boolean) => void;
   setStatusGroupsExpandedBatch: (entries: ReadonlyArray<readonly [string, boolean]>) => void;
@@ -828,6 +841,7 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
   setSidebarUrgencyOrder: (enabled) => set((state) => setSidebarUrgencyOrder(state, enabled)),
   setSidebarAutoCollapseDone: (enabled) =>
     set((state) => setSidebarAutoCollapseDone(state, enabled)),
+  setSidebarOldestFirst: (enabled) => set((state) => setSidebarOldestFirst(state, enabled)),
   setSidebarQueuePreferencesSyncedAt: (syncedAt) =>
     set((state) => setSidebarQueuePreferencesSyncedAt(state, syncedAt)),
   setStatusGroupExpanded: (statusKey, expanded) =>

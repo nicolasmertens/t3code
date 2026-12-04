@@ -45,6 +45,7 @@ describe("queue grouping filter menus", () => {
     const onAutoCollapseDoneChange = vi.fn();
     const onMultilineRowsChange = vi.fn();
     const onWorkingShelfEnabledChange = vi.fn();
+    const onOldestFirstChange = vi.fn();
     const onExpandAllGroups = vi.fn();
     const onCollapseDoneGroups = vi.fn();
     const onCollapseAllGroups = vi.fn();
@@ -55,12 +56,14 @@ describe("queue grouping filter menus", () => {
       autoCollapseDone: false,
       multilineRows: false,
       workingShelfEnabled: true,
+      oldestFirst: false,
       hasDoneOnlyGroups: true,
       onGroupModeChange,
       onUrgencyOrderChange,
       onAutoCollapseDoneChange,
       onMultilineRowsChange,
       onWorkingShelfEnabledChange,
+      onOldestFirstChange,
       onExpandAllGroups,
       onCollapseDoneGroups,
       onCollapseAllGroups,
@@ -77,9 +80,17 @@ describe("queue grouping filter menus", () => {
       "group-action:collapse-all",
       "group-option:urgency-order",
       "group-option:auto-collapse-done",
+      "group-option:oldest-first",
       "group-option:multiline-rows",
       "group-option:working-shelf",
     ]);
+
+    const oldestFirstItem = flatLeafs.find((item) => item.id === "group-option:oldest-first");
+    expect(oldestFirstItem && "onPress" in oldestFirstItem).toBe(true);
+    if (oldestFirstItem && "onPress" in oldestFirstItem) {
+      oldestFirstItem.onPress();
+    }
+    expect(onOldestFirstChange).toHaveBeenCalledWith(true);
 
     const menu = buildHomeListFilterMenuItems({
       environments: [],
@@ -101,6 +112,7 @@ describe("queue grouping filter menus", () => {
       "group-mode:project",
       "group-mode:status",
       "group-mode:flat",
+      "group-option:oldest-first",
       "group-option:multiline-rows",
       "group-option:working-shelf",
     ]);

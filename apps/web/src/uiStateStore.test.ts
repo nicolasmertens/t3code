@@ -29,6 +29,7 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     sidebarGroupMode: null,
     sidebarUrgencyOrder: true,
     sidebarAutoCollapseDone: false,
+    sidebarOldestFirst: false,
     sidebarQueuePreferencesSyncedAt: null,
     sidebarStatusGroupExpandedById: {},
     sidebarShelfFolderExpandedById: {},
@@ -165,6 +166,7 @@ describe("parsePersistedState", () => {
       sidebarGroupMode: null,
       sidebarUrgencyOrder: true,
       sidebarAutoCollapseDone: false,
+      sidebarOldestFirst: false,
       sidebarQueuePreferencesSyncedAt: null,
       sidebarStatusGroupExpandedById: {},
       sidebarShelfFolderExpandedById: {},
@@ -270,6 +272,7 @@ describe("uiStateStore persistence", () => {
       sidebarGroupMode: null,
       sidebarUrgencyOrder: true,
       sidebarAutoCollapseDone: false,
+      sidebarOldestFirst: false,
       sidebarQueuePreferencesSyncedAt: null,
       sidebarStatusGroupExpandedById: {},
       sidebarShelfFolderExpandedById: {},
@@ -416,6 +419,7 @@ describe("uiStateStore persistence", () => {
       });
 
       useUiStateStore.getState().setSidebarQueuePreferencesSyncedAt("2026-11-26T12:00:00.000Z");
+      useUiStateStore.getState().setSidebarOldestFirst(true);
       persistState(useUiStateStore.getState());
       const syncedPersisted = JSON.parse(
         localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}",
@@ -423,6 +427,7 @@ describe("uiStateStore persistence", () => {
       expect(parsePersistedState(syncedPersisted).sidebarQueuePreferencesSyncedAt).toBe(
         "2026-11-26T12:00:00.000Z",
       );
+      expect(parsePersistedState(syncedPersisted).sidebarOldestFirst).toBe(true);
     } finally {
       useUiStateStore.setState(prev, true);
     }

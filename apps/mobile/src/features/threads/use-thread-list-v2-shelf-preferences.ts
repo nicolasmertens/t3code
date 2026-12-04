@@ -15,6 +15,7 @@ export function useThreadListV2ShelfPreferences() {
   const settledShelfExpanded =
     loaded && preferencesResult.value.threadListSettledShelfExpanded === true;
   const workingShelfEnabled = loaded && preferencesResult.value.workingShelfEnabled !== false;
+  const oldestFirst = loaded && preferencesResult.value.threadListOldestFirst === true;
   const workingShelfExpanded =
     loaded && preferencesResult.value.threadListWorkingShelfExpanded === true;
 
@@ -58,6 +59,7 @@ export function useThreadListV2ShelfPreferences() {
     waitingOnShelfExpanded,
     snoozedShelfExpanded,
     workingShelfEnabled,
+    oldestFirst,
     workingShelfExpanded,
     toggleSettledShelf,
     toggleWaitingOnShelf,

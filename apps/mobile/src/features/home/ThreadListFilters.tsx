@@ -106,10 +106,14 @@ export function ThreadListFilters(props: {
       />
       {props.grouping && groupingMenuItems ? (
         <ListFilterMenu
-          label={queueGroupingModeLabel(props.grouping.groupMode, m)}
+          label={
+            props.grouping.oldestFirst
+              ? `${queueGroupingModeLabel(props.grouping.groupMode, m)} · ${gt("Oldest", { $context: "sort order" })}`
+              : queueGroupingModeLabel(props.grouping.groupMode, m)
+          }
           accessibilityLabel={gt("Group threads and display options")}
           leadingIcon={queueGroupingModeIcon(props.grouping.groupMode)}
-          active={props.grouping.groupMode !== "project"}
+          active={props.grouping.groupMode !== "project" || props.grouping.oldestFirst}
           actions={menuActionsFromAppBarItems(groupingMenuItems)}
           onSelect={(id) => {
             findAppBarMenuItem(groupingMenuItems, id)?.onPress();

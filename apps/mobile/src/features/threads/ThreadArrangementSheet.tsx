@@ -192,7 +192,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
   const dropBusy = useAtomValue(threadDropBusyAtom);
   const holdingRows = useAtomValue(steadyShellsHoldingAtom);
   const { moveThread } = useThreadListActions();
-  const { workingShelfEnabled } = useThreadListV2ShelfPreferences();
+  const { workingShelfEnabled, oldestFirst } = useThreadListV2ShelfPreferences();
   const now = useThreadListNow(threads);
   const [expanded, setExpanded] = useState({
     "waiting-on": false,
@@ -240,9 +240,10 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     const waitingOnKeys = new Set(waitingOn.map(keyOf));
     return {
       pinned,
-      active: workingShelfEnabled
-        ? sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt)
-        : active,
+      active:
+        workingShelfEnabled || oldestFirst
+          ? sortInboxThreadsByReturn(active, threadListInboxReturns.returnedAt, { oldestFirst })
+          : active,
       "waiting-on": waitingOn,
       snoozed,
       settled: sortSettledThreads(
@@ -259,6 +260,7 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
     queuedThreadKeys,
     pendingOrder,
     workingShelfEnabled,
+    oldestFirst,
   ]);
   const listedSettled = sections.settled.filter(olderSettledShelf.isListed);
   useOlderSettledShelfGrowth(olderSettledShelf, listedSettled);
@@ -273,12 +275,12 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
         reorderableEnvironmentIds:
           section === "pinned"
             ? listEnvironments.pinReorderEnvironmentIds
-            : workingShelfEnabled
+            : workingShelfEnabled || oldestFirst
               ? new Set()
               : listEnvironments.activeReorderEnvironmentIds,
       });
     return { pinned: planner("pinned"), active: planner("active") };
-  }, [sections, threads, listEnvironments, workingShelfEnabled]);
+  }, [sections, threads, listEnvironments, workingShelfEnabled, oldestFirst]);
   const rows = useMemo(() => {
     const result: Row[] = [];
     let offset = 0;

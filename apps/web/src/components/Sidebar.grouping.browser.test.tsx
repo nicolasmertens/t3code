@@ -85,6 +85,7 @@ function setupSidebarMocks(
     sidebarGroupMode: null,
     sidebarUrgencyOrder: true,
     sidebarAutoCollapseDone: false,
+    sidebarOldestFirst: false,
     sidebarStatusGroupExpandedById: {},
     sidebarShelfFolderExpandedById: {},
   });
@@ -886,5 +887,83 @@ describe("sidebar project folder snooze and wake", () => {
     await userEvent.click(settledFleetFolder.getByTestId("sidebar-shelf-folder-new-thread"));
     await vi.waitFor(() => expect(handleNewThread).toHaveBeenCalledTimes(3));
     expect(handleNewThread).toHaveBeenLastCalledWith(scopeProjectRef(ENV, fleet.id));
+  });
+
+  it("toggles Oldest first in Flat and grouped modes, reorders active threads FIFO, and publishes queue preference", async () => {
+    using stack = new DisposableStack();
+    const fleet = makeProject("fleet", "Fleet Architecture");
+    const olderThread = makeThreadFixture({
+      environmentId: ENV,
+      id: ThreadId.make("t-older"),
+      projectId: fleet.id,
+      title: "Older Inbox Item",
+      createdAt: "2026-03-10T08:00:00.000Z",
+      updatedAt: "2026-03-10T08:00:00.000Z",
+    });
+    const newerThread = makeThreadFixture({
+      environmentId: ENV,
+      id: ThreadId.make("t-newer"),
+      projectId: fleet.id,
+      title: "Newer Inbox Item",
+      createdAt: "2026-03-10T11:00:00.000Z",
+      updatedAt: "2026-03-10T11:00:00.000Z",
+    });
+
+    const { moveMock } = setupSidebarMocks(stack, [fleet], [olderThread, newerThread], olderThread);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          ENV,
+          {
+            scratchWorkspaceRoot: SCRATCH_ROOT,
+            shellThreadFamilies: false,
+            environment: { capabilities: { threadProjectMove: true } },
+            settings: {},
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: true });
+    useUiStateStore.getState().setSidebarGroupMode("flat");
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: `/local/${olderThread.id}` },
+    );
+
+    const renderedOrder = () =>
+      Array.from(screen.container.querySelectorAll('[data-testid="sidebar-row-card"]')).map(
+        (node) => (node.textContent?.includes("Older Inbox Item") ? "older" : "newer"),
+      );
+
+    expect(renderedOrder()).toEqual(["newer", "older"]);
+
+    await userEvent.click(screen.getByTestId("sidebar-group-mode-trigger"));
+    const oldestFirstItem = page.getByRole("menuitemcheckbox", { name: /Oldest first/ });
+    await expect.element(oldestFirstItem).toBeVisible();
+    await userEvent.click(oldestFirstItem);
+
+    await vi.waitFor(() => expect(renderedOrder()).toEqual(["older", "newer"]));
+    expect(useUiStateStore.getState().sidebarOldestFirst).toBe(true);
+    expect(moveMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environmentId: ENV,
+        input: {
+          patch: {
+            sidebarQueuePreferences: expect.objectContaining({
+              oldestFirst: true,
+            }),
+          },
+        },
+      }),
+    );
+
+    // Also present in grouped mode.
+    await userEvent.click(page.getByRole("menuitemradio", { name: /By project/ }));
+    await expect
+      .element(page.getByRole("menuitemcheckbox", { name: /Oldest first/ }))
+      .toBeVisible();
   });
 });
