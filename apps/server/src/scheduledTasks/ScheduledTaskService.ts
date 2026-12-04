@@ -50,6 +50,8 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import * as ServerConfig from "../config.ts";
+import * as ProjectStoreV2 from "../orchestration-v2/ProjectStore.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as Metrics from "../observability/Metrics.ts";
@@ -61,6 +63,8 @@ import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
+import { runPrecheck } from "./precheck.ts";
+import { hasActiveConditionWatch, QuietTaskStore } from "./quietTaskStore.ts";
 import { isMissedFixedTimeRun, isSameSchedule, nextScheduledRunAt } from "./Schedule.ts";
 import {
   redactHeaders,
@@ -333,6 +337,60 @@ const UNSUCCESSFUL_RUN_ERRORS = {
 } as const;
 const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
 
+const QUIET_SNOOZE_BUFFER_MS = 24 * 3_600_000;
+const QUIET_SNOOZE_FALLBACK_MS = 7 * 24 * 3_600_000;
+const PRECHECK_STDOUT_PROMPT_MAX = 4_000;
+
+function quietSnoozeHorizon(nextRunAtIso: string | null, nowMs: number): string {
+  if (nextRunAtIso !== null) {
+    const parsed = DateTime.make(nextRunAtIso);
+    if (Option.isSome(parsed)) {
+      const nextMs = DateTime.toEpochMillis(parsed.value);
+      if (nextMs > nowMs) {
+        return iso(DateTime.makeUnsafe(nextMs + QUIET_SNOOZE_BUFFER_MS));
+      }
+    }
+  }
+  return iso(DateTime.makeUnsafe(nowMs + QUIET_SNOOZE_FALLBACK_MS));
+}
+
+function buildQuietPrompt(
+  basePrompt: string,
+  options: {
+    readonly quiet: boolean;
+    readonly wakeOnCompletion: boolean;
+    readonly precheckStdout: string;
+  },
+): string {
+  const precheckSection =
+    options.precheckStdout.length > 0
+      ? `\n\n[Pre-check output]\n${options.precheckStdout.slice(0, PRECHECK_STDOUT_PROMPT_MAX)}`
+      : "";
+  if (!options.quiet) {
+    if (precheckSection.length === 0) return basePrompt;
+    const available = PROVIDER_SEND_TURN_MAX_INPUT_CHARS - basePrompt.length;
+    return available > 32 ? `${basePrompt}${precheckSection.slice(0, available)}` : basePrompt;
+  }
+  const completionNote = options.wakeOnCompletion
+    ? "wake Nick when the task finishes (wakeOnCompletion is enabled)"
+    : "Browne will settle the thread silently when done";
+  const header =
+    `[Autopilot quiet run: keep routine checks silent. If nothing needs Nick's input, ` +
+    `finish normally and the thread stays quietly in Snoozed. If Nick must decide or intervene, ` +
+    `call t3_thread_organize(action: "wake"). If the goal reached fruition, disable or delete ` +
+    `this scheduled task and ${completionNote}.]`;
+  const combined = `${header}\n\n${basePrompt}${precheckSection}`;
+  if (combined.length <= PROVIDER_SEND_TURN_MAX_INPUT_CHARS) return combined;
+  const maxPrecheck = Math.max(
+    0,
+    PROVIDER_SEND_TURN_MAX_INPUT_CHARS - header.length - 2 - basePrompt.length,
+  );
+  return `${header}\n\n${basePrompt}${maxPrecheck > 32 ? precheckSection.slice(0, maxPrecheck) : ""}`.slice(
+    0,
+    PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  );
+}
+
 function nextRunAt(
   task: Pick<ScheduledTask, "enabled" | "schedule">,
   from: DateTime.DateTime,
@@ -497,6 +555,10 @@ export const layer = Layer.effect(
     const secretRequests = yield* SecretRequests.SecretRequests;
     const scheduler = yield* Scheduler.Scheduler;
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
+    const serverConfig = yield* Effect.serviceOption(ServerConfig.ServerConfig);
+    const projectStore = yield* Effect.serviceOption(ProjectStoreV2.ProjectStoreV2);
+    const stateDir = Option.isSome(serverConfig) ? serverConfig.value.stateDir : null;
+    const quietStore = yield* Effect.promise(() => QuietTaskStore.open(stateDir));
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
     const webhookPolicyOrganization = ManagedPolicy.deniedBy(managedPolicy, "webhookTasks");
     // Existing webhook tasks stay stored but report why they do not run.
@@ -508,6 +570,7 @@ export const layer = Layer.effect(
       webhookPolicyBlock !== undefined && task.schedule.type === "webhook"
         ? { ...task, blockedByPolicy: webhookPolicyBlock }
         : task;
+    const withQuiet = (task: ScheduledTask): ScheduledTask => quietStore.apply(task);
     const webhookPermits = yield* Ref.make<ReadonlyMap<ScheduledTaskId, Semaphore.Semaphore>>(
       new Map(),
     );
@@ -572,7 +635,7 @@ export const layer = Layer.effect(
       const origin = yield* readWebhookOrigin;
       return yield* Effect.forEach(
         rows,
-        (row) => decodeRow(row, origin).pipe(Effect.map(withPolicy)),
+        (row) => decodeRow(row, origin).pipe(Effect.map(withPolicy), Effect.map(withQuiet)),
         { concurrency: 1 },
       );
     });
@@ -615,7 +678,7 @@ export const layer = Layer.effect(
       );
       const row = rows[0];
       if (row === undefined) return null;
-      return withPolicy(yield* decodeRow(row, yield* readWebhookOrigin));
+      return withQuiet(withPolicy(yield* decodeRow(row, yield* readWebhookOrigin)));
     });
 
     const findWebhookCredentials = (id: ScheduledTaskId) =>
@@ -907,6 +970,124 @@ export const layer = Layer.effect(
       ),
     );
 
+    const nextCommandId = (prefix: string) =>
+      random.uuidV4().pipe(
+        Effect.map((id) => CommandId.make(`${prefix}:${id}`)),
+        Effect.catchCause(() => Effect.succeed(CommandId.make(`${prefix}:fallback`))),
+      );
+
+    const safeGetShell = (threadId: ThreadId) =>
+      Effect.suspend(() => threadManagement.getThreadShell(threadId)).pipe(
+        Effect.catchCause(() => Effect.succeed(null)),
+      );
+
+    const safeThreadDispatch = (command: Parameters<typeof threadManagement.dispatch>[0]) =>
+      Effect.suspend(() => threadManagement.dispatch(command)).pipe(
+        Effect.asVoid,
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Quiet scheduled task thread dispatch skipped", {
+            commandType: command.type,
+            threadId: "threadId" in command ? command.threadId : undefined,
+            cause,
+          }),
+        ),
+      );
+
+    const ensureThreadSnoozed = Effect.fn("ScheduledTaskService.ensureThreadSnoozed")(function* (
+      threadId: ThreadId,
+      untilIso: string,
+    ) {
+      const shell = yield* safeGetShell(threadId);
+      if (shell === null || shell.archivedAt !== null || shell.deletedAt !== null) return;
+      if (shell.waitingOnAt != null) return;
+      const targetMs = DateTime.toEpochMillis(DateTime.makeUnsafe(untilIso));
+      if (shell.snoozedUntil != null && DateTime.toEpochMillis(shell.snoozedUntil) >= targetMs) {
+        return;
+      }
+      const commandId = yield* nextCommandId(`scheduled-task:snooze:${threadId}`);
+      yield* safeThreadDispatch({
+        type: "thread.snooze",
+        commandId,
+        threadId,
+        snoozedUntil: untilIso,
+      });
+    });
+
+    const wakeThread = Effect.fn("ScheduledTaskService.wakeThread")(function* (threadId: ThreadId) {
+      const shell = yield* safeGetShell(threadId);
+      if (shell === null || shell.deletedAt !== null || shell.archivedAt !== null) return;
+      if (shell.snoozedUntil != null) {
+        yield* safeThreadDispatch({
+          type: "thread.unsnooze",
+          commandId: yield* nextCommandId(`scheduled-task:unsnooze:${threadId}`),
+          threadId,
+          reason: "user",
+        });
+      }
+      if (shell.waitingOnAt != null) {
+        yield* safeThreadDispatch({
+          type: "thread.clear-waiting-on",
+          commandId: yield* nextCommandId(`scheduled-task:clear-waiting-on:${threadId}`),
+          threadId,
+          reason: "user",
+        });
+      }
+      if (shell.settledOverride === "settled") {
+        yield* safeThreadDispatch({
+          type: "thread.unsettle",
+          commandId: yield* nextCommandId(`scheduled-task:unsettle:${threadId}`),
+          threadId,
+          reason: "user",
+        });
+      }
+      yield* safeThreadDispatch({
+        type: "thread.mark-unread",
+        commandId: yield* nextCommandId(`scheduled-task:unread:${threadId}`),
+        threadId,
+      });
+    });
+
+    const markThreadVisited = Effect.fn("ScheduledTaskService.markThreadVisited")(function* (
+      threadId: ThreadId,
+      visitedAtIso: string,
+    ) {
+      yield* safeThreadDispatch({
+        type: "thread.visit",
+        commandId: yield* nextCommandId(`scheduled-task:visit:${threadId}`),
+        threadId,
+        visitedAt: visitedAtIso,
+      });
+    });
+
+    const settleQuietThread = Effect.fn("ScheduledTaskService.settleQuietThread")(function* (
+      threadId: ThreadId,
+      visitedAtIso: string,
+    ) {
+      yield* markThreadVisited(threadId, visitedAtIso);
+      yield* safeThreadDispatch({
+        type: "thread.settle",
+        commandId: yield* nextCommandId(`scheduled-task:settle:${threadId}`),
+        threadId,
+      });
+    });
+
+    const resolvePrecheckCwd = Effect.fn("ScheduledTaskService.resolvePrecheckCwd")(function* (
+      projectId: ProjectId,
+      threadId: string | null,
+    ) {
+      if (threadId !== null) {
+        const shell = yield* safeGetShell(ThreadId.make(threadId));
+        if (shell?.worktreePath != null) return shell.worktreePath;
+      }
+      if (Option.isSome(projectStore)) {
+        const project = yield* projectStore.value
+          .get(projectId)
+          .pipe(Effect.orElseSucceed(() => Option.none()));
+        if (Option.isSome(project)) return project.value.workspaceRoot;
+      }
+      return process.cwd();
+    });
+
     // A dispatch is recorded once the message is accepted; the provider can still
     // reject the turn after that, so follow the run and record its failure. A one-time
     // task whose turn completed at or after its runAt is spent, so it is removed; its
@@ -916,6 +1097,11 @@ export const layer = Layer.effect(
       startedAtIso: string,
       threadId: ThreadId,
       messageId: MessageId,
+      quietOptions: {
+        readonly quiet: boolean;
+        readonly wakeOnCompletion: boolean;
+        readonly preRunSnoozedAtMs: number | null;
+      },
     ) {
       const shell = yield* threadManagement.getThreadShell(threadId);
       if (shell === null) return;
@@ -938,7 +1124,76 @@ export const layer = Layer.effect(
             AND julianday(last_run_at) >= julianday(json_extract(schedule_json, '$.runAt'))
           RETURNING task_id
         `;
-        if (removed.length > 0) yield* notifyChanged;
+        if (removed.length > 0) {
+          yield* Effect.promise(() => quietStore.delete(taskId));
+          yield* notifyChanged;
+        }
+
+        const currentTask = yield* findTask(taskId).pipe(Effect.orElseSucceed(() => null));
+        const isQuiet = quietOptions.quiet || currentTask?.quiet === true;
+        if (!isQuiet) return;
+
+        const latestShell = yield* safeGetShell(threadId);
+        if (
+          latestShell === null ||
+          latestShell.deletedAt !== null ||
+          latestShell.archivedAt !== null
+        ) {
+          return;
+        }
+        const now = yield* localNow;
+        const completedAt = run.completedAt ?? now;
+        const visitedAtIso = iso(
+          DateTime.toEpochMillis(completedAt) > DateTime.toEpochMillis(now) ? completedAt : now,
+        );
+
+        if (latestShell.waitingOnAt != null) {
+          yield* markThreadVisited(threadId, visitedAtIso);
+          return;
+        }
+        if (latestShell.settledOverride === "settled") {
+          yield* markThreadVisited(threadId, visitedAtIso);
+          return;
+        }
+        if (latestShell.snoozedUntil == null) {
+          // The agent woke the thread explicitly via t3_thread_organize(action: "wake") or unsnooze.
+          return;
+        }
+
+        const remainingTasks = yield* sql<{ task_id: ScheduledTaskId }>`
+          SELECT task_id FROM scheduled_tasks WHERE thread_id = ${threadId} AND enabled = 1
+        `.pipe(
+          NodeSqliteClient.readOnly,
+          Effect.orElseSucceed(() => []),
+        );
+        const watchActive = yield* Effect.promise(() =>
+          hasActiveConditionWatch(stateDir, threadId),
+        );
+        const latestSnoozedAtMs =
+          latestShell.snoozedAt != null ? DateTime.toEpochMillis(latestShell.snoozedAt) : null;
+        const snoozedDuringRun =
+          latestSnoozedAtMs !== null &&
+          (quietOptions.preRunSnoozedAtMs === null ||
+            latestSnoozedAtMs > quietOptions.preRunSnoozedAtMs);
+
+        if (remainingTasks.length > 0 || watchActive || snoozedDuringRun) {
+          if (remainingTasks.length > 0 && !watchActive) {
+            const nextHorizon = quietSnoozeHorizon(
+              currentTask?.nextRunAt ?? null,
+              DateTime.toEpochMillis(now),
+            );
+            yield* ensureThreadSnoozed(threadId, nextHorizon);
+          }
+          yield* markThreadVisited(threadId, visitedAtIso);
+          return;
+        }
+
+        const wakeOnCompletion = currentTask?.wakeOnCompletion ?? quietOptions.wakeOnCompletion;
+        if (wakeOnCompletion) {
+          yield* wakeThread(threadId);
+        } else {
+          yield* settleQuietThread(threadId, visitedAtIso);
+        }
         return;
       }
       // Only the run's failed errors feed latestRootProviderFailure; a long-lived task
@@ -970,6 +1225,10 @@ export const layer = Layer.effect(
         RETURNING task_id
       `;
       if (updated.length > 0) yield* notifyChanged;
+      const currentTask = yield* findTask(taskId).pipe(Effect.orElseSucceed(() => null));
+      if (quietOptions.quiet || currentTask?.quiet === true) {
+        yield* wakeThread(threadId);
+      }
     });
 
     const runTask = Effect.fn("ScheduledTaskService.runTask")(function* (
@@ -1079,8 +1338,116 @@ export const layer = Layer.effect(
             : `${active.id}:webhook:${webhook.deliveryId}`;
         const commandId = CommandId.make(`scheduled-task:${fireKey}`);
         const messageId = MessageId.make(`scheduled-task-message:${fireKey}`);
-        const prompt = webhook?.prompt ?? active.prompt;
+        const isQuiet = active.quiet === true;
+        const wakeOnCompletion = active.wakeOnCompletion === true;
+
+        const recordDirectCompletion = Effect.fn("ScheduledTaskService.recordDirectCompletion")(
+          function* (status: "succeeded" | "failed", error: string | null) {
+            const completedAt = yield* localNow;
+            const origin = yield* readWebhookOrigin;
+            const tx = Effect.gen(function* () {
+              const [row] = yield* getRows(task.id);
+              const current = row === undefined ? null : yield* decodeRow(row, origin);
+              const scheduleSource = current ?? task;
+              const completed: ScheduledTask = {
+                ...scheduleSource,
+                updatedAt: iso(completedAt),
+                lastRunAt: startedAtIso,
+                nextRunAt: nextRunAt(
+                  scheduleSource,
+                  scheduleSource.schedule.type === "once" ? startedAt : completedAt,
+                ),
+                lastRunStatus: status,
+                lastRunError: error,
+                runCount: scheduleSource.runCount + 1,
+              };
+              if (current === null) return { recorded: completed, written: false };
+              const completion = markCompleted({
+                id: task.id,
+                completedAtIso: completed.updatedAt,
+                nextRunAtIso: completed.nextRunAt,
+                status,
+                error,
+                startedAtIso,
+              });
+              let written = false;
+              if (webhook === undefined) written = yield* completion;
+              else {
+                const pending =
+                  yield* sql`SELECT 1 FROM scheduled_task_webhook_pending WHERE delivery_id = ${webhook.deliveryId}`;
+                if (pending.length === 0) written = yield* completion;
+                else {
+                  const counted =
+                    yield* sql`UPDATE scheduled_task_webhook_pending SET state = ${status === "succeeded" ? "completed" : "failed"}
+                    WHERE delivery_id = ${webhook.deliveryId} AND state NOT IN ('completed', 'failed') RETURNING delivery_id`;
+                  if (counted.length > 0) written = yield* completion;
+                }
+              }
+              return { recorded: written ? completed : current, written };
+            });
+            const result = yield* sql
+              .withTransaction(tx)
+              .pipe(
+                Effect.mapError((cause) =>
+                  isScheduledTaskError(cause)
+                    ? cause
+                    : taskError("Could not record schedule task run.", { taskId: task.id, cause }),
+                ),
+              );
+            if (result.written) yield* notifyChanged;
+            return { completedAt, ...result };
+          },
+        );
+
+        let precheckStdout = "";
+        const precheckCommand = active.precheckCommand?.trim() ?? "";
+        if (precheckCommand.length > 0 && webhook === undefined) {
+          const cwd = yield* resolvePrecheckCwd(active.projectId, active.threadId);
+          const precheck = yield* Effect.promise(() => runPrecheck(precheckCommand, cwd));
+          if (precheck.kind === "skip") {
+            const { completedAt, recorded } = yield* recordDirectCompletion("succeeded", null);
+            if (isQuiet && active.threadId !== null) {
+              const targetThreadId = ThreadId.make(active.threadId);
+              const shell = yield* safeGetShell(targetThreadId);
+              if (shell !== null && shell.snoozedUntil != null) {
+                const horizon = quietSnoozeHorizon(
+                  recorded.nextRunAt,
+                  DateTime.toEpochMillis(completedAt),
+                );
+                yield* ensureThreadSnoozed(targetThreadId, horizon);
+              }
+            }
+            return { task: withQuiet(recorded), threadId: null, dispatchFailed: false };
+          }
+          if (precheck.kind === "error") {
+            const { recorded } = yield* recordDirectCompletion("failed", precheck.message);
+            if (isQuiet && active.threadId !== null) {
+              yield* wakeThread(ThreadId.make(active.threadId));
+            }
+            return { task: withQuiet(recorded), threadId: null, dispatchFailed: true };
+          }
+          precheckStdout = precheck.stdout;
+        }
+
+        const basePrompt = webhook?.prompt ?? active.prompt;
+        const prompt = buildQuietPrompt(basePrompt, {
+          quiet: isQuiet,
+          wakeOnCompletion,
+          precheckStdout,
+        });
         const threadMode = scheduledTaskThreadMode(active);
+        const targetSnoozeHorizon = quietSnoozeHorizon(
+          nextRunAfterRun(active, startedAt),
+          DateTime.toEpochMillis(startedAt),
+        );
+
+        if (isQuiet && active.threadId !== null) {
+          const targetThreadId = ThreadId.make(active.threadId);
+          const preRunShell = yield* safeGetShell(targetThreadId);
+          if (preRunShell !== null && preRunShell.waitingOnAt == null) {
+            yield* ensureThreadSnoozed(targetThreadId, targetSnoozeHorizon);
+          }
+        }
 
         // A bound thread can move to another project (No project to a project) while
         // this fires. Follow it; one move needs at most two retries. Same ids replay safely.
@@ -1096,6 +1463,7 @@ export const layer = Layer.effect(
               threadId,
               messageId,
               scheduledTaskId: active.id,
+              ...(isQuiet ? { preserveSnooze: true } : {}),
               text: prompt,
               attachments: [],
               mode: "queue",
@@ -1144,7 +1512,16 @@ export const layer = Layer.effect(
                   .pipe(
                     Effect.map((launched) => launched.threadId),
                     Effect.tap((threadId) =>
-                      threadMode === "new_thread" ? Effect.void : bindThread(active, threadId),
+                      (threadMode === "new_thread"
+                        ? Effect.void
+                        : bindThread(active, threadId)
+                      ).pipe(
+                        Effect.andThen(
+                          isQuiet
+                            ? ensureThreadSnoozed(threadId, targetSnoozeHorizon)
+                            : Effect.void,
+                        ),
+                      ),
                     ),
                   ),
               )
@@ -1162,6 +1539,12 @@ export const layer = Layer.effect(
         const lastRunStatus = runSucceeded ? ("succeeded" as const) : ("failed" as const);
         const lastRunError = runSucceeded ? null : dispatchErrorMessage(result.cause);
         const threadId = runSucceeded ? result.value : null;
+        const postDispatchShell =
+          isQuiet && threadId !== null ? yield* safeGetShell(threadId) : null;
+        const preRunSnoozedAtMs =
+          postDispatchShell?.snoozedAt != null
+            ? DateTime.toEpochMillis(postDispatchShell.snoozedAt)
+            : null;
         // One transaction, so an edit cannot land between reading the schedule and
         // writing the next run computed from it. The origin is read first: it reads
         // files, and the transaction holds SQLite's writer lock.
@@ -1227,7 +1610,11 @@ export const layer = Layer.effect(
           );
         if (written) yield* notifyChanged;
         if (written && threadId !== null) {
-          yield* recordRunOutcome(active.id, startedAtIso, threadId, messageId).pipe(
+          yield* recordRunOutcome(active.id, startedAtIso, threadId, messageId, {
+            quiet: isQuiet,
+            wakeOnCompletion,
+            preRunSnoozedAtMs,
+          }).pipe(
             Effect.catchCause((cause) =>
               Effect.logWarning("Could not record scheduled run outcome", {
                 taskId: active.id,
@@ -1238,7 +1625,7 @@ export const layer = Layer.effect(
           );
         }
         // The stored row can belong to a replacement, so report this dispatch separately.
-        return { task: recorded, threadId, dispatchFailed: !runSucceeded };
+        return { task: withQuiet(recorded), threadId, dispatchFailed: !runSucceeded };
       }).pipe(
         Effect.onError((cause) =>
           releaseStuckRun(task, startedAtIso, errorMessage(cause), webhook?.deliveryId),
@@ -1628,8 +2015,23 @@ export const layer = Layer.effect(
         threadId === null && input.unbindThread === true ? (existingTask?.threadId ?? null) : null,
         webhook,
       );
+      const priorQuiet = existingTask === null ? undefined : quietStore.get(id);
+      const nextQuietSettings = {
+        quiet: input.quiet ?? priorQuiet?.quiet ?? false,
+        precheckCommand:
+          input.precheckCommand !== undefined
+            ? input.precheckCommand
+            : (priorQuiet?.precheckCommand ?? null),
+        wakeOnCompletion: input.wakeOnCompletion ?? priorQuiet?.wakeOnCompletion ?? false,
+      };
+      yield* Effect.promise(() => quietStore.set(id, nextQuietSettings));
+      const savedTask = (yield* findTask(id)) ?? withQuiet(task);
+      if (savedTask.enabled && nextQuietSettings.quiet && savedTask.threadId !== null) {
+        const horizon = quietSnoozeHorizon(savedTask.nextRunAt, DateTime.toEpochMillis(now));
+        yield* ensureThreadSnoozed(ThreadId.make(savedTask.threadId), horizon);
+      }
       yield* notifyChanged;
-      return { task: (yield* findTask(id)) ?? task };
+      return { task: savedTask };
     });
 
     const setEnabled: ScheduledTaskService["Service"]["setEnabled"] = Effect.fn(
@@ -1675,9 +2077,18 @@ export const layer = Layer.effect(
       if (updated.length === 0) {
         return yield* taskError("Schedule task not found.", { taskId: input.id });
       }
+      if (input.enabled && existing.quiet === true && existing.threadId !== null) {
+        const horizon = quietSnoozeHorizon(next, DateTime.toEpochMillis(now));
+        yield* ensureThreadSnoozed(ThreadId.make(existing.threadId), horizon);
+      }
       yield* notifyChanged;
       return {
-        task: { ...existing, enabled: input.enabled, nextRunAt: next, updatedAt: iso(now) },
+        task: withQuiet({
+          ...existing,
+          enabled: input.enabled,
+          nextRunAt: next,
+          updatedAt: iso(now),
+        }),
       };
     });
 
@@ -1715,6 +2126,7 @@ export const layer = Layer.effect(
 
     const deleteTask: ScheduledTaskService["Service"]["delete"] = (input) =>
       deleteRow(input.id).pipe(
+        Effect.andThen(Effect.promise(() => quietStore.delete(input.id))),
         Effect.andThen(forgetWebhookTask(input.id)),
         Effect.andThen(notifyChanged),
         Effect.as({ id: input.id }),
@@ -1742,6 +2154,7 @@ export const layer = Layer.effect(
             taskError("Could not delete thread's schedule tasks.", { cause }),
           ),
         );
+      yield* Effect.promise(() => quietStore.deleteMany(removed.map(({ task_id }) => task_id)));
       yield* Effect.forEach(removed, ({ task_id }) => forgetWebhookTask(task_id), {
         discard: true,
       });

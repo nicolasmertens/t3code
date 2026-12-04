@@ -753,6 +753,24 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
         "Runs share one thread but each starts a fresh session. Unbound: the first run makes the thread.",
     }),
   ),
+  quiet: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "Keep the bound thread quietly in Snoozed (flashes in Working while executing) and settle on fruition instead of popping up in Active.",
+    }),
+  ),
+  precheckCommand: Schema.optional(
+    Schema.NullOr(Schema.String.check(Schema.isMaxLength(2000))).annotate({
+      description:
+        'Optional shell command run before waking an agent turn. Exit 1 or JSON {"wakeAgent":false} skips silently; exit 0 runs; exit 2+ alerts the user.',
+    }),
+  ),
+  wakeOnCompletion: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "For quiet tasks: wake the thread when the loop finishes instead of settling silently. Default false.",
+    }),
+  ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
 });
 export type OrchestratorMcpScheduleTaskInput = typeof OrchestratorMcpScheduleTaskInput.Type;
@@ -775,6 +793,9 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   projectId: ProjectId,
   boundThreadId: Schema.NullOr(ThreadId),
   freshSession: Schema.Boolean,
+  quiet: Schema.optional(Schema.Boolean),
+  precheckCommand: Schema.optional(Schema.NullOr(Schema.String)),
+  wakeOnCompletion: Schema.optional(Schema.Boolean),
   schedule: ScheduledTaskSchedule,
   nextRunAt: Schema.NullOr(IsoDateTime),
   lastRunStatus: ScheduledTaskRunStatus,
@@ -819,6 +840,9 @@ export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean),
   bindToCurrentThread: Schema.optional(Schema.Boolean),
   freshSession: Schema.optional(Schema.Boolean),
+  quiet: Schema.optional(Schema.Boolean),
+  precheckCommand: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(2000)))),
+  wakeOnCompletion: Schema.optional(Schema.Boolean),
 });
 export type OrchestratorMcpUpdateScheduledTaskInput =
   typeof OrchestratorMcpUpdateScheduledTaskInput.Type;

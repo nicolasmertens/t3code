@@ -4,11 +4,12 @@ import {
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { ConditionWatchAction, EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
+  BotIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
@@ -30,7 +31,10 @@ import {
 } from "react";
 
 import { useFormattingLocale } from "../../i18n/I18nProvider";
-import { conditionWatchEnvironment } from "../../state/conditionWatch";
+import {
+  conditionWatchEnvironment,
+  refreshConditionWatchQueries,
+} from "../../state/conditionWatch";
 import { readThreadShells } from "../../state/entities";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatShortTimestamp, formatTimeOfDay, weekStartsOn } from "../../timestampFormat";
@@ -40,6 +44,8 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Switch } from "../ui/switch";
+import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -285,6 +291,10 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
   const [selectedPrEvent, setSelectedPrEvent] = useState("checks-pass");
   const [selectedWebhookSource, setSelectedWebhookSource] = useState("email");
   const [aiConditionText, setAiConditionText] = useState("");
+  const [watchAction, setWatchAction] = useState<ConditionWatchAction>("wake_user");
+  const [watchOnMatchPrompt, setWatchOnMatchPrompt] = useState("");
+  const [watchOnTimeoutPrompt, setWatchOnTimeoutPrompt] = useState("");
+  const [watchWakeOnCompletion, setWatchWakeOnCompletion] = useState(false);
   const [triggerFallback, setTriggerFallback] = useState<TriggerFallback>("3d");
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1133,8 +1143,77 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                     placeholder={gt("Wake when...")}
                     aria-label={gt("Wake condition")}
                   />
+                  {threadId ? (
+                    <div
+                      className="grid grid-cols-2 gap-1"
+                      role="group"
+                      aria-label={gt("Watch action")}
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={watchAction === "wake_user"}
+                        onClick={() => setWatchAction("wake_user")}
+                        className={cn(
+                          "cursor-pointer rounded-md border px-2 py-1 text-2xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                          watchAction === "wake_user"
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-transparent text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        <T>Wake me</T>
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={watchAction === "run_agent"}
+                        onClick={() => setWatchAction("run_agent")}
+                        className={cn(
+                          "inline-flex cursor-pointer items-center justify-center gap-1 rounded-md border px-2 py-1 text-2xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                          watchAction === "run_agent"
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-transparent text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        <BotIcon className="size-3" aria-hidden />
+                        <T>Run agent</T>
+                      </button>
+                    </div>
+                  ) : null}
+                  {threadId && watchAction === "run_agent" ? (
+                    <div className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-muted/25 p-1.5">
+                      <Textarea
+                        size="sm"
+                        rows={2}
+                        value={watchOnMatchPrompt}
+                        onChange={(event) => setWatchOnMatchPrompt(event.target.value)}
+                        placeholder={gt("When matched (optional)")}
+                        aria-label={gt("When matched prompt")}
+                      />
+                      <Textarea
+                        size="sm"
+                        rows={2}
+                        value={watchOnTimeoutPrompt}
+                        onChange={(event) => setWatchOnTimeoutPrompt(event.target.value)}
+                        placeholder={gt("If deadline expires (optional)")}
+                        aria-label={gt("If deadline expires prompt")}
+                      />
+                      <label className="flex cursor-pointer items-center justify-between gap-2 px-0.5 text-2xs text-muted-foreground">
+                        <span>
+                          <T>Wake me when resolved</T>
+                        </span>
+                        <Switch
+                          size="sm"
+                          checked={watchWakeOnCompletion}
+                          onCheckedChange={setWatchWakeOnCompletion}
+                        />
+                      </label>
+                    </div>
+                  ) : null}
                   <p className="text-2xs leading-snug text-muted-foreground">
-                    {threadId ? (
+                    {watchAction === "run_agent" && threadId ? (
+                      <T>
+                        Checks fleet signals every 5 minutes. Runs quietly in Autopilot on match.
+                      </T>
+                    ) : threadId ? (
                       <T>
                         Checks new mail, WhatsApp, iMessage, calls and calendar every 5 minutes.
                         Wakes only on a real update.
@@ -1186,9 +1265,28 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                     if (!watchesCondition || !threadId) return;
                     void createConditionWatch({
                       environmentId,
-                      input: { threadId, condition: aiConditionText.trim(), maxWaitUntil: wakeAt },
+                      input: {
+                        threadId,
+                        condition: aiConditionText.trim(),
+                        maxWaitUntil: wakeAt,
+                        ...(watchAction === "run_agent"
+                          ? {
+                              action: "run_agent" as const,
+                              ...(watchOnMatchPrompt.trim()
+                                ? { onMatchPrompt: watchOnMatchPrompt.trim() }
+                                : {}),
+                              ...(watchOnTimeoutPrompt.trim()
+                                ? { onTimeoutPrompt: watchOnTimeoutPrompt.trim() }
+                                : {}),
+                              wakeOnCompletion: watchWakeOnCompletion,
+                            }
+                          : {}),
+                      },
                     }).then((result) => {
-                      if (result._tag === "Success") return;
+                      if (result._tag === "Success") {
+                        refreshConditionWatchQueries(environmentId, threadId);
+                        return;
+                      }
                       toastManager.add({
                         type: "warning",
                         title: gt("Snoozed, but the condition watch was not set"),

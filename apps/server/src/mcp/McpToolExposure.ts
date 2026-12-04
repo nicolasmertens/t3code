@@ -10,6 +10,7 @@ const DIRECT_TOOLS: ReadonlySet<string> = new Set([
   "task_status",
   "x_research",
   "x_read_post",
+  "watch_condition",
   TOOL_SEARCH,
 ]);
 

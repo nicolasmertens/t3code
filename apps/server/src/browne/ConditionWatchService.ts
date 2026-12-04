@@ -8,10 +8,15 @@ import {
   type ConditionWatchListResult,
   type ConditionWatchResult,
   type ConditionWatchThreadInput,
+  MessageId,
   type OrchestrationV2DomainEvent,
+  type ProjectId,
+  type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -27,6 +32,7 @@ import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { forkParked } from "../serverActivation.ts";
 import {
+  type ConditionWatchAutopilotTrigger,
   ConditionWatchEngine,
   type ConditionWatchStoreFile,
   type StoredWatch,
@@ -65,6 +71,51 @@ function judgeModel(watch: StoredWatch): string {
   return watch.judge === "frontier" ? FRONTIER_JUDGE_MODEL : STANDARD_JUDGE_MODEL;
 }
 
+const AUTOPILOT_RUN_OUTCOME_WAIT_MS = 24 * 60 * 60 * 1_000;
+const AUTOPILOT_TIMEOUT_SNOOZE_BUFFER_MS = 30 * 60 * 1_000;
+
+function buildAutopilotPrompt(input: ConditionWatchAutopilotTrigger): string {
+  const { watch, trigger, observation, held } = input;
+  const header =
+    trigger === "match"
+      ? "[Condition watch autopilot: matched signal]"
+      : "[Condition watch autopilot: max wait reached]";
+  const lines: Array<string> = [header, "", `Watched condition: ${watch.condition}`];
+  if (observation !== null) {
+    lines.push(
+      "",
+      "Matched signal:",
+      `- Source: ${observation.source}`,
+      ...(observation.occurredAt ? [`- Time: ${observation.occurredAt}`] : []),
+      `- Summary: ${observation.summary}`,
+      `- Excerpt: ${observation.excerpt}`,
+      `- Judge reason: ${observation.reason}`,
+    );
+  }
+  if (held.length > 0) {
+    lines.push("", "Earlier held updates:");
+    for (const item of held.slice(-5)) {
+      lines.push(`- [${item.source}] ${item.summary} (${item.reason})`);
+    }
+  }
+  const instructions =
+    trigger === "match"
+      ? watch.onMatchPrompt?.trim() ||
+        "Handle this update autonomously and pursue the thread's goal to fruition."
+      : watch.onTimeoutPrompt?.trim() ||
+        "The max wait elapsed without a match. Decide and take the next autonomous follow-up step.";
+  const completionLine = watch.wakeOnCompletion
+    ? "When resolved with nothing left to wait on, finish normally and Browne will wake Nick with your result."
+    : "When resolved with nothing left to wait on, finish normally and Browne will settle the thread quietly.";
+  lines.push(
+    "",
+    `Instructions: ${instructions}`,
+    "",
+    `Outcome rules: Keep working autonomously. If you still need to wait on another reply or external signal, call watch_condition to re-arm the watch (stays quietly in Snoozed). If Nick must decide or intervene, call t3_thread_organize(action: "wake"). ${completionLine}`,
+  );
+  return lines.join("\n");
+}
+
 async function readStore(filePath: string): Promise<ConditionWatchStoreFile | null> {
   try {
     const parsed = JSON.parse(await NodeFSP.readFile(filePath, "utf8")) as ConditionWatchStoreFile;
@@ -96,29 +147,196 @@ export class ConditionWatchService extends Context.Service<
       const projections = yield* ProjectionStoreV2.ProjectionStoreV2;
       const threads = yield* ThreadManagement.ThreadManagementService;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const random = yield* SecureRandom.SecureRandom;
+      const serviceScope = yield* Effect.scope;
       const storePath = NodePath.join(config.stateDir, "condition-watches.json");
       const initial = yield* Effect.promise(() => readStore(storePath));
 
       const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
       const runFork = Effect.runForkWith(yield* Effect.context<never>());
-      const dispatch = Effect.fn("ConditionWatchService.wake")(function* (
+      const wakeThread = Effect.fn("ConditionWatchService.wake")(function* (
         threadId: ThreadId,
         signalId: number,
       ) {
-        yield* threads.dispatch({
-          type: "thread.unsnooze",
-          commandId: CommandId.make(`condition-watch:${threadId}:${signalId}:unsnooze`),
-          threadId,
-          reason: "user",
-        });
-        yield* threads.dispatch({
-          type: "thread.mark-unread",
-          commandId: CommandId.make(`condition-watch:${threadId}:${signalId}:unread`),
-          threadId,
-        });
+        const shell = yield* threads
+          .getThreadShell(threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (shell === null || shell.deletedAt !== null || shell.archivedAt !== null) return;
+        const suffix = `${signalId}:${yield* random.uuidV4()}`;
+        if (shell.snoozedUntil != null) {
+          yield* threads.dispatch({
+            type: "thread.unsnooze",
+            commandId: CommandId.make(`condition-watch:${threadId}:${suffix}:unsnooze`),
+            threadId,
+            reason: "user",
+          });
+        }
+        if (shell.waitingOnAt != null) {
+          yield* threads.dispatch({
+            type: "thread.clear-waiting-on",
+            commandId: CommandId.make(`condition-watch:${threadId}:${suffix}:clear-waiting-on`),
+            threadId,
+            reason: "user",
+          });
+        }
+        if (shell.settledOverride === "settled") {
+          yield* threads.dispatch({
+            type: "thread.unsettle",
+            commandId: CommandId.make(`condition-watch:${threadId}:${suffix}:unsettle`),
+            threadId,
+            reason: "user",
+          });
+        }
+        yield* threads
+          .dispatch({
+            type: "thread.mark-unread",
+            commandId: CommandId.make(`condition-watch:${threadId}:${suffix}:unread`),
+            threadId,
+          })
+          .pipe(Effect.ignore);
       });
 
-      const engine = new ConditionWatchEngine(
+      const markThreadVisited = Effect.fn("ConditionWatchService.markThreadVisited")(function* (
+        threadId: ThreadId,
+        visitedAtIso: string,
+      ) {
+        yield* threads
+          .dispatch({
+            type: "thread.visit",
+            commandId: CommandId.make(
+              `condition-watch:${threadId}:visit:${yield* random.uuidV4()}`,
+            ),
+            threadId,
+            visitedAt: visitedAtIso,
+          })
+          .pipe(
+            Effect.asVoid,
+            Effect.catchCause((cause) =>
+              Effect.logWarning("condition-watch.visit-failed", { threadId, cause }),
+            ),
+          );
+      });
+
+      const settleQuietThread = Effect.fn("ConditionWatchService.settleQuietThread")(function* (
+        threadId: ThreadId,
+        visitedAtIso: string,
+      ) {
+        yield* markThreadVisited(threadId, visitedAtIso);
+        yield* threads
+          .dispatch({
+            type: "thread.settle",
+            commandId: CommandId.make(
+              `condition-watch:${threadId}:settle:${yield* random.uuidV4()}`,
+            ),
+            threadId,
+          })
+          .pipe(
+            Effect.asVoid,
+            Effect.catchCause((cause) =>
+              Effect.logWarning("condition-watch.settle-failed", { threadId, cause }),
+            ),
+          );
+      });
+
+      let engine!: ConditionWatchEngine;
+
+      const recordAutopilotOutcome = Effect.fn("ConditionWatchService.recordAutopilotOutcome")(
+        function* (
+          watch: ConditionWatchAutopilotTrigger["watch"],
+          projectId: ProjectId,
+          runId: RunId,
+        ) {
+          const { run } = yield* threads.waitForThread({
+            projectId,
+            threadId: watch.threadId,
+            runId,
+            timeoutMs: AUTOPILOT_RUN_OUTCOME_WAIT_MS,
+          });
+          if (run === null || !ThreadManagement.isTerminalRunStatus(run.status)) return;
+          if (run.status !== "completed") {
+            yield* wakeThread(watch.threadId, watch.fired?.signalId ?? 0);
+            return;
+          }
+          const latestShell = yield* threads
+            .getThreadShell(watch.threadId)
+            .pipe(Effect.orElseSucceed(() => null));
+          if (
+            latestShell === null ||
+            latestShell.deletedAt !== null ||
+            latestShell.archivedAt !== null
+          ) {
+            return;
+          }
+          const nowMs = yield* Clock.currentTimeMillis;
+          const completedAtMs = run.completedAt ? DateTime.toEpochMillis(run.completedAt) : nowMs;
+          const visitedAtIso = DateTime.formatIso(
+            DateTime.makeUnsafe(Math.max(nowMs, completedAtMs)),
+          );
+          if (latestShell.waitingOnAt != null || latestShell.settledOverride === "settled") {
+            yield* markThreadVisited(watch.threadId, visitedAtIso);
+            return;
+          }
+          if (latestShell.snoozedUntil == null) {
+            return;
+          }
+          if (engine.get(watch.threadId)?.status === "active") {
+            yield* markThreadVisited(watch.threadId, visitedAtIso);
+            return;
+          }
+          if (watch.wakeOnCompletion === true) {
+            yield* wakeThread(watch.threadId, watch.fired?.signalId ?? 0);
+          } else {
+            yield* settleQuietThread(watch.threadId, visitedAtIso);
+          }
+        },
+      );
+
+      const dispatchAutopilot = Effect.fn("ConditionWatchService.dispatchAutopilot")(function* (
+        triggerInput: ConditionWatchAutopilotTrigger,
+      ) {
+        const { watch, trigger, observation } = triggerInput;
+        const shell = yield* threads
+          .getThreadShell(watch.threadId)
+          .pipe(Effect.orElseSucceed(() => null));
+        if (shell === null || shell.deletedAt !== null || shell.archivedAt !== null) return;
+        const nowMs = yield* Clock.currentTimeMillis;
+        if (trigger === "timeout" || shell.snoozedUntil == null) {
+          yield* threads.dispatch({
+            type: "thread.snooze",
+            commandId: CommandId.make(
+              `condition-watch:${watch.threadId}:autopilot-snooze:${nowMs}`,
+            ),
+            threadId: watch.threadId,
+            snoozedUntil: DateTime.formatIso(
+              DateTime.makeUnsafe(nowMs + AUTOPILOT_TIMEOUT_SNOOZE_BUFFER_MS),
+            ),
+          });
+        }
+        const fireKey = `${watch.threadId}:${trigger}:${observation?.signalId ?? "timeout"}:${nowMs}`;
+        const sent = yield* threads.sendToThread({
+          projectId: shell.projectId,
+          commandId: CommandId.make(`condition-watch:autopilot:${fireKey}`),
+          threadId: watch.threadId,
+          messageId: MessageId.make(`condition-watch:autopilot-msg:${fireKey}`),
+          preserveSnooze: true,
+          text: buildAutopilotPrompt(triggerInput),
+          attachments: [],
+          mode: "queue",
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        yield* recordAutopilotOutcome(watch, shell.projectId, sent.run.id).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("condition-watch.autopilot-outcome-failed", {
+              threadId: watch.threadId,
+              cause,
+            }),
+          ),
+          Effect.forkIn(serviceScope),
+        );
+      });
+
+      engine = new ConditionWatchEngine(
         {
           fetchSignals,
           deriveHints: (watch) =>
@@ -136,7 +354,8 @@ export class ConditionWatchService extends Context.Service<
               threadContext: watch.threadContext ?? "",
               row,
             }),
-          wake: (threadId, signalId) => runPromise(dispatch(threadId, signalId)),
+          wake: (threadId, signalId) => runPromise(wakeThread(threadId, signalId)),
+          onAutopilotTrigger: (triggerInput) => runPromise(dispatchAutopilot(triggerInput)),
           persist: (file) => writeStore(storePath, file),
           now: () => Date.now(),
           log: (message, detail) => {
@@ -225,6 +444,32 @@ export class ConditionWatchService extends Context.Service<
             return yield* new ConditionWatchError({ detail: "Thread not found." });
           }
           const threadContext = yield* readThreadContext(input.threadId, shell);
+          const alreadySnoozedAtTarget =
+            shell.snoozedUntil != null &&
+            Math.abs(DateTime.toEpochMillis(shell.snoozedUntil) - Date.parse(input.maxWaitUntil)) <
+              1_000;
+          if (!alreadySnoozedAtTarget) {
+            yield* threads
+              .dispatch({
+                type: "thread.snooze",
+                commandId: CommandId.make(
+                  `condition-watch:${input.threadId}:snooze:${yield* random.uuidV4()}`,
+                ),
+                threadId: input.threadId,
+                snoozedUntil: input.maxWaitUntil,
+              })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new ConditionWatchError({
+                      detail:
+                        cause instanceof Error
+                          ? cause.message
+                          : `Could not snooze thread: ${String(cause)}`,
+                    }),
+                ),
+              );
+          }
           const watch = yield* Effect.tryPromise({
             try: () =>
               engine.create({
@@ -234,6 +479,10 @@ export class ConditionWatchService extends Context.Service<
                 threadContext,
                 sources: input.sources,
                 maxWaitUntil: input.maxWaitUntil,
+                action: input.action,
+                onMatchPrompt: input.onMatchPrompt,
+                onTimeoutPrompt: input.onTimeoutPrompt,
+                wakeOnCompletion: input.wakeOnCompletion,
               }),
             catch: (cause) =>
               new ConditionWatchError({
@@ -247,10 +496,9 @@ export class ConditionWatchService extends Context.Service<
         cancel: Effect.fn("ConditionWatchService.cancel")(function* (input) {
           return { watch: yield* Effect.promise(() => engine.cancel(input.threadId)) };
         }),
-        get: (input) =>
-          Effect.sync(() => ({ watch: engine.get(input.threadId) })).pipe(
-            Effect.withSpan("ConditionWatchService.get"),
-          ),
+        get: Effect.fn("ConditionWatchService.get")((input) =>
+          Effect.sync(() => ({ watch: engine.get(input.threadId) })),
+        ),
         list: Effect.sync(() => ({ watches: engine.list() })),
       });
     }),

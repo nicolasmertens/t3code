@@ -11,8 +11,12 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import {
   DEFAULT_CLIENT_SETTINGS,
   EnvironmentId,
+  type ConditionWatchView,
   type LocalApi,
   ProjectId,
+  ProviderInstanceId,
+  type ScheduledTask,
+  ScheduledTaskId,
   ThreadId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -62,8 +66,13 @@ vi.mock("./sidebar/SidebarThreadRow", { spy: true });
 vi.mock("../state/session", { spy: true });
 vi.mock("../state/use-orchestration-command", { spy: true });
 vi.mock("../localApi", { spy: true });
+const autopilotState = vi.hoisted(() => ({
+  watches: null as ReadonlyArray<ConditionWatchView> | null,
+  tasks: null as ReadonlyArray<ScheduledTask> | null,
+}));
 vi.mock(import("../state/server"), async (original) => {
-  const { Atom } = await import("effect/reactivity");
+  const actual = await original();
+  const { AsyncResult, Atom } = await import("effect/reactivity");
   const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
   // The desktop defaults: holding Mod alone already matches a thread jump.
   const keybindings = compileResolvedKeybindingsConfig([
@@ -71,7 +80,37 @@ vi.mock(import("../state/server"), async (original) => {
     { key: "mod+2", command: "thread.jump.2" },
     { key: "mod+shift+[", command: "thread.previous" },
   ]);
-  return { ...(await original()), primaryServerKeybindingsAtom: Atom.make(keybindings) };
+  return {
+    ...actual,
+    primaryServerKeybindingsAtom: Atom.make(keybindings),
+    serverEnvironment: {
+      ...actual.serverEnvironment,
+      scheduledTasksLive: (input: {
+        readonly environmentId: EnvironmentId;
+        readonly input: Record<string, never>;
+      }) =>
+        autopilotState.tasks !== null
+          ? Atom.make(AsyncResult.success({ timeZone: "UTC", tasks: autopilotState.tasks }))
+          : actual.serverEnvironment.scheduledTasksLive(input),
+    },
+  };
+});
+vi.mock(import("../state/conditionWatch"), async (original) => {
+  const actual = await original();
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  return {
+    ...actual,
+    conditionWatchEnvironment: {
+      ...actual.conditionWatchEnvironment,
+      list: (input: {
+        readonly environmentId: EnvironmentId;
+        readonly input: Record<string, never>;
+      }) =>
+        autopilotState.watches !== null
+          ? Atom.make(AsyncResult.success({ watches: autopilotState.watches }))
+          : actual.conditionWatchEnvironment.list(input),
+    },
+  };
 });
 vi.mock("../commandPaletteBus", () => ({
   openCommandPalette: vi.fn(),
@@ -944,6 +983,13 @@ describe("sidebar inbox-zero No project placeholder", () => {
       { router: "/local/thread-0" },
     );
     const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
+    const lastMatch = screen.router!.state.matches.at(-1);
+    if (lastMatch) {
+      (lastMatch as { params: Record<string, string> }).params = {
+        environmentId: local,
+        threadId: activeThread.id,
+      };
+    }
 
     const workingShelfToggle = screen.container.querySelector<HTMLElement>(
       '[data-sidebar-row="shelf:working"]',
@@ -1602,5 +1648,197 @@ describe("sidebar inverse project tag filtering (Untagged & excluded tags)", () 
     await expect.element(screen.getByText("Side quest note").first()).toBeInTheDocument();
     await expect.element(screen.getByText("Fleet infra task")).not.toBeInTheDocument();
     await expect.element(screen.getByText("MRTNS invoice")).not.toBeInTheDocument();
+  });
+});
+
+describe("quiet autopilot sidebar placement and badges", () => {
+  it("routes a snoozed working thread into Working while executing and back to Snoozed when idle", async () => {
+    using stack = new DisposableStack();
+    const prevSettings = getClientSettings();
+    const prevWorkingExpanded = localStorage.getItem("t3code:sidebar:working-expanded");
+    const prevSnoozedExpanded = localStorage.getItem("t3code:sidebar:snoozed-expanded");
+    stack.defer(() => __setClientSettingsForTests(prevSettings));
+    stack.defer(() => {
+      if (prevWorkingExpanded === null) localStorage.removeItem("t3code:sidebar:working-expanded");
+      else localStorage.setItem("t3code:sidebar:working-expanded", prevWorkingExpanded);
+      if (prevSnoozedExpanded === null) localStorage.removeItem("t3code:sidebar:snoozed-expanded");
+      else localStorage.setItem("t3code:sidebar:snoozed-expanded", prevSnoozedExpanded);
+    });
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: true });
+
+    const { local, activeProject } = setupScratchEnvironment(stack);
+    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([local]);
+
+    const snoozedThreadId = ThreadId.make("snoozed-quiet-working");
+    const snoozedWorking = makeThreadFixture({
+      environmentId: local,
+      id: snoozedThreadId,
+      projectId: activeProject.id,
+      title: "Quiet working thread",
+      snoozedAt: "2026-12-03T10:00:00.000Z",
+      snoozedUntil: "2099-01-01T00:00:00.000Z",
+      runtime: {
+        status: "running",
+        activeRunId: null,
+        providerInstanceId: "codex" as never,
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: "2026-12-03T10:05:00.000Z",
+      },
+    });
+    vi.mocked(useQuietThreadShells).mockReturnValue([snoozedWorking]);
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    const workingShelfToggle = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="shelf:working"]',
+    )!;
+    if (workingShelfToggle.getAttribute("aria-expanded") === "false") {
+      await act(() => workingShelfToggle.click());
+    }
+    await expect.element(screen.getByText("Quiet working thread").first()).toBeInTheDocument();
+    expect(screen.container.querySelector('[data-sidebar-row="shelf:snoozed"]')).toBeNull();
+
+    const snoozedIdle = {
+      ...snoozedWorking,
+      runtime: null,
+    };
+    vi.mocked(useQuietThreadShells).mockReturnValue([snoozedIdle]);
+    await screen.rerender(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    const snoozedShelfToggle = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="shelf:snoozed"]',
+    )!;
+    if (snoozedShelfToggle.getAttribute("aria-expanded") === "false") {
+      await act(() => snoozedShelfToggle.click());
+    }
+    await expect.element(screen.getByText("Quiet working thread").first()).toBeInTheDocument();
+    expect(screen.container.querySelector('[data-sidebar-row="shelf:working"]')).toBeNull();
+  });
+
+  it("renders autopilot watch and quiet schedule badges on snoozed rows", async () => {
+    using stack = new DisposableStack();
+    const prevSettings = getClientSettings();
+    const prevSnoozedExpanded = localStorage.getItem("t3code:sidebar:snoozed-expanded");
+    stack.defer(() => __setClientSettingsForTests(prevSettings));
+    stack.defer(() => {
+      if (prevSnoozedExpanded === null) localStorage.removeItem("t3code:sidebar:snoozed-expanded");
+      else localStorage.setItem("t3code:sidebar:snoozed-expanded", prevSnoozedExpanded);
+      autopilotState.watches = null;
+      autopilotState.tasks = null;
+    });
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: true });
+
+    const { activeProject } = setupScratchEnvironment(stack);
+    const autopilotEnv = EnvironmentId.make("local-autopilot-badges");
+    const autopilotProject: Project = { ...activeProject, environmentId: autopilotEnv };
+    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([autopilotEnv]);
+    vi.mocked(useProjects).mockReturnValue([autopilotProject]);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          autopilotEnv,
+          {
+            scratchWorkspaceRoot: "/scratch",
+            shellThreadFamilies: false,
+            environment: { capabilities: {} },
+          } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+
+    const watchThreadId = ThreadId.make("snoozed-watch-row");
+    const quietTaskThreadId = ThreadId.make("snoozed-task-row");
+    autopilotState.watches = [
+      {
+        threadId: watchThreadId,
+        condition: "DocuSign arrives",
+        sources: ["email"],
+        status: "active",
+        judge: "standard",
+        createdAt: "2026-12-03T10:00:00.000Z",
+        maxWaitUntil: "2099-01-01T00:00:00.000Z",
+        lastCheckedAt: null,
+        endedAt: null,
+        held: [],
+        fired: null,
+        lastError: null,
+        action: "run_agent",
+      },
+    ];
+    autopilotState.tasks = [
+      {
+        id: ScheduledTaskId.make("quiet-task-1"),
+        title: "HSA check",
+        prompt: "Check HSA balance",
+        enabled: true,
+        quiet: true,
+        schedule: { type: "interval", everyMs: 60_000 },
+        projectId: autopilotProject.id,
+        threadId: quietTaskThreadId,
+        workspaceStrategy: { type: "root" },
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        createdBy: "user",
+        creationSource: "web",
+        createdAt: "2026-12-03T10:00:00.000Z",
+        updatedAt: "2026-12-03T10:00:00.000Z",
+        nextRunAt: "2099-01-01T00:00:00.000Z",
+        lastRunAt: null,
+        lastRunStatus: "never",
+        lastRunError: null,
+        runCount: 0,
+      },
+    ];
+
+    const watchThread = makeThreadFixture({
+      environmentId: autopilotEnv,
+      id: watchThreadId,
+      projectId: autopilotProject.id,
+      title: "DocuSign autopilot",
+      snoozedAt: "2026-12-03T10:00:00.000Z",
+      snoozedUntil: "2099-01-01T00:00:00.000Z",
+    });
+    const taskThread = makeThreadFixture({
+      environmentId: autopilotEnv,
+      id: quietTaskThreadId,
+      projectId: autopilotProject.id,
+      title: "HSA loop",
+      snoozedAt: "2026-12-03T10:00:00.000Z",
+      snoozedUntil: "2099-01-02T00:00:00.000Z",
+    });
+    vi.mocked(useQuietThreadShells).mockReturnValue([watchThread, taskThread]);
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    const snoozedShelfToggle = screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="shelf:snoozed"]',
+    )!;
+    if (snoozedShelfToggle.getAttribute("aria-expanded") === "false") {
+      await act(() => snoozedShelfToggle.click());
+    }
+    await vi.waitFor(() => {
+      expect(
+        screen.container.querySelector('[data-autopilot-badge="watch_autopilot"]'),
+      ).not.toBeNull();
+      expect(
+        screen.container.querySelector('[data-autopilot-badge="scheduled_quiet"]'),
+      ).not.toBeNull();
+    });
   });
 });

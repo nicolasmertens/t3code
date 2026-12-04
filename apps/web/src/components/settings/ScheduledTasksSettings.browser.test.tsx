@@ -59,7 +59,10 @@ const state = vi.hoisted(() => ({
   connected: true,
   tasksLoaded: true,
   secondary: false,
+  withProviders: false,
   remove: vi.fn(),
+  upsert: vi.fn(),
+  tasks: [] as Array<ScheduledTask>,
 }));
 const secondaryId = EnvironmentId.make("secondary");
 const permissions = new Map<string, Atom.Writable<boolean>>();
@@ -67,7 +70,10 @@ const permissions = new Map<string, Atom.Writable<boolean>>();
 function setup() {
   state.connected = true;
   state.tasksLoaded = true;
+  state.withProviders = false;
   state.remove.mockReset().mockReturnValue(Effect.succeed({ id: task.id }));
+  state.upsert.mockReset().mockReturnValue(Effect.succeed({ task }));
+  state.tasks = [task];
   state.secondary = false;
   permissions.clear();
   permissions.set(environmentId, Atom.make(true));
@@ -118,11 +124,33 @@ vi.mock(import("./SettingsScopeContext"), async (original) => {
 });
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  const { ProviderDriverKind, ProviderInstanceId } = await import("@t3tools/contracts");
+  const defaultProvidersAtom = Atom.make([
+    {
+      instanceId: ProviderInstanceId.make("codex"),
+      driver: ProviderDriverKind.make("codex"),
+      installed: true,
+      enabled: true,
+      version: "test",
+      status: "ready" as const,
+      auth: { status: "authenticated" as const },
+      checkedAt: "2026-09-02T00:00:00.000Z",
+      models: [{ slug: "gpt-5.4", name: "GPT-5.4", isCustom: false, capabilities: null }],
+      skills: [],
+      slashCommands: [],
+      setup: { canAuthenticate: true, canInstall: false },
+    },
+  ]);
 
   return {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
+      providersValueAtom: ((id: EnvironmentId) =>
+        state.withProviders
+          ? defaultProvidersAtom
+          : actual.serverEnvironment.providersValueAtom(id)) as never,
       deleteScheduledTask: {
         ...actual.serverEnvironment.deleteScheduledTask,
         run: state.remove,
@@ -130,6 +158,7 @@ vi.mock(import("../../state/server"), async (original) => {
       upsertScheduledTask: {
         ...actual.serverEnvironment.upsertScheduledTask,
         permissionAtom: (id: string | null) => permissions.get(id ?? "")!,
+        run: state.upsert,
       },
     },
   };
@@ -148,7 +177,7 @@ vi.mock(import("../../state/query"), async (original) => ({
     data:
       request === null || request === threadFamilyRead
         ? request
-        : { tasks: state.tasksLoaded ? [task] : [] },
+        : { tasks: state.tasksLoaded ? state.tasks : [] },
     error: null,
     isPending: false,
     refresh: vi.fn(),
@@ -292,5 +321,50 @@ describe("ScheduledTasksSettings", () => {
 
     await expect.element(dialog).toHaveAttribute("data-open");
     await expect.element(name).toHaveValue("My draft");
+  });
+
+  it("renders Quiet and Pre-check badges and saves quiet task options", async () => {
+    setup();
+    state.withProviders = true;
+    state.tasks = [
+      {
+        ...task,
+        quiet: true,
+        precheckCommand: "test -f ready.flag",
+        wakeOnCompletion: true,
+      },
+    ];
+    await using _screen = await render(<ScheduledTasksSettings />);
+    await expect.element(page.getByText("Quiet", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("Pre-check", { exact: true })).toBeVisible();
+
+    await userEvent.click(page.getByRole("button", { name: "New task" }));
+    const dialog = page.getByRole("dialog");
+    await userEvent.click(dialog.getByLabelText("Workspace"));
+    await userEvent.click(page.getByRole("option", { name: "Use the project checkout" }));
+    await userEvent.fill(dialog.getByRole("textbox", { name: "Name" }), "Quiet monitor");
+    await userEvent.fill(dialog.getByRole("textbox", { name: "Prompt" }), "Check inbox");
+    await userEvent.click(dialog.getByRole("switch", { name: "Quiet mode" }));
+    await userEvent.fill(
+      dialog.getByRole("textbox", { name: "Pre-check command (optional)" }),
+      "exit 1",
+    );
+    await userEvent.click(dialog.getByRole("switch", { name: "Wake me when resolved" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Create task" }));
+
+    await vi.waitFor(() =>
+      expect(state.upsert).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          environmentId,
+          input: expect.objectContaining({
+            title: "Quiet monitor",
+            quiet: true,
+            precheckCommand: "exit 1",
+            wakeOnCompletion: true,
+          }),
+        }),
+      ),
+    );
   });
 });

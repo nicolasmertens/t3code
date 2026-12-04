@@ -5,11 +5,14 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { AlertTriangleIcon, BellRingIcon, EyeIcon, PauseIcon, XIcon } from "lucide-react";
+import { AlertTriangleIcon, BellRingIcon, BotIcon, EyeIcon, PauseIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useClientSettings } from "../../../hooks/useSettings";
-import { conditionWatchEnvironment } from "../../../state/conditionWatch";
+import {
+  conditionWatchEnvironment,
+  refreshConditionWatchQueries,
+} from "../../../state/conditionWatch";
 import { useEnvironmentQuery } from "../../../state/query";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { formatDateTimeTimestamp } from "../../../timestampFormat";
@@ -112,7 +115,10 @@ export function ConditionWatchSection(props: {
               void cancel({
                 environmentId: props.environmentId,
                 input: { threadId: props.threadId },
-              }).then(() => query.refresh())
+              }).then(() => {
+                void query.refresh();
+                refreshConditionWatchQueries(props.environmentId, props.threadId);
+              })
             }
           >
             <XIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
@@ -121,11 +127,17 @@ export function ConditionWatchSection(props: {
       }
     >
       <div className="flex flex-col gap-1.5 px-2 pb-1">
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <FleetStatusPill
             status={watch.status === "active" || watch.status === "fired" ? "ok" : "unknown"}
             label={statusLabel(watch, gt)}
           />
+          {watch.action === "run_agent" ? (
+            <span className="inline-flex items-center gap-1 rounded border border-border bg-muted/40 px-1.5 py-0.5 text-3xs font-medium text-foreground">
+              <BotIcon className="size-2.5" aria-hidden />
+              {gt("Autopilot")}
+            </span>
+          ) : null}
           <span className="truncate text-3xs text-muted-foreground">
             {watch.judge === "frontier"
               ? gt("Judged by a frontier model (finance)")
@@ -136,6 +148,25 @@ export function ConditionWatchSection(props: {
           <EyeIcon className="mt-0.5 size-3 shrink-0 text-muted-foreground" aria-hidden />
           <span className="min-w-0">{watch.condition}</span>
         </div>
+        {watch.action === "run_agent" ? (
+          <div className="flex flex-col gap-1 rounded bg-muted/35 px-1.5 py-1 text-3xs text-muted-foreground">
+            {watch.onMatchPrompt ? (
+              <div>
+                <span className="font-medium text-foreground">{gt("When matched")}: </span>
+                <span className="line-clamp-2">{watch.onMatchPrompt}</span>
+              </div>
+            ) : null}
+            {watch.onTimeoutPrompt ? (
+              <div>
+                <span className="font-medium text-foreground">{gt("If expired")}: </span>
+                <span className="line-clamp-2">{watch.onTimeoutPrompt}</span>
+              </div>
+            ) : null}
+            <div>
+              {watch.wakeOnCompletion ? gt("Wakes you when done") : gt("Settles quietly when done")}
+            </div>
+          </div>
+        ) : null}
         {watch.status === "active" ? (
           <div className="text-3xs text-muted-foreground">
             {gt("Wakes by {time} at the latest.", {

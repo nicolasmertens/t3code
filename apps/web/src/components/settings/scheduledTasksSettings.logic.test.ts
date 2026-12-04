@@ -424,6 +424,23 @@ it("rejects dedupe templates without a request placeholder", () => {
   expect(scheduleFromDraft({ ...draft, coalesceKey: "{{body.bad" })).toBeNull();
 });
 
+it("round-trips quiet autopilot fields through taskToDraft", () => {
+  const plainDraft = taskToDraft(legacyTask);
+  expect(plainDraft.quiet).toBe(false);
+  expect(plainDraft.precheckCommand).toBe("");
+  expect(plainDraft.wakeOnCompletion).toBe(false);
+
+  const quietDraft = taskToDraft({
+    ...legacyTask,
+    quiet: true,
+    precheckCommand: "test -f ready.flag",
+    wakeOnCompletion: true,
+  });
+  expect(quietDraft.quiet).toBe(true);
+  expect(quietDraft.precheckCommand).toBe("test -f ready.flag");
+  expect(quietDraft.wakeOnCompletion).toBe(true);
+});
+
 // The host locale's clock for a wall time, so these pass in any locale (digits, day period, zero padding).
 function clock(hour12: boolean, hour: number, minute: number) {
   return new Intl.DateTimeFormat(undefined, {

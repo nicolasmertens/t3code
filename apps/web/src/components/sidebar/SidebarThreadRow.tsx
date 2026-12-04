@@ -43,11 +43,14 @@ import {
   AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
+  BotIcon,
+  CalendarClockIcon,
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
   CircleDashedIcon,
   CircleDotDashedIcon,
+  EyeIcon,
   FolderGit2Icon,
   FolderInputIcon,
   GitBranchIcon,
@@ -538,6 +541,11 @@ function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: 
   return <Icon aria-hidden className={cn("shrink-0", props.className)} />;
 }
 
+export type SidebarAutopilotBadge = {
+  readonly kind: "watch_autopilot" | "watch_wake" | "scheduled_quiet";
+  readonly tooltip: string;
+};
+
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   // "folder" is a one-line row inside a boring sidebar project folder;
@@ -555,6 +563,7 @@ type SidebarThreadRowProps = {
   dragOverPinned: boolean;
   sweepAction: SidebarSweepAction | null;
   snoozeWakeLabelText: string | null;
+  autopilotBadge?: SidebarAutopilotBadge | null | undefined;
   wokeAt: string | null;
   isActive: boolean;
   // Set on the active row only; scrolls it into view when a reveal is owed.
@@ -1458,6 +1467,28 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                           {/* The clock tells a wake time from an age at a glance. */}
                           <AlarmClockIcon aria-hidden className="size-3" />
                           {props.snoozeWakeLabelText}
+                          {props.autopilotBadge ? (
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <span
+                                    data-autopilot-badge={props.autopilotBadge.kind}
+                                    aria-label={props.autopilotBadge.tooltip}
+                                    className="inline-flex items-center text-foreground/80"
+                                  >
+                                    {props.autopilotBadge.kind === "watch_autopilot" ? (
+                                      <BotIcon aria-hidden className="size-3" />
+                                    ) : props.autopilotBadge.kind === "watch_wake" ? (
+                                      <EyeIcon aria-hidden className="size-3" />
+                                    ) : (
+                                      <CalendarClockIcon aria-hidden className="size-3" />
+                                    )}
+                                  </span>
+                                }
+                              />
+                              <TooltipPopup side="top">{props.autopilotBadge.tooltip}</TooltipPopup>
+                            </Tooltip>
+                          ) : null}
                         </span>
                       ) : isWaitingOnRow ? (
                         status === "preparing" || status === "working" ? (

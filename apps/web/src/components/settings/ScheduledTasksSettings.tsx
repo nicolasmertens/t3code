@@ -186,6 +186,9 @@ const EMPTY_DRAFT: DraftState = {
   title: "",
   prompt: "",
   enabled: true,
+  quiet: false,
+  precheckCommand: "",
+  wakeOnCompletion: false,
   scheduleMode: "fixed",
   intervalMinutes: "15",
   timeOfDay: "09:00",
@@ -870,6 +873,8 @@ function ScheduledTaskRow({
               {messages(RUN_STATUS_LABELS[task.lastRunStatus])}
             </Badge>
           ) : null}
+          {task.quiet === true ? <Badge variant="outline">{gt("Quiet")}</Badge> : null}
+          {task.precheckCommand ? <Badge variant="outline">{gt("Pre-check")}</Badge> : null}
           {task.threadId !== null && scheduledTaskThreadMode(task) !== "new_thread" ? (
             <ScheduledTaskThreadLink environmentId={environmentId} threadId={task.threadId} />
           ) : null}
@@ -1688,6 +1693,10 @@ function ScheduledTaskEditorForm({
       title: draft.title.trim(),
       prompt: draft.prompt.trim(),
       enabled: draft.enabled,
+      quiet: draft.quiet,
+      precheckCommand:
+        draft.quiet && draft.precheckCommand.trim() ? draft.precheckCommand.trim() : null,
+      wakeOnCompletion: draft.quiet ? draft.wakeOnCompletion : false,
       schedule,
       projectId: selectedProjectId as ProjectId,
       threadId: draft.threadId ? (draft.threadId as ThreadId) : null,
@@ -2326,6 +2335,71 @@ function ScheduledTaskEditorForm({
                 <span className="text-xs text-muted-foreground">minutes</span>
               </div>
             )}
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0 space-y-1">
+                <Label htmlFor="scheduled-task-quiet">
+                  <T>Quiet mode</T>
+                </Label>
+                <p id="scheduled-task-quiet-description" className="text-sm text-muted-foreground">
+                  <T>
+                    Keep the bound thread snoozed while checks run, flash in Working only while
+                    executing, and settle silently on completion.
+                  </T>
+                </p>
+              </div>
+              <Switch
+                id="scheduled-task-quiet"
+                aria-describedby="scheduled-task-quiet-description"
+                checked={draft.quiet}
+                onCheckedChange={(quiet) => setDraft((current) => ({ ...current, quiet }))}
+              />
+            </div>
+            {draft.quiet ? (
+              <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3">
+                <Field label={gt("Pre-check command (optional)")} htmlFor="scheduled-task-precheck">
+                  <Input
+                    id="scheduled-task-precheck"
+                    size="compact"
+                    font="mono"
+                    placeholder={gt("e.g. test -f /tmp/ready.flag")}
+                    value={draft.precheckCommand}
+                    onChange={(event) =>
+                      setDraft((current) => ({ ...current, precheckCommand: event.target.value }))
+                    }
+                  />
+                </Field>
+                <p className="text-xs text-muted-foreground">
+                  <T>
+                    Optional shell command run before waking the agent. Exit 1 skips silently; exit
+                    0 runs the turn.
+                  </T>
+                </p>
+                <div className="flex items-center justify-between gap-4">
+                  <div className="min-w-0 space-y-1">
+                    <Label htmlFor="scheduled-task-wake-completion">
+                      <T>Wake me when resolved</T>
+                    </Label>
+                    <p
+                      id="scheduled-task-wake-completion-description"
+                      className="text-sm text-muted-foreground"
+                    >
+                      <T>Move the thread back to Active when finished instead of settling.</T>
+                    </p>
+                  </div>
+                  <Switch
+                    id="scheduled-task-wake-completion"
+                    aria-describedby="scheduled-task-wake-completion-description"
+                    checked={draft.wakeOnCompletion}
+                    onCheckedChange={(wakeOnCompletion) =>
+                      setDraft((current) => ({ ...current, wakeOnCompletion }))
+                    }
+                  />
+                </div>
+              </div>
+            ) : null}
           </div>
 
           <div className="flex items-center justify-between gap-4">

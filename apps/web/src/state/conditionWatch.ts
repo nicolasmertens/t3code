@@ -1,7 +1,10 @@
 import type {
   ConditionWatchCreateInput,
+  ConditionWatchListResult,
   ConditionWatchResult,
   ConditionWatchThreadInput,
+  EnvironmentId,
+  ThreadId,
 } from "@t3tools/contracts";
 import { executeConnectedEnvironmentHttpRequest } from "@t3tools/client-runtime/state/environmentHttpAuth";
 import {
@@ -10,6 +13,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import * as Effect from "effect/Effect";
 
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { connectionAtomRuntime } from "../connection/runtime";
 
 const CONDITION_WATCH_TIMEOUT_MS = 20_000;
@@ -34,6 +38,19 @@ export const conditionWatchEnvironment = {
         Effect.orElseSucceed((): ConditionWatchQueryState => null),
       ),
   }),
+  list: createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
+    label: "condition-watch:list",
+    staleTimeMs: 30_000,
+    idleTtlMs: 60_000,
+    execute: (_input: Record<string, never>) =>
+      executeConnectedEnvironmentHttpRequest({
+        group: "conditionWatch",
+        method: "GET",
+        url: (urls) => urls.list(),
+        timeoutMs: CONDITION_WATCH_TIMEOUT_MS,
+        request: ({ client, headers }) => client.list({ headers }),
+      }).pipe(Effect.orElseSucceed((): ConditionWatchListResult => ({ watches: [] }))),
+  }),
   create: createEnvironmentCommand(connectionAtomRuntime, {
     label: "condition-watch:create",
     execute: (input: ConditionWatchCreateInput) =>
@@ -57,3 +74,13 @@ export const conditionWatchEnvironment = {
       }),
   }),
 };
+
+export function refreshConditionWatchQueries(
+  environmentId: EnvironmentId,
+  threadId?: ThreadId,
+): void {
+  appAtomRegistry.refresh(conditionWatchEnvironment.list({ environmentId, input: {} }));
+  if (threadId !== undefined) {
+    appAtomRegistry.refresh(conditionWatchEnvironment.get({ environmentId, input: { threadId } }));
+  }
+}
