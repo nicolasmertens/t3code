@@ -1,6 +1,8 @@
 import { Debouncer } from "@tanstack/react-pacer";
 import {
+  ProjectIconColor,
   PullRequestMergeMethod,
+  type ProjectBundleStyle,
   type ProjectTagAutoRule,
   type SidebarQueueGroupMode,
 } from "@t3tools/contracts";
@@ -43,11 +45,18 @@ export interface PersistedUiState {
   sidebarGroupMode?: SidebarQueueGroupMode | null;
   sidebarUrgencyOrder?: boolean;
   sidebarAutoCollapseDone?: boolean;
+  sidebarOldestFirst?: boolean;
   sidebarQueuePreferencesSyncedAt?: string | null;
   sidebarStatusGroupExpandedById?: Record<string, boolean>;
   sidebarShelfFolderExpandedById?: Record<string, boolean>;
   projectTagsByKey?: Record<string, string[]>;
   projectTagAutoRules?: ProjectTagAutoRule[];
+  projectBundleOrder?: string[];
+  projectBundleStyles?: Record<string, ProjectBundleStyle>;
+  projectStandaloneOrder?: string[];
+  projectBundleMemberOrders?: Record<string, string[]>;
+  projectEmptyBundles?: string[];
+  projectBundleExpandedByTag?: Record<string, boolean>;
   projectTagSettingsSyncedAt?: string | null;
   sidebarProjectScopeActiveOnly?: boolean;
   pullRequestMergeMethod?: string;
@@ -61,11 +70,18 @@ export interface UiProjectState {
   sidebarGroupMode: SidebarQueueGroupMode | null;
   sidebarUrgencyOrder: boolean;
   sidebarAutoCollapseDone: boolean;
+  sidebarOldestFirst: boolean;
   sidebarQueuePreferencesSyncedAt: string | null;
   sidebarStatusGroupExpandedById: Record<string, boolean>;
   sidebarShelfFolderExpandedById: Record<string, boolean>;
   projectTagsByKey: Record<string, string[]>;
   projectTagAutoRules: ProjectTagAutoRule[];
+  projectBundleOrder: string[];
+  projectBundleStyles: Record<string, ProjectBundleStyle>;
+  projectStandaloneOrder: string[];
+  projectBundleMemberOrders: Record<string, string[]>;
+  projectEmptyBundles: string[];
+  projectBundleExpandedByTag: Record<string, boolean>;
   projectTagSettingsSyncedAt: string | null;
   sidebarProjectScopeActiveOnly: boolean;
   sidebarThreadTagFilter: string | null;
@@ -94,11 +110,18 @@ const initialState: UiState = {
   sidebarGroupMode: null,
   sidebarUrgencyOrder: true,
   sidebarAutoCollapseDone: false,
+  sidebarOldestFirst: false,
   sidebarQueuePreferencesSyncedAt: null,
   sidebarStatusGroupExpandedById: {},
   sidebarShelfFolderExpandedById: {},
   projectTagsByKey: {},
   projectTagAutoRules: [],
+  projectBundleOrder: [],
+  projectBundleStyles: {},
+  projectStandaloneOrder: [],
+  projectBundleMemberOrders: {},
+  projectEmptyBundles: [],
+  projectBundleExpandedByTag: {},
   projectTagSettingsSyncedAt: null,
   sidebarProjectScopeActiveOnly: false,
   sidebarThreadTagFilter: null,
@@ -214,7 +237,48 @@ function sameProjectTagExclusion(
   );
 }
 
+const isProjectIconColor = Schema.is(ProjectIconColor);
 const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
+
+function sanitizeProjectBundleStyles(value: unknown): Record<string, ProjectBundleStyle> {
+  if (!value || typeof value !== "object") {
+    return {};
+  }
+  const styles: Record<string, ProjectBundleStyle> = {};
+  for (const [rawKey, entry] of Object.entries(value)) {
+    const key = normalizeProjectTag(rawKey)?.toLowerCase();
+    if (!key || !entry || typeof entry !== "object") continue;
+    const candidate = entry as { color?: unknown; icon?: unknown };
+    const color = isProjectIconColor(candidate.color) ? candidate.color : undefined;
+    const icon =
+      typeof candidate.icon === "string" && candidate.icon.trim().length > 0
+        ? candidate.icon.trim()
+        : undefined;
+    if (color !== undefined || icon !== undefined) {
+      styles[key] = {
+        ...(color !== undefined ? { color } : {}),
+        ...(icon !== undefined ? { icon } : {}),
+      };
+    }
+  }
+  return styles;
+}
+
+function sanitizeBundleMemberOrders(value: unknown): Record<string, string[]> {
+  if (!value || typeof value !== "object") {
+    return {};
+  }
+  const result: Record<string, string[]> = {};
+  for (const [rawKey, entry] of Object.entries(value)) {
+    const key = normalizeProjectTag(rawKey)?.toLowerCase();
+    if (!key || !Array.isArray(entry)) continue;
+    const cleaned = sanitizeStringArray(entry);
+    if (cleaned.length > 0) {
+      result[key] = cleaned;
+    }
+  }
+  return result;
+}
 
 function sanitizeTimestampRecord(value: unknown): Record<string, string> {
   if (!value || typeof value !== "object") {
@@ -275,11 +339,21 @@ export function parsePersistedState(parsed: PersistedUiState): UiState {
       typeof parsed.sidebarAutoCollapseDone === "boolean"
         ? parsed.sidebarAutoCollapseDone
         : initialState.sidebarAutoCollapseDone,
+    sidebarOldestFirst:
+      typeof parsed.sidebarOldestFirst === "boolean"
+        ? parsed.sidebarOldestFirst
+        : initialState.sidebarOldestFirst,
     sidebarQueuePreferencesSyncedAt: sanitizeOptionalKey(parsed.sidebarQueuePreferencesSyncedAt),
     sidebarStatusGroupExpandedById: sanitizeBooleanRecord(parsed.sidebarStatusGroupExpandedById),
     sidebarShelfFolderExpandedById: sanitizeBooleanRecord(parsed.sidebarShelfFolderExpandedById),
     projectTagsByKey: sanitizeProjectTagsByKey(parsed.projectTagsByKey),
     projectTagAutoRules: sanitizeProjectTagAutoRules(parsed.projectTagAutoRules),
+    projectBundleOrder: normalizeProjectTags(sanitizeStringArray(parsed.projectBundleOrder)),
+    projectBundleStyles: sanitizeProjectBundleStyles(parsed.projectBundleStyles),
+    projectStandaloneOrder: sanitizeStringArray(parsed.projectStandaloneOrder),
+    projectBundleMemberOrders: sanitizeBundleMemberOrders(parsed.projectBundleMemberOrders),
+    projectEmptyBundles: normalizeProjectTags(sanitizeStringArray(parsed.projectEmptyBundles)),
+    projectBundleExpandedByTag: sanitizeBooleanRecord(parsed.projectBundleExpandedByTag),
     projectTagSettingsSyncedAt: sanitizeOptionalKey(parsed.projectTagSettingsSyncedAt),
     sidebarProjectScopeActiveOnly:
       typeof parsed.sidebarProjectScopeActiveOnly === "boolean"
@@ -336,11 +410,18 @@ export function persistState(state: UiState): void {
         sidebarGroupMode: state.sidebarGroupMode,
         sidebarUrgencyOrder: state.sidebarUrgencyOrder,
         sidebarAutoCollapseDone: state.sidebarAutoCollapseDone,
+        sidebarOldestFirst: state.sidebarOldestFirst,
         sidebarQueuePreferencesSyncedAt: state.sidebarQueuePreferencesSyncedAt,
         sidebarStatusGroupExpandedById: state.sidebarStatusGroupExpandedById,
         sidebarShelfFolderExpandedById: state.sidebarShelfFolderExpandedById,
         projectTagsByKey: state.projectTagsByKey,
         projectTagAutoRules: state.projectTagAutoRules,
+        projectBundleOrder: state.projectBundleOrder,
+        projectBundleStyles: state.projectBundleStyles,
+        projectStandaloneOrder: state.projectStandaloneOrder,
+        projectBundleMemberOrders: state.projectBundleMemberOrders,
+        projectEmptyBundles: state.projectEmptyBundles,
+        projectBundleExpandedByTag: state.projectBundleExpandedByTag,
         projectTagSettingsSyncedAt: state.projectTagSettingsSyncedAt,
         sidebarProjectScopeActiveOnly: state.sidebarProjectScopeActiveOnly,
         pullRequestMergeMethod: state.pullRequestMergeMethod,
@@ -596,6 +677,10 @@ function setSidebarAutoCollapseDone(state: UiState, enabled: boolean): UiState {
     : { ...state, sidebarAutoCollapseDone: enabled };
 }
 
+function setSidebarOldestFirst(state: UiState, enabled: boolean): UiState {
+  return state.sidebarOldestFirst === enabled ? state : { ...state, sidebarOldestFirst: enabled };
+}
+
 function setSidebarQueuePreferencesSyncedAt(state: UiState, syncedAt: string | null): UiState {
   return state.sidebarQueuePreferencesSyncedAt === syncedAt
     ? state
@@ -706,6 +791,7 @@ interface UiStateStore extends UiState {
   setSidebarGroupMode: (mode: SidebarQueueGroupMode | null) => void;
   setSidebarUrgencyOrder: (enabled: boolean) => void;
   setSidebarAutoCollapseDone: (enabled: boolean) => void;
+  setSidebarOldestFirst: (enabled: boolean) => void;
   setSidebarQueuePreferencesSyncedAt: (syncedAt: string | null) => void;
   setStatusGroupExpanded: (statusKey: string, expanded: boolean) => void;
   setStatusGroupsExpandedBatch: (entries: ReadonlyArray<readonly [string, boolean]>) => void;
@@ -714,8 +800,16 @@ interface UiStateStore extends UiState {
   setProjectTagSettings: (input: {
     readonly tagsByProjectKey: Readonly<Record<string, readonly string[]>>;
     readonly autoRules: readonly ProjectTagAutoRule[];
+    readonly bundleOrder?: readonly string[] | undefined;
+    readonly bundleStyles?: Readonly<Record<string, ProjectBundleStyle>> | undefined;
+    readonly projectOrder?: readonly string[] | undefined;
+    readonly bundleMemberOrders?: Readonly<Record<string, readonly string[]>> | undefined;
+    readonly emptyBundles?: readonly string[] | undefined;
     readonly syncedAt?: string | null | undefined;
   }) => void;
+  setProjectBundleExpanded: (tag: string, expanded: boolean) => void;
+  setProjectBundlesExpandedBatch: (entries: ReadonlyArray<readonly [string, boolean]>) => void;
+  renameSidebarExcludedProjectTag: (oldTag: string, newTag: string) => void;
   setSidebarProjectScopeActiveOnly: (enabled: boolean) => void;
   setSidebarThreadTagFilter: (tag: string | null) => void;
   toggleSidebarThreadTagFilter: (tag: string) => void;
@@ -747,6 +841,7 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
   setSidebarUrgencyOrder: (enabled) => set((state) => setSidebarUrgencyOrder(state, enabled)),
   setSidebarAutoCollapseDone: (enabled) =>
     set((state) => setSidebarAutoCollapseDone(state, enabled)),
+  setSidebarOldestFirst: (enabled) => set((state) => setSidebarOldestFirst(state, enabled)),
   setSidebarQueuePreferencesSyncedAt: (syncedAt) =>
     set((state) => setSidebarQueuePreferencesSyncedAt(state, syncedAt)),
   setStatusGroupExpanded: (statusKey, expanded) =>
@@ -762,10 +857,71 @@ export const useUiStateStore = create<UiStateStore>((set) => ({
       ...state,
       projectTagsByKey: sanitizeProjectTagsByKey(input.tagsByProjectKey),
       projectTagAutoRules: sanitizeProjectTagAutoRules(input.autoRules),
+      ...(input.bundleOrder === undefined
+        ? {}
+        : { projectBundleOrder: normalizeProjectTags(sanitizeStringArray(input.bundleOrder)) }),
+      ...(input.bundleStyles === undefined
+        ? {}
+        : { projectBundleStyles: sanitizeProjectBundleStyles(input.bundleStyles) }),
+      ...(input.projectOrder === undefined
+        ? {}
+        : { projectStandaloneOrder: sanitizeStringArray(input.projectOrder) }),
+      ...(input.bundleMemberOrders === undefined
+        ? {}
+        : { projectBundleMemberOrders: sanitizeBundleMemberOrders(input.bundleMemberOrders) }),
+      ...(input.emptyBundles === undefined
+        ? {}
+        : { projectEmptyBundles: normalizeProjectTags(sanitizeStringArray(input.emptyBundles)) }),
       ...(input.syncedAt === undefined
         ? {}
         : { projectTagSettingsSyncedAt: sanitizeOptionalKey(input.syncedAt) }),
     })),
+  setProjectBundleExpanded: (tag, expanded) =>
+    set((state) => {
+      const key = normalizeProjectTag(tag)?.toLowerCase();
+      if (!key || state.projectBundleExpandedByTag[key] === expanded) return state;
+      return {
+        ...state,
+        projectBundleExpandedByTag: {
+          ...state.projectBundleExpandedByTag,
+          [key]: expanded,
+        },
+      };
+    }),
+  setProjectBundlesExpandedBatch: (entries) =>
+    set((state) => {
+      let changed = false;
+      const next = { ...state.projectBundleExpandedByTag };
+      for (const [rawTag, expanded] of entries) {
+        const key = normalizeProjectTag(rawTag)?.toLowerCase();
+        if (!key || next[key] === expanded) continue;
+        next[key] = expanded;
+        changed = true;
+      }
+      return changed ? { ...state, projectBundleExpandedByTag: next } : state;
+    }),
+  renameSidebarExcludedProjectTag: (oldTag, newTag) =>
+    set((state) => {
+      const cleanOld = normalizeProjectTag(oldTag)?.toLowerCase();
+      const cleanNew = normalizeProjectTag(newTag);
+      if (!cleanOld || !cleanNew || state.sidebarProjectTagExclusion?.mode !== "tags") {
+        return state;
+      }
+      if (!state.sidebarProjectTagExclusion.tags.some((t) => t.toLowerCase() === cleanOld)) {
+        return state;
+      }
+      return {
+        ...state,
+        sidebarProjectTagExclusion: {
+          mode: "tags",
+          tags: normalizeProjectTags(
+            state.sidebarProjectTagExclusion.tags.map((t) =>
+              t.toLowerCase() === cleanOld ? cleanNew : t,
+            ),
+          ),
+        },
+      };
+    }),
   setSidebarProjectScopeActiveOnly: (enabled) =>
     set((state) =>
       state.sidebarProjectScopeActiveOnly === enabled

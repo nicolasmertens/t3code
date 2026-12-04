@@ -8,6 +8,7 @@ import {
   RunAttemptId,
   TurnItemId,
   RuntimeRequestId,
+  TrimmedNonEmptyString,
   type OrchestrationV2ProjectedTurnItem,
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts";
@@ -5393,4 +5394,125 @@ describe("substantial unphased earlier replies", () => {
     ).map((row) => row.id);
     expect(activeZenIds).not.toContain("main-answer");
   });
+});
+
+describe("sideChatOutcome notices across tool visibility modes", () => {
+  const threadId = ThreadId.make("thread-side-outcome-vis");
+  const sideChatThreadId = ThreadId.make("thread-side-outcome-child");
+  const runId = RunId.make("run-parent-1");
+  const sideChatRunId = RunId.make("run-side-1");
+  const at = (second: number) =>
+    DateTime.makeUnsafe(`2026-10-09T11:00:${String(second).padStart(2, "0")}Z`);
+
+  const base = (id: string, ordinal: number, second: number) => ({
+    id: TurnItemId.make(id),
+    threadId,
+    runId,
+    nodeId: null,
+    providerThreadId: null,
+    providerTurnId: null,
+    nativeItemRef: null,
+    parentItemId: null,
+    ordinal,
+    status: "completed" as const,
+    title: null,
+    startedAt: at(second),
+    completedAt: at(second),
+    updatedAt: at(second),
+  });
+
+  it.each(["showAll", "hideSuccessful", "hideAll", "zen"] as const)(
+    "keeps running and completed sideChatOutcome notices unfolded after the assistant answer in %s mode",
+    (toolCallVisibility) => {
+      for (const noticeStatus of ["running", "completed"] as const) {
+        const items: OrchestrationV2TurnItem[] = [
+          {
+            ...base("user-1", 1, 0),
+            type: "user_message",
+            messageId: MessageId.make("msg-user-1"),
+            createdBy: "user",
+            creationSource: "web",
+            inputIntent: "turn_start",
+            text: "Prepare email to Thierry",
+            attachments: [],
+          },
+          {
+            ...base("tool-1", 2, 3),
+            type: "command_execution",
+            input: "read_draft",
+            output: "ok",
+            exitCode: 0,
+          },
+          {
+            ...base("assistant-1", 3, 10),
+            type: "assistant_message",
+            messageId: MessageId.make("assistant-1"),
+            text: "Draft ready.",
+            streaming: false,
+          },
+          {
+            ...base("turn-item:side-chat-outcome:child:run-1", 4, 15),
+            status: noticeStatus,
+            completedAt: noticeStatus === "completed" ? at(18) : null,
+            title: "Zet help@atait.com in CC en verstuur",
+            type: "system_notice",
+            message:
+              noticeStatus === "running"
+                ? "Running in background…"
+                : "Updated draft and skipped send because already sent.",
+            level: "info",
+            sideChatOutcome: {
+              sideChatThreadId,
+              sideChatRunId,
+              actionLabel: TrimmedNonEmptyString.make("Zet help@atait.com in CC en verstuur"),
+              status: noticeStatus,
+            },
+          },
+        ];
+
+        const timelineEntries = deriveTimelineEntriesFromVisibleTurnItems({
+          visibleTurnItems: items.map((item) => ({
+            position: item.ordinal,
+            visibility: "local" as const,
+            sourceThreadId: threadId,
+            sourceItemId: item.id,
+            item,
+          })),
+          optimisticMessages: [],
+        });
+
+        const latestRun = {
+          runId,
+          status: "completed" as const,
+          startedAt: DateTime.formatIso(at(0)),
+          completedAt: DateTime.formatIso(at(10)),
+        };
+
+        const foldByEntry = timelineTurnFoldRunIdsByEntryId({
+          timelineEntries,
+          latestRun,
+          isWorking: false,
+          toolCallVisibility,
+        });
+        expect(foldByEntry.get("turn-item:side-chat-outcome:child:run-1")).toBeUndefined();
+
+        const rows = deriveMessagesTimelineRows({
+          toolCallVisibility,
+          timelineEntries,
+          latestRun,
+          isWorking: false,
+          turnDiffSummaries: [],
+          supportsConversationRollback: false,
+        });
+
+        const ids = rows.map((row) => row.id);
+        const assistantIndex = ids.indexOf("assistant-1");
+        const noticeIndex = ids.indexOf("turn-item:side-chat-outcome:child:run-1");
+        expect(assistantIndex).toBeGreaterThanOrEqual(0);
+        expect(noticeIndex).toBeGreaterThan(assistantIndex);
+        expect(ids).not.toContain(`turn-fold:${runId}:turn-item:side-chat-outcome:child:run-1`);
+        expect(rows[noticeIndex]?.kind).toBe("work");
+      }
+    },
+  );
 });

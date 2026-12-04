@@ -583,6 +583,29 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "browne-smart-dial",
+    title: msg("Smart Dial"),
+    to: "/settings/labs",
+    scope: "environment",
+    searchTerms: [
+      msg("browne experimental smart dial routing model picker fast daily deep regular"),
+    ],
+  },
+  {
+    id: "browne-auto-shackles",
+    title: msg("Automatic Shackles"),
+    to: "/settings/labs",
+    scope: "environment",
+    searchTerms: [msg("browne experimental shackles rollover context handoff compaction engine")],
+  },
+  {
+    id: "browne-fleet-providers",
+    title: msg("Fleet providers"),
+    to: "/settings/labs",
+    scope: "environment",
+    searchTerms: [msg("browne experimental fleet providers health probes uptime latency")],
+  },
+  {
     id: "worktree-fast-checkout",
     title: msg("Fast worktree checkout"),
     to: "/settings/labs",

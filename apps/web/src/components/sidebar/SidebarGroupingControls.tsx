@@ -42,11 +42,13 @@ export function SidebarGroupModeMenu(props: {
   autoCollapseDone: boolean;
   multilineRows: boolean;
   workingShelfEnabled: boolean;
+  oldestFirst: boolean;
   onModeChange: (mode: SidebarQueueGroupMode) => void;
   onUrgencyOrderChange: (enabled: boolean) => void;
   onAutoCollapseDoneChange: (enabled: boolean) => void;
   onMultilineRowsChange: (enabled: boolean) => void;
   onWorkingShelfEnabledChange: (enabled: boolean) => void;
+  onOldestFirstChange: (enabled: boolean) => void;
   onExpandAll: () => void;
   onCollapseDone: () => void;
   onCollapseAll: () => void;
@@ -54,8 +56,18 @@ export function SidebarGroupModeMenu(props: {
   const gt = useGT();
   const m = useMessages();
   const isGrouped = props.mode !== "flat";
+  const isActive = isGrouped || props.oldestFirst;
   const ModeIcon =
     props.mode === "project" ? FolderKanbanIcon : props.mode === "status" ? LayersIcon : ListIcon;
+  const oldestFirstSwitch = (
+    <MenuCheckboxItem
+      variant="switch"
+      checked={props.oldestFirst}
+      onCheckedChange={(checked) => props.onOldestFirstChange(Boolean(checked))}
+    >
+      {gt("Oldest first")}
+    </MenuCheckboxItem>
+  );
   const workingShelfSwitch = (
     <MenuCheckboxItem
       variant="switch"
@@ -72,11 +84,12 @@ export function SidebarGroupModeMenu(props: {
         render={
           <SidebarHeaderIconButton
             data-testid="sidebar-group-mode-trigger"
-            data-active={isGrouped ? "true" : undefined}
+            data-active={isActive ? "true" : undefined}
             label={gt("Group queue: {mode}", { mode: m(GROUP_MODE_LABELS[props.mode]) })}
             tooltip={
               <span className="flex flex-col gap-0.5">
                 <span>{gt("Group queue: {mode}", { mode: m(GROUP_MODE_LABELS[props.mode]) })}</span>
+                {props.oldestFirst ? <span>{gt("Oldest first")}</span> : null}
                 <span className="text-muted-foreground">
                   {gt("Press {shortcut} to toggle", { shortcut: "g p" })}
                 </span>
@@ -85,7 +98,7 @@ export function SidebarGroupModeMenu(props: {
           />
         }
       >
-        <ModeIcon className={cn("size-4", isGrouped && "text-sidebar-foreground")} />
+        <ModeIcon className={cn("size-4", isActive && "text-sidebar-foreground")} />
       </MenuTrigger>
       <MenuPopup align="start">
         <MenuGroup>
@@ -165,6 +178,7 @@ export function SidebarGroupModeMenu(props: {
               >
                 <T>Auto-collapse Done</T>
               </MenuCheckboxItem>
+              {oldestFirstSwitch}
               {props.mode === "project" ? (
                 <MenuCheckboxItem
                   variant="switch"
@@ -180,7 +194,10 @@ export function SidebarGroupModeMenu(props: {
         ) : (
           <>
             <MenuSeparator />
-            <MenuGroup>{workingShelfSwitch}</MenuGroup>
+            <MenuGroup>
+              {oldestFirstSwitch}
+              {workingShelfSwitch}
+            </MenuGroup>
           </>
         )}
       </MenuPopup>

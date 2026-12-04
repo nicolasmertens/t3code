@@ -180,7 +180,8 @@ export function HomeRouteScreen() {
             customized:
               selectedEnvironmentId !== null ||
               selectedProjectKey !== null ||
-              grouping.groupMode !== "project",
+              grouping.groupMode !== "project" ||
+              grouping.oldestFirst,
             items: buildHomeListFilterMenuItems(
               {
                 environments,
@@ -195,11 +196,13 @@ export function HomeRouteScreen() {
                   autoCollapseDone: grouping.autoCollapseDone,
                   multilineRows: grouping.multilineRows,
                   workingShelfEnabled: grouping.workingShelfEnabled,
+                  oldestFirst: grouping.oldestFirst,
                   onGroupModeChange: grouping.setGroupMode,
                   onUrgencyOrderChange: grouping.setUrgencyOrder,
                   onAutoCollapseDoneChange: grouping.setAutoCollapseDone,
                   onMultilineRowsChange: grouping.setMultilineRows,
                   onWorkingShelfEnabledChange: grouping.setWorkingShelfEnabled,
+                  onOldestFirstChange: grouping.setOldestFirst,
                   onExpandAllGroups: grouping.clearAllCollapsedGroups,
                 },
               },

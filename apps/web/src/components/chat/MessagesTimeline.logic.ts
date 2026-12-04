@@ -1565,6 +1565,7 @@ function workShownAsFinalAnswerOnly(
   return (
     (item?.type === "approval_request" &&
       pendingApprovalRequestIds?.has(item.requestId) === true) ||
+    (item?.type === "system_notice" && item.sideChatOutcome !== undefined) ||
     work.questionAnswer !== undefined ||
     timelineEntryIsCompaction(entry) ||
     timelineEntryStartsResponse(entry) ||

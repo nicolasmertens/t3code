@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  EventId,
   MessageId,
   NonNegativeInt,
   ProjectId,
@@ -23,6 +24,7 @@ import * as Stream from "effect/Stream";
 
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as EffectWorker from "./EffectWorker.ts";
+import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
@@ -397,13 +399,18 @@ it.effect(
         yield* Fiber.join(runningNoticeWatch);
 
         const midParent = yield* orchestrator.getThreadProjection(parentThreadId);
+        const midParentAssistant = midParent.turnItems.find(
+          (item) => item.type === "assistant_message" && item.runId === parentTurn1.runId,
+        );
+        assert.isDefined(midParentAssistant);
         const runningNotice = midParent.turnItems.find(
           (item) =>
             item.id === `turn-item:side-chat-outcome:${reportingOkId}:${reportingOkTurn.runId}`,
         );
         assert.isDefined(runningNotice);
-        if (runningNotice?.type === "system_notice") {
-          assert.isNull(runningNotice.runId);
+        if (runningNotice?.type === "system_notice" && midParentAssistant) {
+          assert.equal(runningNotice.runId, parentTurn1.runId);
+          assert.isAbove(runningNotice.ordinal, midParentAssistant.ordinal);
           assert.equal(runningNotice.status, "running");
           assert.deepEqual(runningNotice.sideChatOutcome, {
             sideChatThreadId: reportingOkId,
@@ -411,6 +418,20 @@ it.effect(
             actionLabel: "Send update to Noel",
             status: "running",
           });
+          const midVisibleIds = midParent.visibleTurnItems.map((row) => row.item.id);
+          assert.isAbove(
+            midVisibleIds.indexOf(runningNotice.id),
+            midVisibleIds.indexOf(midParentAssistant.id),
+          );
+          const midWindow = yield* orchestrator.getThreadSnapshotWindow(parentThreadId, {
+            rowLimit: 77,
+            userTurnLimit: 10,
+          });
+          const midWindowIds = midWindow.projection.visibleTurnItems.map((row) => row.item.id);
+          assert.isAbove(
+            midWindowIds.indexOf(runningNotice.id),
+            midWindowIds.indexOf(midParentAssistant.id),
+          );
         }
 
         // Complete reportingOk -> updates parent notice in-place and adds ready side_chat_outcome handoff.
@@ -470,6 +491,16 @@ it.effect(
         });
 
         const parentAfterChildren = yield* orchestrator.getThreadProjection(parentThreadId);
+        const afterParentAssistant = parentAfterChildren.turnItems.find(
+          (item) => item.type === "assistant_message" && item.runId === parentTurn1.runId,
+        );
+        assert.isDefined(afterParentAssistant);
+        const afterVisibleIds = parentAfterChildren.visibleTurnItems.map((row) => row.item.id);
+        const afterWindow = yield* orchestrator.getThreadSnapshotWindow(parentThreadId, {
+          rowLimit: 77,
+          userTurnLimit: 10,
+        });
+        const afterWindowIds = afterWindow.projection.visibleTurnItems.map((row) => row.item.id);
         const notices = parentAfterChildren.turnItems.filter(
           (item) => item.type === "system_notice",
         );
@@ -481,12 +512,25 @@ it.effect(
             item.sideChatOutcome?.sideChatThreadId === reportingOkId,
         );
         assert.isDefined(okNotice);
-        if (okNotice?.type === "system_notice" && runningNotice?.type === "system_notice") {
+        if (
+          okNotice?.type === "system_notice" &&
+          runningNotice?.type === "system_notice" &&
+          afterParentAssistant
+        ) {
+          assert.equal(okNotice.runId, parentTurn1.runId);
           assert.equal(okNotice.ordinal, runningNotice.ordinal);
           assert.deepEqual(okNotice.startedAt, runningNotice.startedAt);
           assert.equal(okNotice.status, "completed");
           assert.equal(okNotice.message, "Sent the status update to Noel.");
           assert.equal(okNotice.sideChatOutcome?.status, "completed");
+          assert.isAbove(
+            afterVisibleIds.indexOf(okNotice.id),
+            afterVisibleIds.indexOf(afterParentAssistant.id),
+          );
+          assert.isAbove(
+            afterWindowIds.indexOf(okNotice.id),
+            afterWindowIds.indexOf(afterParentAssistant.id),
+          );
         }
 
         const failNotice = notices.find(
@@ -495,10 +539,19 @@ it.effect(
             item.sideChatOutcome?.sideChatThreadId === reportingFailId,
         );
         assert.isDefined(failNotice);
-        if (failNotice?.type === "system_notice") {
+        if (failNotice?.type === "system_notice" && afterParentAssistant) {
+          assert.equal(failNotice.runId, parentTurn1.runId);
           assert.equal(failNotice.status, "failed");
           assert.equal(failNotice.sideChatOutcome?.status, "failed");
           assert.include(failNotice.message, "Provider turn failed.");
+          assert.isAbove(
+            afterVisibleIds.indexOf(failNotice.id),
+            afterVisibleIds.indexOf(afterParentAssistant.id),
+          );
+          assert.isAbove(
+            afterWindowIds.indexOf(failNotice.id),
+            afterWindowIds.indexOf(afterParentAssistant.id),
+          );
         }
 
         const outcomeHandoffs = parentAfterChildren.contextHandoffs.filter(
@@ -765,6 +818,336 @@ it.effect(
         Effect.provide(
           ProviderReplayHarness.layerWithRegistry(
             { name: "side-chat-outcome-fresh-context" },
+            ProviderAdapterRegistry.layerSingle(adapter),
+            { runEffectWorker: false },
+          ),
+        ),
+      );
+    }),
+);
+
+it.effect(
+  "preserves explicit action title, syncs immediately on starting, and deduplicates across restart continuations",
+  () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("side-chat-outcome-restart-dedup");
+      const { adapter, events, started } = yield* makeTestAdapter(cwd);
+
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
+          orchestrator.streamDomainEvents.pipe(
+            Stream.filter(predicate),
+            Stream.take(1),
+            Stream.runDrain,
+            Effect.forkScoped({ startImmediately: true }),
+          );
+
+        const dispatchTurn = Effect.fn("dispatchTurn")(function* (input: {
+          readonly threadId: ThreadId;
+          readonly commandId: string;
+          readonly messageId: string;
+          readonly text: string;
+          readonly titleSeed?: string;
+          readonly restartContinuationOfRunId?: OrchestrationV2DomainEvent extends never
+            ? never
+            : NonNullable<
+                Extract<
+                  Parameters<typeof orchestrator.dispatch>[0],
+                  { readonly type: "message.dispatch" }
+                >["restartContinuationOfRunId"]
+              >;
+          readonly createdBy?: "user" | "agent";
+          readonly creationSource?: "web" | "server";
+        }) {
+          const running = yield* watch(
+            (event) =>
+              event.type === "provider-turn.updated" &&
+              event.threadId === input.threadId &&
+              event.payload.status === "running",
+          );
+          yield* orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(input.commandId),
+            threadId: input.threadId,
+            messageId: MessageId.make(input.messageId),
+            text: input.text,
+            attachments: [],
+            ...(input.titleSeed === undefined ? {} : { titleSeed: input.titleSeed }),
+            ...(input.restartContinuationOfRunId === undefined
+              ? {}
+              : { restartContinuationOfRunId: input.restartContinuationOfRunId }),
+            dispatchMode: { type: "start_immediately" },
+            createdBy: input.createdBy ?? "user",
+            creationSource: input.creationSource ?? "web",
+          });
+          yield* worker.drain();
+          yield* Fiber.join(running);
+          return started.at(-1)!;
+        });
+
+        const completeSuccess = Effect.fn("completeSuccess")(function* (
+          threadId: ThreadId,
+          turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
+          assistantText: string,
+        ) {
+          const projection = yield* orchestrator.getThreadProjection(threadId);
+          const providerTurn = projection.providerTurns.find(
+            (candidate) => candidate.runAttemptId === turnInput.attemptId,
+          )!;
+          const now = yield* DateTime.now;
+          const settled = yield* watch(
+            (event) =>
+              event.type === "run.updated" &&
+              event.threadId === threadId &&
+              event.payload.id === turnInput.runId &&
+              event.payload.status === "completed",
+          );
+          const assistantDone = yield* watch(
+            (event) =>
+              event.type === "turn-item.updated" &&
+              event.threadId === threadId &&
+              event.payload.type === "assistant_message" &&
+              event.payload.status === "completed",
+          );
+          yield* Queue.offer(events, {
+            type: "turn_item.updated",
+            driver,
+            turnItem: {
+              id: TurnItemId.make(`turn-item:assistant:${turnInput.attemptId}`),
+              threadId,
+              runId: turnInput.runId,
+              nodeId: turnInput.rootNodeId,
+              providerThreadId: providerTurn.providerThreadId,
+              providerTurnId: providerTurn.id,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: NonNegativeInt.make(0),
+              status: "completed",
+              title: null,
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              type: "assistant_message",
+              messageId: MessageId.make(`message:assistant:${turnInput.attemptId}`),
+              text: assistantText,
+              streaming: false,
+            },
+          });
+          yield* Fiber.join(assistantDone);
+          yield* Queue.offer(events, {
+            type: "provider_turn.updated",
+            driver,
+            providerTurn: { ...providerTurn, status: "completed", completedAt: now },
+          });
+          yield* Queue.offer(events, {
+            type: "turn.terminal",
+            driver,
+            providerThreadId: providerTurn.providerThreadId,
+            providerTurnId: providerTurn.id,
+            runOrdinal: turnInput.runOrdinal,
+            status: "completed",
+            failure: null,
+            threadDisposition: "reusable",
+          });
+          yield* Fiber.join(settled);
+          yield* worker.drain();
+        });
+
+        const actionLabel = "Zet help@atait.com in CC en verstuur";
+        const parentThreadId = ThreadId.make("thread:pill-regression-parent");
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("cmd:create-pill-parent"),
+          threadId: parentThreadId,
+          projectId: ProjectId.make("project:side-chat-pill"),
+          title: "Email Thierry",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+          createdBy: "user",
+          creationSource: "web",
+        });
+
+        const parentTurn1 = yield* dispatchTurn({
+          threadId: parentThreadId,
+          commandId: "cmd:pill-parent-msg-1",
+          messageId: "msg:pill-parent-1",
+          text: "Prepare draft for Thierry",
+        });
+        yield* completeSuccess(parentThreadId, parentTurn1, "Draft ready. Choose an action below.");
+
+        const sideChatId = ThreadId.make("thread:pill-regression-side");
+        yield* orchestrator.dispatch({
+          type: "thread.fork",
+          commandId: CommandId.make("cmd:fork-pill-side"),
+          sourceThreadId: parentThreadId,
+          targetThreadId: sideChatId,
+          sourcePoint: { type: "latest_stable" },
+          title: actionLabel,
+          sideChat: true,
+          reportOutcomeToParent: true,
+          createdBy: "user",
+          creationSource: "web",
+        });
+
+        // Watch for parent running notice BEFORE dispatching or draining EffectWorker.
+        const runningNoticeWatch = yield* watch(
+          (event) =>
+            event.type === "turn-item.updated" &&
+            event.threadId === parentThreadId &&
+            event.payload.type === "system_notice" &&
+            event.payload.sideChatOutcome?.sideChatThreadId === sideChatId &&
+            event.payload.sideChatOutcome.status === "running",
+        );
+        const turn1RunningWatch = yield* watch(
+          (event) =>
+            event.type === "provider-turn.updated" &&
+            event.threadId === sideChatId &&
+            event.payload.status === "running",
+        );
+
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("cmd:side-pill-msg-1"),
+          threadId: sideChatId,
+          messageId: MessageId.make("msg:side-pill-1"),
+          text: "Zet help@atait.com in CC op de draft aan Thierry en verstuur.",
+          attachments: [],
+          titleSeed: actionLabel,
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+
+        // 1. Sync runs immediately on run.created (status: "starting") before worker.drain() boots provider.
+        yield* Fiber.join(runningNoticeWatch);
+        assert.lengthOf(started, 1);
+
+        const childBeforeDrain = yield* orchestrator.getThreadProjection(sideChatId);
+        assert.equal(childBeforeDrain.thread.title, actionLabel);
+        assert.isNull(childBeforeDrain.thread.titleRegeneration);
+        const run1 = childBeforeDrain.runs[0]!;
+        assert.equal(run1.status, "starting");
+
+        const parentWhileStarting = yield* orchestrator.getThreadProjection(parentThreadId);
+        const parentAssistant = parentWhileStarting.turnItems.find(
+          (item) => item.type === "assistant_message" && item.runId === parentTurn1.runId,
+        )!;
+        const startingNotice = parentWhileStarting.turnItems.find(
+          (item) => item.id === `turn-item:side-chat-outcome:${sideChatId}:${run1.id}`,
+        );
+        assert.isDefined(startingNotice);
+        if (startingNotice?.type === "system_notice") {
+          assert.equal(startingNotice.status, "running");
+          assert.equal(startingNotice.runId, parentTurn1.runId);
+          assert.isAbove(startingNotice.ordinal, parentAssistant.ordinal);
+          assert.deepEqual(startingNotice.sideChatOutcome, {
+            sideChatThreadId: sideChatId,
+            sideChatRunId: run1.id,
+            actionLabel,
+            status: "running",
+          });
+        }
+        const originalRunningOrdinal = startingNotice!.ordinal;
+
+        // Finish draining Run 1 start.
+        yield* worker.drain();
+        yield* Fiber.join(turn1RunningWatch);
+        const sideWhileRunning = yield* orchestrator.getThreadProjection(sideChatId);
+        const liveRun1 = sideWhileRunning.runs.find((run) => run.id === run1.id)!;
+        assert.equal(liveRun1.status, "running");
+
+        // 2. Simulate server restart cut on Run 1 with restart-continuation effect, then continue with Run 2.
+        const cutNow = yield* DateTime.now;
+        const cutCommandId = CommandId.make("command:runtime-reconcile:side-chat-restart");
+        yield* eventSink.writeWithEffects({
+          commandId: cutCommandId,
+          events: [
+            {
+              id: EventId.make("event:side-chat-restart-cut"),
+              type: "run.updated",
+              threadId: sideChatId,
+              runId: liveRun1.id,
+              providerInstanceId: liveRun1.providerInstanceId,
+              occurredAt: cutNow,
+              payload: {
+                ...liveRun1,
+                status: "cancelled",
+                queuePosition: null,
+                completedAt: cutNow,
+              },
+            },
+          ],
+          effects: [
+            {
+              id: `effect:restart-continuation:${liveRun1.id}`,
+              commandId: cutCommandId,
+              threadId: sideChatId,
+              request: { type: "provider-runtime.continue", sourceRunId: liveRun1.id },
+            },
+          ],
+        });
+
+        // Parent notice must still be running (not prematurely finalized as cancelled).
+        const parentMidRestart = yield* orchestrator.getThreadProjection(parentThreadId);
+        const midRestartNotices = parentMidRestart.turnItems.filter(
+          (item) => item.type === "system_notice",
+        );
+        assert.lengthOf(midRestartNotices, 1);
+        assert.equal(midRestartNotices[0]?.status, "running");
+
+        const turn2 = yield* dispatchTurn({
+          threadId: sideChatId,
+          commandId: "cmd:side-pill-continuation-2",
+          messageId: "msg:side-pill-continuation-2",
+          text: "Continue after server restart.",
+          restartContinuationOfRunId: liveRun1.id,
+          createdBy: "agent",
+          creationSource: "server",
+        });
+
+        const completedHandoffWatch = yield* watch(
+          (event) =>
+            event.type === "context-handoff.updated" &&
+            event.threadId === parentThreadId &&
+            event.payload.id === `handoff:side-chat-outcome:${sideChatId}:${run1.id}`,
+        );
+        yield* completeSuccess(sideChatId, turn2, "Sent after restart.");
+        yield* Fiber.join(completedHandoffWatch);
+
+        const parentFinal = yield* orchestrator.getThreadProjection(parentThreadId);
+        const finalNotices = parentFinal.turnItems.filter((item) => item.type === "system_notice");
+        assert.lengthOf(finalNotices, 1);
+        const finalNotice = finalNotices[0]!;
+        assert.equal(finalNotice.id, `turn-item:side-chat-outcome:${sideChatId}:${run1.id}`);
+        if (finalNotice.type === "system_notice") {
+          assert.equal(finalNotice.status, "completed");
+          assert.equal(finalNotice.message, "Sent after restart.");
+          assert.equal(finalNotice.runId, parentTurn1.runId);
+          assert.equal(finalNotice.ordinal, originalRunningOrdinal);
+          assert.deepEqual(finalNotice.sideChatOutcome, {
+            sideChatThreadId: sideChatId,
+            sideChatRunId: turn2.runId,
+            actionLabel,
+            status: "completed",
+          });
+        }
+
+        const finalHandoffs = parentFinal.contextHandoffs.filter(
+          (handoff) => handoff.strategy === "side_chat_outcome",
+        );
+        assert.lengthOf(finalHandoffs, 1);
+        assert.equal(finalHandoffs[0]?.id, `handoff:side-chat-outcome:${sideChatId}:${run1.id}`);
+        assert.include(finalHandoffs[0]?.summaryText ?? "", "Sent after restart.");
+      }).pipe(
+        Effect.provide(
+          ProviderReplayHarness.layerWithRegistry(
+            { name: "side-chat-outcome-restart-dedup" },
             ProviderAdapterRegistry.layerSingle(adapter),
             { runEffectWorker: false },
           ),

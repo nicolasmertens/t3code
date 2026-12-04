@@ -38,7 +38,63 @@ export function LabsSettingsPanel() {
         <FastWorktreeCheckoutRow />
         <AgentFeedbackRow />
       </SettingsSection>
+      <SettingsSection id="browne-experimental" title={gt("Browne experimental")}>
+        <BrowneExperimentalRow
+          searchId="browne-smart-dial"
+          setting="browneSmartDialEnabled"
+          label={gt("Smart Dial")}
+          description={gt(
+            "Four routing presets (Fast, Daily, Deep, Unfiltered) above the model list that pick a model from remaining quota and live speed. Off shows the regular model picker only. You can also switch from the picker itself.",
+          )}
+        />
+        <BrowneExperimentalRow
+          searchId="browne-auto-shackles"
+          setting="browneAutoShacklesEnabled"
+          label={gt("Automatic Shackles")}
+          description={gt(
+            "Near the context limit, hand a thread over to a fresh provider session with a compact conclusion instead of compacting. Off keeps the regular provider session and compaction.",
+          )}
+        />
+        <BrowneExperimentalRow
+          searchId="browne-fleet-providers"
+          setting="browneFleetProvidersEnabled"
+          label={gt("Fleet providers")}
+          description={gt(
+            "The Fleet providers page in the sidebar, with free health checks every 5 minutes and one small paid test call per hour for paid APIs. Off hides the page and stops all checks and test calls.",
+          )}
+        />
+      </SettingsSection>
     </SettingsPageContainer>
+  );
+}
+
+function BrowneExperimentalRow(props: {
+  readonly searchId: Parameters<ReturnType<typeof useSearchableSetting>>[0];
+  readonly setting:
+    | "browneSmartDialEnabled"
+    | "browneAutoShacklesEnabled"
+    | "browneFleetProvidersEnabled";
+  readonly label: string;
+  readonly description: string;
+}) {
+  const searchableSetting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  return (
+    <SettingsRow
+      serverScoped
+      {...searchableSetting(props.searchId)}
+      settingKeys={[props.setting]}
+      description={props.description}
+      control={
+        <ScopedSwitch
+          settingKeys={[props.setting]}
+          checked={settings[props.setting]}
+          onCheckedChange={(checked) => updateSettings({ [props.setting]: Boolean(checked) })}
+          aria-label={props.label}
+        />
+      }
+    />
   );
 }
 

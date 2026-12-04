@@ -37,12 +37,14 @@ export interface HomeListGroupingMenuOptions {
   readonly autoCollapseDone: boolean;
   readonly multilineRows: boolean;
   readonly workingShelfEnabled: boolean;
+  readonly oldestFirst: boolean;
   readonly hasDoneOnlyGroups?: boolean;
   readonly onGroupModeChange: (mode: SidebarQueueGroupMode) => void;
   readonly onUrgencyOrderChange: (enabled: boolean) => void;
   readonly onAutoCollapseDoneChange: (enabled: boolean) => void;
   readonly onMultilineRowsChange: (enabled: boolean) => void;
   readonly onWorkingShelfEnabledChange: (enabled: boolean) => void;
+  readonly onOldestFirstChange: (enabled: boolean) => void;
   readonly onExpandAllGroups?: () => void;
   readonly onCollapseDoneGroups?: () => void;
   readonly onCollapseAllGroups?: () => void;
@@ -133,6 +135,12 @@ export function buildQueueGroupingAppBarMenuItems(
           } satisfies AppBarMenuItem,
         ]
       : []),
+    {
+      id: "group-option:oldest-first",
+      title: resolve(msg("Oldest first")),
+      selected: options.oldestFirst,
+      onPress: () => options.onOldestFirstChange(!options.oldestFirst),
+    },
     {
       id: "group-option:multiline-rows",
       title: resolve(msg("Two-line rows")),

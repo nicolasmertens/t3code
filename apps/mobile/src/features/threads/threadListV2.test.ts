@@ -1845,6 +1845,131 @@ describe("Working section beta", () => {
     expect(ids(layout).slice(1)).toEqual(["finished-early", "finished-late", "asks-approval"]);
   });
 
+  it("orders active inbox threads oldest-first when oldestFirst is enabled while preserving pinned and shelves", () => {
+    const scopeAlpha = {
+      key: `${environmentId}:alpha`,
+      title: "Alpha",
+      representative: {
+        id: ProjectId.make("alpha"),
+        environmentId,
+        title: "Alpha",
+        workspaceRoot: "/workspaces/alpha",
+        repositoryIdentity: null,
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: "2026-06-01T00:00:00.000Z",
+        updatedAt: "2026-06-01T00:00:00.000Z",
+      },
+      projectRefs: [{ environmentId, projectId: ProjectId.make("alpha") }],
+      isScratch: false,
+      pinned: false,
+      archived: false,
+    };
+    const alphaOld = makeThread({
+      id: ThreadId.make("alpha-old"),
+      projectId: ProjectId.make("alpha"),
+      title: "Alpha Old",
+      createdAt: "2026-06-01T01:00:00.000Z",
+      activeOrderKey: "z-manual",
+    });
+    const alphaNew = makeThread({
+      id: ThreadId.make("alpha-new"),
+      projectId: ProjectId.make("alpha"),
+      title: "Alpha New",
+      createdAt: "2026-06-01T05:00:00.000Z",
+      activeOrderKey: "a-manual",
+    });
+    const alphaReturned = makeThread({
+      id: ThreadId.make("alpha-returned"),
+      projectId: ProjectId.make("alpha"),
+      title: "Alpha Returned",
+      createdAt: "2026-06-01T00:30:00.000Z",
+    });
+    const pinnedNew = makeThread({
+      id: ThreadId.make("pinned-new"),
+      projectId: ProjectId.make("alpha"),
+      title: "Pinned New",
+      createdAt: "2026-06-01T06:00:00.000Z",
+      pinnedAt: "2026-06-01T06:00:00.000Z",
+    });
+    const settledOld = makeThread({
+      id: ThreadId.make("settled-old"),
+      projectId: ProjectId.make("alpha"),
+      title: "Settled Old",
+      settledOverride: "settled",
+      settledAt: "2026-06-01T01:00:00.000Z",
+    });
+    const settledNew = makeThread({
+      id: ThreadId.make("settled-new"),
+      projectId: ProjectId.make("alpha"),
+      title: "Settled New",
+      settledOverride: "settled",
+      settledAt: "2026-06-01T07:00:00.000Z",
+    });
+
+    const withWorkingOn = buildThreadListV2Items({
+      threads: [alphaNew, alphaReturned, alphaOld, pinnedNew, settledOld, settledNew],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      workingShelfEnabled: true,
+      oldestFirst: true,
+      settledShelfExpanded: true,
+      inboxReturnAt: (thread) =>
+        thread.id === "alpha-returned" ? Date.parse("2026-06-01T08:00:00.000Z") : undefined,
+    });
+    expect(withWorkingOn.items.map((item) => item.thread.id)).toEqual([
+      "pinned-new",
+      "alpha-old",
+      "alpha-new",
+      "alpha-returned",
+      "settled-new",
+      "settled-old",
+    ]);
+
+    const withWorkingOff = buildThreadListV2Items({
+      threads: [alphaNew, alphaOld, pinnedNew],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      workingShelfEnabled: false,
+      oldestFirst: true,
+    });
+    expect(withWorkingOff.items.map((item) => item.thread.id)).toEqual([
+      "pinned-new",
+      "alpha-old",
+      "alpha-new",
+    ]);
+
+    const projectGrouped = buildThreadListV2ListItems({
+      items: withWorkingOn.items,
+      pendingTasks: [],
+      workingCount: withWorkingOn.workingCount,
+      settledCount: withWorkingOn.settledCount,
+      settledShelfHeaderIndex: withWorkingOn.settledShelfHeaderIndex,
+      settledShelfExpanded: true,
+      groupMode: "project",
+      projectScopes: [scopeAlpha],
+    });
+    expect(
+      projectGrouped.filter((item) => item.type === "v2-thread").map((item) => item.item.thread.id),
+    ).toEqual(["alpha-old", "alpha-new", "alpha-returned", "settled-new", "settled-old"]);
+
+    const statusGrouped = buildThreadListV2ListItems({
+      items: withWorkingOn.items,
+      pendingTasks: [],
+      workingCount: withWorkingOn.workingCount,
+      settledCount: withWorkingOn.settledCount,
+      settledShelfHeaderIndex: withWorkingOn.settledShelfHeaderIndex,
+      settledShelfExpanded: true,
+      groupMode: "status",
+      projectScopes: [scopeAlpha],
+    });
+    expect(
+      statusGrouped.filter((item) => item.type === "v2-thread").map((item) => item.item.thread.id),
+    ).toEqual(["alpha-old", "alpha-new", "alpha-returned", "settled-new", "settled-old"]);
+  });
+
   it("places the shelf after queued tasks and before snoozed and settled threads", () => {
     const layout = buildThreadListV2Items({
       threads: [

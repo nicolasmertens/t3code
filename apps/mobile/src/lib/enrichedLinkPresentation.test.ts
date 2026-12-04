@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { ComposerContextId, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import {
+  enrichedBlockActionPresentation,
   enrichedLinkVariantPattern,
   buildEnrichedModelReferences,
   enrichedModelLinkRegex,
@@ -167,6 +168,32 @@ describe("Enriched link presentation", () => {
         link: true,
       },
     ]);
+  });
+
+  it("presents t3-action links by execution state and ignores other links", () => {
+    expect(enrichedBlockActionPresentation("t3-action://run?prompt=Ship")).toEqual({
+      accent: "#0090cd",
+      icon: { kind: "chip", name: "zap" },
+      status: "idle",
+      disabled: false,
+    });
+    expect(
+      enrichedBlockActionPresentation("t3-action://run", { status: "starting", disabled: true }),
+    ).toEqual({
+      accent: "#0090cd",
+      icon: { kind: "chip", name: "zap" },
+      status: "starting",
+      disabled: true,
+    });
+    expect(
+      enrichedBlockActionPresentation("t3-action://run", { status: "started", disabled: true }),
+    ).toEqual({
+      accent: "#009f6e",
+      icon: { kind: "chip", name: "check" },
+      status: "started",
+      disabled: false,
+    });
+    expect(enrichedBlockActionPresentation("https://example.com")).toBeUndefined();
   });
 
   it("includes project chip targets for project context records", () => {

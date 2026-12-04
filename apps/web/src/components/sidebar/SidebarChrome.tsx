@@ -4,6 +4,7 @@ import {
   AudioLinesIcon,
   ChartNoAxesColumnIcon,
   SettingsIcon,
+  ZapIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
@@ -17,6 +18,7 @@ import { talkToFleetController, useTalkToFleetActive } from "../../speech/talkTo
 import { readEnvironmentScope } from "../../state/session";
 import { resolveThreadRouteTarget } from "../../threadRoutes";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+import { useAnyBrowneExperimentalEnabled } from "../../hooks/useBrowneExperimentalModes";
 import { shortcutLabelForCommand } from "../../keybindings";
 import {
   navigateHistory,
@@ -246,6 +248,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const talkToFleetLive = useTalkToFleetActive();
+  const fleetProvidersEnabled = useAnyBrowneExperimentalEnabled("browneFleetProvidersEnabled");
   const routeParams = useParams({ strict: false }) as Partial<
     Record<"environmentId" | "threadId" | "draftId", string | undefined>
   >;
@@ -297,6 +300,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/usage" });
   };
 
+  const handleFleetProvidersClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/fleet" });
+  };
+
   const handleBackClick = () => {
     closeMobileSidebar();
     void navigateToMainApp();
@@ -339,6 +347,13 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             label={gt("Usage")}
             onClick={handleUsageClick}
           />
+          {fleetProvidersEnabled ? (
+            <SidebarUtilityItem
+              icon={<ZapIcon />}
+              label={gt("Fleet providers")}
+              onClick={handleFleetProvidersClick}
+            />
+          ) : null}
           <SidebarUtilityItem
             icon={
               <AudioLinesIcon className={cn(talkToFleetLive && "text-primary animate-pulse")} />

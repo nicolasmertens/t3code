@@ -57,6 +57,7 @@ type InboxThreadInput = Pick<
 export function sortInboxThreadsByReturn<T extends InboxThreadInput>(
   threads: readonly T[],
   observedReturnAt?: (thread: T) => number | undefined,
+  options?: { readonly oldestFirst?: boolean },
 ): T[] {
   const timestamps = new Map(
     threads.map((thread) => [
@@ -70,7 +71,7 @@ export function sortInboxThreadsByReturn<T extends InboxThreadInput>(
       ),
     ]),
   );
-  return sortNewestFirst(threads, timestamps);
+  return sortByTimestamp(threads, timestamps, options?.oldestFirst === true);
 }
 
 type WorkingSortInput = Pick<
@@ -78,7 +79,10 @@ type WorkingSortInput = Pick<
   "id" | "environmentId" | "createdAt" | "latestRun" | "latestUserAuthoredMessageAt"
 >;
 
-export function sortWorkingThreadsBySend<T extends WorkingSortInput>(threads: readonly T[]): T[] {
+export function sortWorkingThreadsBySend<T extends WorkingSortInput>(
+  threads: readonly T[],
+  options?: { readonly oldestFirst?: boolean },
+): T[] {
   const timestamps = new Map(
     threads.map((thread) => [
       thread,
@@ -92,16 +96,19 @@ export function sortWorkingThreadsBySend<T extends WorkingSortInput>(threads: re
       ),
     ]),
   );
-  return sortNewestFirst(threads, timestamps);
+  return sortByTimestamp(threads, timestamps, options?.oldestFirst === true);
 }
 
-function sortNewestFirst<T extends Pick<EnvironmentThreadShell, "id" | "environmentId">>(
+function sortByTimestamp<T extends Pick<EnvironmentThreadShell, "id" | "environmentId">>(
   threads: readonly T[],
   timestamps: ReadonlyMap<T, number>,
+  oldestFirst = false,
 ): T[] {
   return [...threads].sort(
     (left, right) =>
-      timestamps.get(right)! - timestamps.get(left)! ||
+      (oldestFirst
+        ? timestamps.get(left)! - timestamps.get(right)!
+        : timestamps.get(right)! - timestamps.get(left)!) ||
       left.id.localeCompare(right.id) ||
       left.environmentId.localeCompare(right.environmentId),
   );

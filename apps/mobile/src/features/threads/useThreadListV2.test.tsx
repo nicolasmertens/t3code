@@ -362,3 +362,105 @@ it("derives project grouping, triage counts, and shelf summaries cleanly in useT
   ]);
   expect(latest.noProjectActiveThreads.map((t) => t.id)).toEqual(["t-scratch"]);
 });
+
+it("orders active threads oldest-first and disables active move availability when oldestFirst is enabled", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  using _globals = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
+  const shelfAtom = Atom.make<ReadonlyMap<EnvironmentId, OlderSettledShelfEnvironment>>(new Map());
+  vi.mocked(olderSettledThreads.shelfAtom).mockReturnValue(shelfAtom);
+  const registry = AtomRegistry.make();
+  using _registry = { [Symbol.dispose]: () => registry.dispose() };
+  const environmentId = EnvironmentId.make("environment-1");
+  const projectId = ProjectId.make("proj-1");
+  const older = presentThreadShell(
+    environmentId,
+    makeRawThreadShell({
+      id: ThreadId.make("t-older"),
+      projectId,
+      title: "Older",
+      createdAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+      updatedAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+      latestUserMessageAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+      activeOrderKey: "z",
+    }),
+  );
+  const newer = presentThreadShell(
+    environmentId,
+    makeRawThreadShell({
+      id: ThreadId.make("t-newer"),
+      projectId,
+      title: "Newer",
+      createdAt: DateTime.makeUnsafe("2026-01-02T00:00:00.000Z"),
+      updatedAt: DateTime.makeUnsafe("2026-01-02T00:00:00.000Z"),
+      latestUserMessageAt: DateTime.makeUnsafe("2026-01-02T00:00:00.000Z"),
+      activeOrderKey: "a",
+    }),
+  );
+  const environmentIds = new Set([environmentId]);
+  const baseInput: Parameters<typeof useThreadListV2>[0] = {
+    threads: [newer, older],
+    pendingTasks: [],
+    environmentId: null,
+    projectRefs: null,
+    searchQuery: "",
+    searchMatches: new Map(),
+    settlementEnvironmentIds: environmentIds,
+    snoozeEnvironmentIds: environmentIds,
+    pinReorderEnvironmentIds: environmentIds,
+    activeReorderEnvironmentIds: environmentIds,
+    queuedThreadKeys: new Set(),
+    settledLimit: 10,
+    now: "2026-01-03T00:00:00.000Z",
+    pendingOrder: null,
+    shelfPreferencesLoaded: true,
+    workingShelfEnabled: false,
+    oldestFirst: false,
+    workingShelfExpanded: false,
+    snoozedShelfExpanded: false,
+    settledShelfExpanded: false,
+    selectedThreadKey: null,
+    groupMode: "flat",
+  };
+  let latest!: ReturnType<typeof useThreadListV2>;
+  function Probe(props: { input: typeof baseInput }) {
+    latest = useThreadListV2(props.input);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+  await act(async () =>
+    root.render(
+      <RegistryContext value={registry}>
+        <Probe input={baseInput} />
+      </RegistryContext>,
+    ),
+  );
+  expect(
+    latest.items.map((item) =>
+      item.type === "v2-thread"
+        ? { id: item.item.thread.id, up: item.canMoveUp, down: item.canMoveDown }
+        : null,
+    ),
+  ).toEqual([
+    { id: "t-newer", up: false, down: true },
+    { id: "t-older", up: true, down: false },
+  ]);
+
+  await act(async () =>
+    root.render(
+      <RegistryContext value={registry}>
+        <Probe input={{ ...baseInput, oldestFirst: true }} />
+      </RegistryContext>,
+    ),
+  );
+  expect(
+    latest.items.map((item) =>
+      item.type === "v2-thread"
+        ? { id: item.item.thread.id, up: item.canMoveUp, down: item.canMoveDown }
+        : null,
+    ),
+  ).toEqual([
+    { id: "t-older", up: false, down: false },
+    { id: "t-newer", up: false, down: false },
+  ]);
+});

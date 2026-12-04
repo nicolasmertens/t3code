@@ -29,11 +29,18 @@ function makeUiState(overrides: Partial<UiState> = {}): UiState {
     sidebarGroupMode: null,
     sidebarUrgencyOrder: true,
     sidebarAutoCollapseDone: false,
+    sidebarOldestFirst: false,
     sidebarQueuePreferencesSyncedAt: null,
     sidebarStatusGroupExpandedById: {},
     sidebarShelfFolderExpandedById: {},
     projectTagsByKey: {},
     projectTagAutoRules: [],
+    projectBundleOrder: [],
+    projectBundleStyles: {},
+    projectStandaloneOrder: [],
+    projectBundleMemberOrders: {},
+    projectEmptyBundles: [],
+    projectBundleExpandedByTag: {},
     projectTagSettingsSyncedAt: null,
     sidebarProjectScopeActiveOnly: false,
     sidebarThreadTagFilter: null,
@@ -159,11 +166,18 @@ describe("parsePersistedState", () => {
       sidebarGroupMode: null,
       sidebarUrgencyOrder: true,
       sidebarAutoCollapseDone: false,
+      sidebarOldestFirst: false,
       sidebarQueuePreferencesSyncedAt: null,
       sidebarStatusGroupExpandedById: {},
       sidebarShelfFolderExpandedById: {},
       projectTagsByKey: {},
       projectTagAutoRules: [],
+      projectBundleOrder: [],
+      projectBundleStyles: {},
+      projectStandaloneOrder: [],
+      projectBundleMemberOrders: {},
+      projectEmptyBundles: [],
+      projectBundleExpandedByTag: {},
       projectTagSettingsSyncedAt: null,
       sidebarProjectScopeActiveOnly: false,
       sidebarThreadTagFilter: null,
@@ -258,11 +272,18 @@ describe("uiStateStore persistence", () => {
       sidebarGroupMode: null,
       sidebarUrgencyOrder: true,
       sidebarAutoCollapseDone: false,
+      sidebarOldestFirst: false,
       sidebarQueuePreferencesSyncedAt: null,
       sidebarStatusGroupExpandedById: {},
       sidebarShelfFolderExpandedById: {},
       projectTagsByKey: {},
       projectTagAutoRules: [],
+      projectBundleOrder: [],
+      projectBundleStyles: {},
+      projectStandaloneOrder: [],
+      projectBundleMemberOrders: {},
+      projectEmptyBundles: [],
+      projectBundleExpandedByTag: {},
       projectTagSettingsSyncedAt: null,
       sidebarProjectScopeActiveOnly: false,
       pullRequestMergeMethod: "merge",
@@ -298,6 +319,29 @@ describe("uiStateStore persistence", () => {
         projectTagAutoRules: [{ tag: "Mubo", kind: "title_prefix", value: "Mubo" }],
         projectTagSettingsSyncedAt: "2026-11-28T15:00:00.000Z",
         sidebarProjectScopeActiveOnly: true,
+      });
+
+      useUiStateStore.getState().setProjectTagSettings({
+        tagsByProjectKey: { "env:mubo": ["Mubo"] },
+        autoRules: [],
+        bundleOrder: ["Mubo", "Fleet"],
+        bundleStyles: { mubo: { color: "purple", icon: "box" } },
+        projectOrder: ["env:other-1", "env:other-2"],
+        bundleMemberOrders: { mubo: ["env:mubo"] },
+        emptyBundles: ["Temp View"],
+      });
+      useUiStateStore.getState().setProjectBundleExpanded("Mubo", true);
+      persistState(useUiStateStore.getState());
+      const persisted2 = JSON.parse(
+        localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}",
+      ) as PersistedUiState;
+      expect(parsePersistedState(persisted2)).toMatchObject({
+        projectBundleOrder: ["Mubo", "Fleet"],
+        projectBundleStyles: { mubo: { color: "purple", icon: "box" } },
+        projectStandaloneOrder: ["env:other-1", "env:other-2"],
+        projectBundleMemberOrders: { mubo: ["env:mubo"] },
+        projectEmptyBundles: ["Temp View"],
+        projectBundleExpandedByTag: { mubo: true },
       });
     } finally {
       useUiStateStore.setState(prev, true);
@@ -375,6 +419,7 @@ describe("uiStateStore persistence", () => {
       });
 
       useUiStateStore.getState().setSidebarQueuePreferencesSyncedAt("2026-11-26T12:00:00.000Z");
+      useUiStateStore.getState().setSidebarOldestFirst(true);
       persistState(useUiStateStore.getState());
       const syncedPersisted = JSON.parse(
         localStorageStub.getItem(PERSISTED_STATE_KEY) ?? "{}",
@@ -382,6 +427,7 @@ describe("uiStateStore persistence", () => {
       expect(parsePersistedState(syncedPersisted).sidebarQueuePreferencesSyncedAt).toBe(
         "2026-11-26T12:00:00.000Z",
       );
+      expect(parsePersistedState(syncedPersisted).sidebarOldestFirst).toBe(true);
     } finally {
       useUiStateStore.setState(prev, true);
     }

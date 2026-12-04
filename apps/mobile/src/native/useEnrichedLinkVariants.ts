@@ -4,15 +4,22 @@ import {
   assistantCitationLabel,
   parseAssistantCitationHref,
 } from "@t3tools/shared/assistantCitations";
-import { Image } from "react-native";
+import { parseBlockActionHref } from "@t3tools/shared/blockActions";
+import { Image, StyleSheet } from "react-native";
 import type { LinkPillContent, MarkdownStyle } from "react-native-enriched-markdown";
 import type { ComposerContextRecord } from "@t3tools/contracts";
+import type { MobileBlockActionStatus } from "../lib/blockActionLinks";
 import { contextChipAccent, contextChipPresentation } from "../lib/composerChipPresentation";
 import { CONTEXT_CHIP_ICON_SOURCES } from "../lib/contextChipIcons.generated";
 import { FONT_FAMILIES } from "../lib/fontFamilies";
 import { contextChipIconSource } from "../lib/contextChipIconSource";
 import { markdownFileIconSource } from "../lib/markdownFileIcons";
 import { markdownLinkIcon } from "../lib/markdownLinkIcons";
+import {
+  isDarkThemeColor,
+  themeColorWithAlpha,
+  type MobileThemeVariables,
+} from "../lib/mobileTheme";
 import { useUniwindTheme } from "../lib/useUniwindTheme";
 import { resolveMarkdownFileIcon, resolveMarkdownLinkPresentation } from "../lib/markdownLinks";
 import type {
@@ -20,6 +27,7 @@ import type {
   SelectableMarkdownTextProps,
 } from "./SelectableMarkdownText.types";
 import {
+  enrichedBlockActionPresentation,
   enrichedContextLinkPresentation,
   enrichedLinkVariantPattern,
   enrichedModelReference,
@@ -63,9 +71,40 @@ export function withChipIcon(
     : customization;
 }
 
+export function buildBlockActionLinkCustomization(
+  href: string,
+  theme: MobileThemeVariables,
+  textColor: string,
+  options?: {
+    readonly status?: MobileBlockActionStatus;
+    readonly disabled?: boolean;
+  },
+): MarkdownLinkCustomization | undefined {
+  const action = enrichedBlockActionPresentation(href, options);
+  if (!action) return undefined;
+  const baseForeground = contextChipAccent(action.accent, theme, textColor) ?? textColor;
+  const foreground = action.disabled ? themeColorWithAlpha(baseForeground, 0.55) : baseForeground;
+  const darkSurface = isDarkThemeColor(theme["--color-thread-canvas"]);
+  return {
+    color: foreground,
+    iconTintColor: foreground,
+    icon: contextChipIconSource(action.icon),
+    chip: { accent: action.accent, tintsIcon: true },
+    pill: {
+      backgroundColor: themeColorWithAlpha(baseForeground, darkSurface ? 0.14 : 0.09),
+      borderColor: themeColorWithAlpha(baseForeground, darkSurface ? 0.34 : 0.26),
+      borderWidth: StyleSheet.hairlineWidth,
+      borderRadius: 999,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+    },
+  };
+}
+
 function presentation(
   url: string,
   props: Pick<SelectableMarkdownTextProps, "linkCustomization" | "skills" | "models" | "textStyle">,
+  theme: MobileThemeVariables,
 ): MarkdownLinkCustomization | undefined {
   const custom = props.linkCustomization?.(url);
   if (custom) return custom;
@@ -96,6 +135,11 @@ function presentation(
         tintsIcon: icon.tintsIcon,
       },
     };
+  }
+  if (parseBlockActionHref(url)) {
+    return buildBlockActionLinkCustomization(url, theme, props.textStyle.color, {
+      disabled: true,
+    });
   }
   const link = resolveMarkdownLinkPresentation(url);
   if (link.kind === "file")
@@ -132,11 +176,11 @@ export function useEnrichedLinkVariants(
             color: textStyle.fileTextColor,
             icon: markdownFileIconSource(resolveMarkdownFileIcon(label)),
           }
-        : presentation(url, { linkCustomization, skills, models, textStyle });
+        : presentation(url, { linkCustomization, skills, models, textStyle }, theme);
       if (value) byUrl.set(url, value);
     }
     return byUrl;
-  }, [urls, linkCustomization, skills, models, textStyle, fileHrefs, fileEmbedLabel]);
+  }, [urls, linkCustomization, skills, models, textStyle, fileHrefs, fileEmbedLabel, theme]);
   const chipForegrounds = useMemo(
     () =>
       new Map(
@@ -154,20 +198,21 @@ export function useEnrichedLinkVariants(
       Object.fromEntries(
         [...links].map(([url, link]) => {
           const chipForeground = chipForegrounds.get(url);
+          const foreground = link.color ?? chipForeground;
           return [
             enrichedLinkVariantPattern(url),
             {
               pill: {
-                borderColor: "transparent",
-                borderWidth: 0,
-                borderRadius: 6,
-                paddingHorizontal: 5,
-                paddingVertical: 2,
+                borderColor: link.pill?.borderColor ?? "transparent",
+                borderWidth: link.pill?.borderWidth ?? 0,
+                borderRadius: link.pill?.borderRadius ?? 6,
+                paddingHorizontal: link.pill?.paddingHorizontal ?? 5,
+                paddingVertical: link.pill?.paddingVertical ?? 2,
               },
               fontFamily: chipForeground ? FONT_FAMILIES.medium : textStyle.fontFamily,
-              color: chipForeground ?? link.color ?? textStyle.fileTextColor,
+              color: foreground ?? textStyle.fileTextColor,
               underline: false,
-              backgroundColor: "transparent",
+              backgroundColor: link.pill?.backgroundColor ?? "transparent",
             },
           ];
         }),
@@ -182,7 +227,8 @@ export function useEnrichedLinkVariants(
           {
             label: link.label,
             iconUri: link.icon ? Image.resolveAssetSource(link.icon)?.uri : undefined,
-            iconTintColor: link.chip?.tintsIcon ? chipForegrounds.get(url) : link.iconTintColor,
+            iconTintColor:
+              link.iconTintColor ?? (link.chip?.tintsIcon ? chipForegrounds.get(url) : undefined),
           },
         ]),
       ),

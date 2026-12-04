@@ -337,6 +337,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     pendingOrder,
     shelfPreferencesLoaded,
     workingShelfEnabled,
+    oldestFirst: grouping.oldestFirst,
     workingShelfExpanded,
     waitingOnShelfExpanded,
     snoozedShelfExpanded,
@@ -434,6 +435,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     listEnvironments,
     threadSearchMatchByKey,
     workingShelfEnabled,
+    oldestFirst: grouping.oldestFirst,
   };
   useThreadJumpShortcuts(listItems, handleSelectThread, props.onOpenPendingTask);
   const sidebarItemsAreEqual = (previous: SidebarListItem, item: SidebarListItem): boolean => {
@@ -608,7 +610,9 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             reorderSupported={
               item.item.pinned
                 ? pinReorderEnvironmentIds.has(thread.environmentId)
-                : !workingShelfEnabled && activeReorderEnvironmentIds.has(thread.environmentId)
+                : !workingShelfEnabled &&
+                  !grouping.oldestFirst &&
+                  activeReorderEnvironmentIds.has(thread.environmentId)
             }
             canMoveUp={item.canMoveUp}
             canMoveDown={item.canMoveDown}
@@ -696,7 +700,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         customized:
           options.selectedEnvironmentId !== null ||
           selectedProjectKey !== null ||
-          grouping.groupMode !== "project",
+          grouping.groupMode !== "project" ||
+          grouping.oldestFirst,
         items: buildHomeListFilterMenuItems(
           {
             environments,

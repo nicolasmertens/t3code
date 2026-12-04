@@ -21,10 +21,17 @@ import {
 } from "./ThreadMarkdownVideo";
 import { useMarkdownImageSource } from "../../native/useMarkdownImageSource";
 import {
+  buildBlockActionLinkCustomization,
   enrichedContextLinkCustomization,
   enrichedThreadLinkCustomization,
   withChipIcon,
 } from "../../native/useEnrichedLinkVariants";
+import {
+  blockActionStateKey,
+  buildMobileBlockActionRequest,
+  type MobileBlockActionStatus,
+} from "../../lib/blockActionLinks";
+import type { RunMobileBlockActionInput } from "../../state/use-thread-composer-state";
 import {
   enrichedSkillInstructionsPath,
   enrichedSkillReference,
@@ -84,6 +91,7 @@ import {
 } from "@t3tools/contracts";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
+import { parseBlockActionHref } from "@t3tools/shared/blockActions";
 import { hasThreadLinks, hostedThreadLink, parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { PROMPT_LINK_MAX_PROMPT_LENGTH } from "@t3tools/shared/promptLinks";
 import {
@@ -189,6 +197,7 @@ import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
 import { splitMarkdownDetails } from "../../lib/markdownDetails";
 import { markdownReferenceDefinitions, withReferenceDefinitions } from "../../lib/markdownDocument";
 import { hasWideMarkdownBlock } from "../../lib/wideMarkdownBlocks";
+import type { SelectableMarkdownTextProps } from "../../native/SelectableMarkdownText.types";
 import {
   SelectableMarkdownText,
   type MarkdownFileContextMenu,
@@ -414,6 +423,7 @@ export interface ThreadFeedProps {
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   readonly onCiteAssistantText?: (citation: AssistantCitation) => void;
+  readonly onRunBlockAction?: ((action: RunMobileBlockActionInput) => Promise<boolean>) | undefined;
 }
 
 function isLatestTurnUserFeedRow(entry: GroupedThreadFeedRow): boolean {
@@ -1231,12 +1241,24 @@ function ThreadMediaVisibility(props: {
 type MarkdownLinkReply = Pick<OrchestrationV2ProjectedTurnItem, "sourceThreadId" | "sourceItemId">;
 
 interface MarkdownLinkHandlers {
-  readonly onLinkPress: (href: string, reply?: MarkdownLinkReply) => void;
-  readonly fileContextMenu: (href: string) => MarkdownFileContextMenu | undefined;
+  readonly onLinkPress: (
+    href: string,
+    reply?: MarkdownLinkReply,
+    label?: string,
+    isStreaming?: boolean,
+  ) => void;
+  readonly fileContextMenu: (
+    href: string,
+    reply?: MarkdownLinkReply,
+    label?: string,
+    isStreaming?: boolean,
+  ) => MarkdownFileContextMenu | undefined;
   readonly onFileContextMenuAction: (
     href: string,
     actionId: string,
     reply?: MarkdownLinkReply,
+    label?: string,
+    isStreaming?: boolean,
   ) => void;
   /** `withGallery` pages the image through its message's images; the feed's viewer sits outside that scope. */
   readonly onImagePress?: (
@@ -1245,8 +1267,24 @@ interface MarkdownLinkHandlers {
   ) => void;
   readonly resolveImageSource?: MarkdownImageSourceResolver;
   readonly fileEmbedLabel?: (href: string, standalone: boolean) => string | null;
-  readonly linkCustomization?: (href: string) => MarkdownLinkCustomization | undefined;
+  readonly linkCustomization?: (
+    href: string,
+    reply?: MarkdownLinkReply,
+    isStreaming?: boolean,
+  ) => MarkdownLinkCustomization | undefined;
 }
+
+type NativeMarkdownLinkHandlers = Pick<
+  SelectableMarkdownTextProps,
+  | "onLinkPress"
+  | "fileContextMenu"
+  | "onFileContextMenuAction"
+  | "resolveImageSource"
+  | "fileEmbedLabel"
+  | "linkCustomization"
+> & {
+  readonly onImagePress?: (href: string) => void;
+};
 
 interface MarkdownStyleSets {
   readonly user: MarkdownStyleSet;
@@ -1321,6 +1359,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   readonly markdownStyles: MarkdownStyleSet;
   readonly linkHandlers: MarkdownLinkHandlers;
   readonly reply?: MarkdownLinkReply | undefined;
+  readonly isStreaming?: boolean | undefined;
   readonly onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
   readonly renderImage: MarkdownImageRenderer;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill> | undefined;
@@ -1351,14 +1390,27 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   const threadIcons = useThreadChipIcons(props.environmentId, liveMarkdown);
   const withGallery = useFilePreviewGallery();
   const onImagePress = props.linkHandlers.onImagePress;
-  const linkHandlers: MarkdownLinkHandlers = {
-    ...props.linkHandlers,
+  const linkHandlers: NativeMarkdownLinkHandlers = {
+    resolveImageSource: props.linkHandlers.resolveImageSource,
+    fileEmbedLabel: props.linkHandlers.fileEmbedLabel,
     ...(onImagePress ? { onImagePress: (href: string) => onImagePress(href, withGallery) } : {}),
-    onLinkPress: (href) => props.linkHandlers.onLinkPress(href, props.reply),
-    onFileContextMenuAction: (href, actionId) =>
-      props.linkHandlers.onFileContextMenuAction(href, actionId, props.reply),
+    onLinkPress: (href, label) =>
+      props.linkHandlers.onLinkPress(href, props.reply, label, props.isStreaming),
+    fileContextMenu: (href, label) =>
+      props.linkHandlers.fileContextMenu(href, props.reply, label, props.isStreaming),
+    onFileContextMenuAction: (href, actionId, label) =>
+      props.linkHandlers.onFileContextMenuAction(
+        href,
+        actionId,
+        props.reply,
+        label,
+        props.isStreaming,
+      ),
     linkCustomization: (href) =>
-      withChipIcon(props.linkHandlers.linkCustomization?.(href), threadIcons.get(href)),
+      withChipIcon(
+        props.linkHandlers.linkCustomization?.(href, props.reply, props.isStreaming),
+        threadIcons.get(href),
+      ),
   };
 
   return (
@@ -1434,7 +1486,7 @@ function AssistantMarkdownBlocks(props: {
   /** The reply's reference definitions, passed down by the enclosing fold. */
   readonly definitions?: ReadonlyArray<string> | undefined;
   readonly markdownStyles: MarkdownStyleSet;
-  readonly linkHandlers: MarkdownLinkHandlers;
+  readonly linkHandlers: NativeMarkdownLinkHandlers;
   readonly onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
   readonly renderImage: MarkdownImageRenderer;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill> | undefined;
@@ -2681,6 +2733,7 @@ function renderFeedEntry(
               markdownStyles={styles}
               linkHandlers={props.markdownLinkHandlers}
               reply={message.projectedItem}
+              isStreaming={Boolean(message.streaming)}
               onUseArtifactTemplate={props.onUseArtifactTemplate}
               renderImage={props.renderMarkdownImage}
               skills={props.skills}
@@ -2772,9 +2825,9 @@ function UserMessageContent(props: UserMessageContentProps) {
     const label = available ? ref.label : gt("{label} (unavailable)", { label: ref.label });
     return `[${label}](t3-context://v1/${ref.kind}/${ref.contextId})`;
   });
-  const onLinkPress = (href: string) => {
+  const onLinkPress = (href: string, label?: string) => {
     const reference = parseComposerContextHref(href);
-    if (!reference) return props.linkHandlers.onLinkPress?.(href);
+    if (!reference) return props.linkHandlers.onLinkPress?.(href, undefined, label, true);
     const record = props.context?.records.find(
       (record) => record.contextId === reference.contextId,
     );
@@ -2809,11 +2862,12 @@ function UserMessageContent(props: UserMessageContentProps) {
         {...props}
         text={text}
         linkHandlers={{
-          ...props.linkHandlers,
+          resolveImageSource: props.linkHandlers.resolveImageSource,
+          fileEmbedLabel: props.linkHandlers.fileEmbedLabel,
           onLinkPress,
-          fileContextMenu: (href) => {
+          fileContextMenu: (href, label) => {
             const reference = parseComposerContextHref(href);
-            if (!reference) return props.linkHandlers.fileContextMenu(href);
+            if (!reference) return props.linkHandlers.fileContextMenu(href, undefined, label, true);
             const record = props.context?.records.find(
               (item) => item.contextId === reference.contextId,
             );
@@ -2825,10 +2879,18 @@ function UserMessageContent(props: UserMessageContentProps) {
               ],
             };
           },
-          onFileContextMenuAction: (href, actionId) => {
+          onFileContextMenuAction: (href, actionId, label) => {
             const reference = parseComposerContextHref(href);
-            if (!reference) return props.linkHandlers.onFileContextMenuAction(href, actionId);
-            if (actionId === "open-context") return onLinkPress(href);
+            if (!reference) {
+              return props.linkHandlers.onFileContextMenuAction(
+                href,
+                actionId,
+                undefined,
+                label,
+                true,
+              );
+            }
+            if (actionId === "open-context") return onLinkPress(href, label);
             const record = props.context?.records.find(
               (item) => item.contextId === reference.contextId,
             );
@@ -2853,7 +2915,7 @@ function UserMessageContent(props: UserMessageContentProps) {
           linkCustomization: (href) =>
             withChipIcon(
               enrichedContextLinkCustomization(href, props.context?.records ?? []) ??
-                props.linkHandlers.linkCustomization?.(href),
+                props.linkHandlers.linkCustomization?.(href, undefined, true),
               threadIcons.get(href),
             ),
         }}
@@ -2871,7 +2933,11 @@ function UserMessageContent(props: UserMessageContentProps) {
   );
 }
 
-function UserMessageMarkdownContent(props: UserMessageContentProps) {
+function UserMessageMarkdownContent(
+  props: Omit<UserMessageContentProps, "linkHandlers"> & {
+    readonly linkHandlers: NativeMarkdownLinkHandlers;
+  },
+) {
   const text = props.text;
   const models = useModelMentions(props.environmentId, text);
   const messages = useMessages();
@@ -3085,12 +3151,27 @@ function DisclosureRow(props: {
 // A thread switch remounts the feed. Starting from the last split pane's size lays rows out once,
 // instead of at width 0 and again when the new feed's own layout reports the same width.
 let lastSplitViewport: { windowWidth: number; width: number; height: number } | null = null;
+const EMPTY_BLOCK_ACTION_STATES: Record<string, Exclude<MobileBlockActionStatus, "idle">> = {};
 
 export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const gt = useGT();
   const m = useMessages();
   const formatMessageTime = useMessageTimeFormatter();
   const { listRef, onIsAtEndChange, onHeaderMaterialVisibilityChange } = props;
+  const feedThreadKey = scopedThreadKey(props.environmentId, props.threadId);
+  const [blockActionStatesByThread, setBlockActionStatesByThread] = useState<
+    Record<string, Record<string, Exclude<MobileBlockActionStatus, "idle">>>
+  >({});
+  const blockActionStates = blockActionStatesByThread[feedThreadKey] ?? EMPTY_BLOCK_ACTION_STATES;
+  const blockActionStatesRef = useRef(blockActionStatesByThread);
+  const mountedRef = useRef(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- guards async completion callbacks after unmount
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const workflowOpening = useWorkflowOpening(props.detailRef);
   const guestShare = useThreadGuestShare(props.detailRef);
   const deviceType = useDeviceType();
@@ -3357,12 +3438,77 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     };
     return lookup().catch(() => relativePath);
   };
+  const updateBlockActionState = (
+    threadKey: string,
+    key: string,
+    nextStatus: Exclude<MobileBlockActionStatus, "idle"> | null,
+  ) => {
+    const currentThreadStates = blockActionStatesRef.current[threadKey] ?? {};
+    let nextThreadStates: Record<string, Exclude<MobileBlockActionStatus, "idle">>;
+    if (nextStatus === null) {
+      const { [key]: _removed, ...rest } = currentThreadStates;
+      nextThreadStates = rest;
+    } else {
+      nextThreadStates = { ...currentThreadStates, [key]: nextStatus };
+    }
+    const nextByThread = { ...blockActionStatesRef.current, [threadKey]: nextThreadStates };
+    blockActionStatesRef.current = nextByThread;
+    if (mountedRef.current) {
+      setBlockActionStatesByThread(nextByThread);
+    }
+  };
+  const blockActionStatus = (href: string, reply?: MarkdownLinkReply): MobileBlockActionStatus => {
+    const key = blockActionStateKey(href, reply?.sourceItemId);
+    return blockActionStates[key] ?? "idle";
+  };
+  const runBlockAction = (
+    href: string,
+    reply?: MarkdownLinkReply,
+    label?: string,
+    isStreaming?: boolean,
+  ): boolean => {
+    const action = buildMobileBlockActionRequest({ href, label });
+    if (action === null) return false;
+    if (isStreaming || !props.onRunBlockAction) return true;
+    const targetThreadKey = feedThreadKey;
+    const key = blockActionStateKey(href, reply?.sourceItemId);
+    const current = blockActionStatesRef.current[targetThreadKey]?.[key];
+    if (current === "starting" || current === "started") return true;
+
+    updateBlockActionState(targetThreadKey, key, "starting");
+    void Haptics.selectionAsync();
+    void Promise.resolve(
+      props.onRunBlockAction({
+        label: action.label,
+        title: action.title,
+        prompt: action.prompt,
+      }),
+    )
+      .then(
+        (ok) => ok,
+        () => false,
+      )
+      .then((ok) => {
+        if (!mountedRef.current) return;
+        updateBlockActionState(targetThreadKey, key, ok ? "started" : null);
+        if (ok) {
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }
+      });
+    return true;
+  };
   const onMarkdownLinkPress = (
     href: string,
     imageEmbed = false,
     reply?: MarkdownLinkReply,
     withGallery?: (source: FilePreviewSource) => FilePreviewSource,
+    label?: string,
+    isStreaming?: boolean,
   ) => {
+    if (parseBlockActionHref(href)) {
+      runBlockAction(href, reply, label, isStreaming);
+      return;
+    }
     markdownLinkRequest.current?.abort();
     const request = new AbortController();
     markdownLinkRequest.current = request;
@@ -3474,11 +3620,41 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         },
         standalone,
       ),
-    onLinkPress: (href, reply) => onMarkdownLinkPress(href, false, reply),
-    linkCustomization: enrichedThreadLinkCustomization,
+    onLinkPress: (href, reply, label, isStreaming) =>
+      onMarkdownLinkPress(href, false, reply, undefined, label, isStreaming),
+    linkCustomization: (href, reply, isStreaming) => {
+      if (parseBlockActionHref(href)) {
+        const status = blockActionStatus(href, reply);
+        return buildBlockActionLinkCustomization(href, theme, theme["--color-md-body"], {
+          status,
+          disabled: Boolean(isStreaming) || !props.onRunBlockAction || status === "starting",
+        });
+      }
+      return enrichedThreadLinkCustomization(href);
+    },
     onImagePress: (href, withGallery) => onMarkdownLinkPress(href, true, undefined, withGallery),
     resolveImageSource,
-    fileContextMenu: (href) => {
+    fileContextMenu: (href, reply, label, isStreaming) => {
+      const action = buildMobileBlockActionRequest({ href, label });
+      if (action) {
+        const status = blockActionStatus(href, reply);
+        return {
+          title: action.label,
+          actions: [
+            {
+              id: "run-block-action",
+              title:
+                status === "started"
+                  ? gt("Started in background")
+                  : status === "starting"
+                    ? gt("Starting…")
+                    : gt("Run in background"),
+              disabled: Boolean(isStreaming) || !props.onRunBlockAction || status !== "idle",
+            },
+            { id: "copy-block-action", title: gt("Copy action prompt") },
+          ],
+        };
+      }
       const skill = enrichedSkillReference(href, props.skills);
       if (skill) {
         return {
@@ -3518,7 +3694,16 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       const target = resolveFileChipTarget(href, props.workspaceRoot);
       return target ? fileChipMenu(target) : undefined;
     },
-    onFileContextMenuAction: (href, actionId, reply) => {
+    onFileContextMenuAction: (href, actionId, reply, label, isStreaming) => {
+      const action = buildMobileBlockActionRequest({ href, label });
+      if (action) {
+        if (actionId === "run-block-action") {
+          runBlockAction(href, reply, label, isStreaming);
+        } else if (actionId === "copy-block-action") {
+          copyTextWithHaptic(action.copyText);
+        }
+        return;
+      }
       const skill = enrichedSkillReference(href, props.skills);
       if (skill) {
         const instructionsPath = enrichedSkillInstructionsPath(skill);
@@ -3752,6 +3937,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     contentWidth,
     skills: props.skills,
     workflowOpening,
+    blockActionStates,
+    hasBlockActionRunner: props.onRunBlockAction !== undefined,
   };
   const reportHeaderMaterialVisibility = (visible: boolean) => {
     if (headerMaterialVisibleRef.current === visible) {
@@ -3760,7 +3947,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     headerMaterialVisibleRef.current = visible;
     onHeaderMaterialVisibilityChange?.(visible);
   };
-  const feedThreadKey = scopedThreadKey(props.environmentId, props.threadId);
   const [loadedListKey, setLoadedListKey] = useState<string | null>(null);
   const [landedListKey, setLandedListKey] = useState<string | null>(null);
   const landingFallback = useRef<ReturnType<typeof setTimeout> | null>(null);

@@ -5,16 +5,23 @@ import {
   applySuggestedProjectTagBundles,
   collectProjectTagSummaries,
   collectUntaggedProjectKeys,
+  createBundlePlaceholderName,
+  mergeProjectsIntoNewBundle,
+  moveProjectTag,
   normalizeProjectTag,
   normalizeProjectTags,
   projectMatchesScopeSearchQuery,
+  removeProjectFromAllTags,
   removeTagFromProjectSettings,
+  renameTagInProjectSettings,
+  reorderStringList,
   resolveActiveProjectTag,
   resolveActiveProjectTags,
   resolveEffectiveProjectTags,
   resolveExcludedProjectKeys,
   resolveExcludedProjectTags,
   resolveRemoteProjectTagSettingsUpdate,
+  sortTagSummariesWithEmptyBundles,
   suggestProjectTagBundles,
   threadMatchesAnyProjectTag,
   type ProjectTagCandidate,
@@ -391,5 +398,122 @@ describe("inverse tag exclusion helpers", () => {
     expect(
       resolveExcludedProjectKeys(sampleProjects, applied.tagsByProjectKey, applied.autoRules, []),
     ).toEqual(new Set());
+  });
+});
+
+describe("kanban bundle layout & multi-bundle helpers", () => {
+  it("reorders string lists before and after targets cleanly", () => {
+    expect(reorderStringList(["a", "b", "c"], "c", "a", "before")).toEqual(["c", "a", "b"]);
+    expect(reorderStringList(["a", "b", "c"], "a", "b", "after")).toEqual(["b", "a", "c"]);
+    expect(reorderStringList(["a", "b"], "b", "b", "before")).toEqual(["a", "b"]);
+  });
+
+  it("generates unique placeholder bundle names", () => {
+    expect(createBundlePlaceholderName(["Step48", "Fleet"])).toBe("New Bundle");
+    expect(createBundlePlaceholderName(["new bundle", "New Bundle 2"])).toBe("New Bundle 3");
+  });
+
+  it("renames tags across projects, rules, bundleOrder, styles, memberOrders, and emptyBundles", () => {
+    const renamed = renameTagInProjectSettings({
+      oldTag: "Mubo",
+      newTag: "Toys",
+      tagsByProjectKey: {
+        mubo: ["Mubo", "Prio"],
+        "mubo-games": ["Mubo"],
+      },
+      autoRules: [{ tag: "Mubo", kind: "title_prefix", value: "Mubo" }],
+      bundleOrder: ["Mubo", "Fleet"],
+      bundleStyles: { mubo: { color: "purple", icon: "box" } },
+      bundleMemberOrders: { mubo: ["mubo-games", "mubo"] },
+      emptyBundles: ["Mubo"],
+    });
+    expect(renamed.tagsByProjectKey.mubo).toEqual(["Toys", "Prio"]);
+    expect(renamed.autoRules).toEqual([{ tag: "Toys", kind: "title_prefix", value: "Mubo" }]);
+    expect(renamed.bundleOrder).toEqual(["Toys", "Fleet"]);
+    expect(renamed.bundleStyles).toEqual({ toys: { color: "purple", icon: "box" } });
+    expect(renamed.bundleMemberOrders).toEqual({ toys: ["mubo-games", "mubo"] });
+    expect(renamed.emptyBundles).toEqual(["Toys"]);
+  });
+
+  it("removes a project from all tags without stripping sibling projects via auto-rules", () => {
+    const applied = applySuggestedProjectTagBundles({
+      suggestions: suggestProjectTagBundles(sampleProjects, {}, []),
+      tagsByProjectKey: { "mrtns-gs21": ["Prio"] },
+      autoRules: [],
+    });
+    const cleared = removeProjectFromAllTags({
+      projectKey: "mrtns-gs21",
+      projects: sampleProjects,
+      tagsByProjectKey: applied.tagsByProjectKey,
+      autoRules: applied.autoRules,
+    });
+    expect(
+      resolveEffectiveProjectTags(
+        sampleProjects.find((p) => p.projectKey === "mrtns-gs21")!,
+        cleared.tagsByProjectKey,
+        cleared.autoRules,
+      ),
+    ).toEqual([]);
+    expect(
+      resolveEffectiveProjectTags(
+        sampleProjects.find((p) => p.projectKey === "mrtns-bbb532")!,
+        cleared.tagsByProjectKey,
+        cleared.autoRules,
+      ),
+    ).toEqual(["MRTNS"]);
+  });
+
+  it("supports move vs copy (multi-bundle), merge into new bundle, and ordered empty bundles", () => {
+    const moved = moveProjectTag({
+      projectKey: "mubo-games",
+      sourceTag: "Mubo",
+      targetTag: "Fleet",
+      copy: false,
+      projects: sampleProjects,
+      tagsByProjectKey: { "mubo-games": ["Mubo"] },
+      autoRules: [],
+      bundleMemberOrders: { mubo: ["mubo", "mubo-games"], fleet: ["t3-code"] },
+      emptyBundles: ["Fleet"],
+    });
+    expect(moved.tagsByProjectKey["mubo-games"]).toEqual(["Fleet"]);
+    expect(moved.bundleMemberOrders.mubo).toEqual(["mubo"]);
+    expect(moved.bundleMemberOrders.fleet).toEqual(["t3-code", "mubo-games"]);
+    expect(moved.emptyBundles).toEqual([]);
+
+    const copied = moveProjectTag({
+      projectKey: "mubo-games",
+      sourceTag: "Fleet",
+      targetTag: "Mubo",
+      copy: true,
+      projects: sampleProjects,
+      tagsByProjectKey: moved.tagsByProjectKey,
+      autoRules: [],
+      bundleMemberOrders: moved.bundleMemberOrders,
+      emptyBundles: [],
+    });
+    expect(copied.tagsByProjectKey["mubo-games"]).toEqual(["Fleet", "Mubo"]);
+
+    const merged = mergeProjectsIntoNewBundle({
+      draggedProjectKey: "humble-tools",
+      targetProjectKey: "humble-search",
+      currentBundleOrder: ["Fleet", "Mubo"],
+      existingTags: ["Fleet", "Mubo"],
+      tagsByProjectKey: copied.tagsByProjectKey,
+      autoRules: [],
+    });
+    expect(merged.newTag).toBe("New Bundle");
+    expect(merged.bundleOrder).toEqual(["New Bundle", "Fleet", "Mubo"]);
+    expect(merged.bundleMemberOrders["new bundle"]).toEqual(["humble-search", "humble-tools"]);
+
+    const summaries = sortTagSummariesWithEmptyBundles(
+      [{ tag: "Fleet", projectKeys: ["a", "b"], count: 2 }],
+      ["Empty View", "Fleet"],
+      ["Empty View"],
+      { fleet: ["b", "a"] },
+    );
+    expect(summaries).toEqual([
+      { tag: "Empty View", projectKeys: [], count: 0 },
+      { tag: "Fleet", projectKeys: ["b", "a"], count: 2 },
+    ]);
   });
 });

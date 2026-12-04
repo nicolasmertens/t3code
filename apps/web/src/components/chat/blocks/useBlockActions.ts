@@ -29,6 +29,7 @@ import { waitForThreadShell } from "~/state/entities";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
+import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import type { SideChatMessage, SideChatOpenOptions } from "../useSideChat";
 import type { CapturedBlockCitation } from "./blockTargeting";
 export interface BlockInlineActionInput {
@@ -123,6 +124,10 @@ function deriveActionTitle(text: string, fallback = "Background action"): string
   const end = 59;
   const last = base.charCodeAt(end - 1);
   return `${base.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end)}…`;
+}
+
+function hasMeaningfulCitationText(text: string): boolean {
+  return /[\p{L}\p{N}]/u.test(text);
 }
 
 export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions {
@@ -287,22 +292,32 @@ export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions 
     onOpenVoice();
   });
 
-  const onRunInBackground = useStableCallback((captured: CapturedBlockCitation) => {
+  const onRunInBackground = useStableCallback(async (captured: CapturedBlockCitation) => {
     if (!sideChatAvailable || sideChatDisabledReason !== null) {
-      return Promise.resolve(false);
+      return false;
     }
     const titleSeed = deriveActionTitle(captured.copyText);
     const citationText = formatAssistantCitationForComposer(captured.citation);
     const text = `${citationText}\n\nCarry out the action proposed in this block and report the outcome concisely.`;
-    return onOpenSideChat(
+    const started = await onOpenSideChat(
       { text, attachments: [], titleSeed },
       { openPanel: false, reportOutcomeToParent: true, titleOverride: titleSeed },
     );
+    if (started) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title: gt("Started in background"),
+          description: titleSeed,
+        }),
+      );
+    }
+    return started;
   });
 
-  const onRunInlineAction = useStableCallback((action: BlockInlineActionInput) => {
+  const onRunInlineAction = useStableCallback(async (action: BlockInlineActionInput) => {
     if (!sideChatAvailable || sideChatDisabledReason !== null) {
-      return Promise.resolve(false);
+      return false;
     }
     const label = action.label.trim() || "Background action";
     const titleOverride = deriveActionTitle(label);
@@ -310,13 +325,24 @@ export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions 
     const instruction =
       trimmedPrompt ||
       `Carry out "${label}" based on the context above and report the outcome concisely.`;
-    const text = action.captured
-      ? `${formatAssistantCitationForComposer(action.captured.citation)}\n\n${instruction}`
-      : instruction;
-    return onOpenSideChat(
+    const text =
+      action.captured && hasMeaningfulCitationText(action.captured.citation.text)
+        ? `${formatAssistantCitationForComposer(action.captured.citation)}\n\n${instruction}`
+        : instruction;
+    const started = await onOpenSideChat(
       { text, attachments: [], titleSeed: titleOverride },
       { openPanel: false, reportOutcomeToParent: true, titleOverride },
     );
+    if (started) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "info",
+          title: gt("Started in background"),
+          description: titleOverride,
+        }),
+      );
+    }
+    return started;
   });
 
   const fallbackForkRunAvailable = resolveLatestStableForkRunId(runs) !== null;

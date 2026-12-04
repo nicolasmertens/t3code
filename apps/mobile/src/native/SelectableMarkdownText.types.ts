@@ -68,6 +68,14 @@ export interface MarkdownLinkCustomization {
   readonly label?: string;
   readonly icon?: import("react-native").ImageSourcePropType;
   readonly chip?: { readonly accent?: string; readonly tintsIcon: boolean };
+  readonly pill?: {
+    readonly backgroundColor?: string;
+    readonly borderColor?: string;
+    readonly borderWidth?: number;
+    readonly borderRadius?: number;
+    readonly paddingHorizontal?: number;
+    readonly paddingVertical?: number;
+  };
 }
 
 export interface SelectableMarkdownTextProps {
@@ -76,10 +84,10 @@ export interface SelectableMarkdownTextProps {
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly models?: ReadonlyArray<SelectableMarkdownModel>;
   readonly preserveSoftBreaks?: boolean;
-  readonly onLinkPress?: (href: string) => void;
+  readonly onLinkPress?: (href: string, label?: string) => void;
   readonly onCiteText?: (text: string) => void;
-  readonly fileContextMenu?: (href: string) => MarkdownFileContextMenu | undefined;
-  readonly onFileContextMenuAction?: (href: string, actionId: string) => void;
+  readonly fileContextMenu?: (href: string, label?: string) => MarkdownFileContextMenu | undefined;
+  readonly onFileContextMenuAction?: (href: string, actionId: string, label?: string) => void;
   readonly linkCustomization?: (href: string) => MarkdownLinkCustomization | undefined;
   readonly contextClipboardFragment?: string;
   readonly renderImage?: MarkdownImageRenderer;

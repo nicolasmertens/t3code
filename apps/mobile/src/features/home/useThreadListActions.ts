@@ -127,6 +127,7 @@ function useThreadActionExecutor(
     thread: EnvironmentThreadShell,
     onStarted?: () => void,
     restoreUnsettledAt?: string | null,
+    options?: { readonly animateDismissal?: boolean },
   ) => {
     if (!checkThreadOperationPermission(thread, actionFailureTitle(action))) return false;
     const key = scopedThreadKey(thread.environmentId, thread.id);
@@ -162,34 +163,34 @@ function useThreadActionExecutor(
       }
       if (action === "unsettle") ThreadUndo.invalidate("settle", key);
       onStarted?.();
-      const result = await withThreadDismissal(
-        key,
-        async () =>
-          action === "unsettle"
-            ? // reason "user" pins the thread active: auto-settle stays
-              // suppressed until real activity clears the pin server-side.
-              await unsettleMutation({
-                environmentId: thread.environmentId,
-                input: {
-                  threadId: thread.id,
-                  reason: "user",
-                  ...(restoreUnsettledAt === undefined ? {} : { restoreUnsettledAt }),
-                },
-              })
-            : await (
-                action === "settle"
-                  ? settleMutation
-                  : action === "archive"
-                    ? archiveMutation
-                    : action === "unarchive"
-                      ? unarchiveMutation
-                      : deleteMutation
-              )({
-                environmentId: thread.environmentId,
-                input: { threadId: thread.id },
-              }),
-        (result) => result._tag === "Success",
-      );
+      const runCommand = async () =>
+        action === "unsettle"
+          ? // reason "user" pins the thread active: auto-settle stays
+            // suppressed until real activity clears the pin server-side.
+            await unsettleMutation({
+              environmentId: thread.environmentId,
+              input: {
+                threadId: thread.id,
+                reason: "user",
+                ...(restoreUnsettledAt === undefined ? {} : { restoreUnsettledAt }),
+              },
+            })
+          : await (
+              action === "settle"
+                ? settleMutation
+                : action === "archive"
+                  ? archiveMutation
+                  : action === "unarchive"
+                    ? unarchiveMutation
+                    : deleteMutation
+            )({
+              environmentId: thread.environmentId,
+              input: { threadId: thread.id },
+            });
+      const result =
+        options?.animateDismissal === false
+          ? await runCommand()
+          : await withThreadDismissal(key, runCommand, (result) => result._tag === "Success");
       if (result._tag === "Failure") {
         Dialog.alert(actionFailureTitle(action), actionFailureMessage(action, result.cause));
         return false;
@@ -237,7 +238,10 @@ function confirmThreadDeletion(
 export function useThreadListActions(): {
   readonly archiveThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly confirmDeleteThread: (thread: EnvironmentThreadShell) => void;
-  readonly settleThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
+  readonly settleThread: (
+    thread: EnvironmentThreadShell,
+    options?: { readonly animateDismissal?: boolean },
+  ) => Promise<boolean>;
   readonly snoozeThread: (thread: EnvironmentThreadShell, snoozedUntil: string) => Promise<boolean>;
   readonly unsnoozeThread: (thread: EnvironmentThreadShell) => Promise<boolean>;
   readonly waitOnThread: (
@@ -374,16 +378,25 @@ export function useThreadListActions(): {
         }
       },
     });
-  const settleThread = async (thread: EnvironmentThreadShell) => {
+  const settleThread = async (
+    thread: EnvironmentThreadShell,
+    options?: { readonly animateDismissal?: boolean },
+  ) => {
     const key = scopedThreadKey(thread.environmentId, thread.id);
     const plan = ThreadUndo.planThreadUndo("settle", thread);
     let claim: ReturnType<typeof ThreadUndo.begin> | undefined;
-    const succeeded = await executeAction("settle", thread, () => {
-      ThreadUndo.invalidate("pin", key);
-      ThreadUndo.invalidate("snooze", key);
-      ThreadUndo.invalidate("waitOn", key);
-      claim = ThreadUndo.begin("settle", key);
-    });
+    const succeeded = await executeAction(
+      "settle",
+      thread,
+      () => {
+        ThreadUndo.invalidate("pin", key);
+        ThreadUndo.invalidate("snooze", key);
+        ThreadUndo.invalidate("waitOn", key);
+        claim = ThreadUndo.begin("settle", key);
+      },
+      undefined,
+      options,
+    );
     if (claim) {
       if (succeeded) offerUndo(thread, "Settled", claim, plan);
       else claim.finish();
@@ -976,7 +989,7 @@ export function useThreadListActions(): {
   return {
     archiveThread: (thread) => archiveThread(liveThread(thread)),
     confirmDeleteThread: (thread) => confirmDeleteThread(liveThread(thread)),
-    settleThread: (thread) => settleThread(liveThread(thread)),
+    settleThread: (thread, options) => settleThread(liveThread(thread), options),
     snoozeThread: (thread, snoozedUntil) => snoozeThread(liveThread(thread), snoozedUntil),
     unsnoozeThread: (thread) => unsnoozeThread(liveThread(thread)),
     waitOnThread: (thread, reason) => waitOnThread(liveThread(thread), reason),

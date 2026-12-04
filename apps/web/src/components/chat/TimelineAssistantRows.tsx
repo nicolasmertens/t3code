@@ -117,6 +117,7 @@ export function SentMessageTimelineRow({
           headingLevelOffset={MESSAGE_HEADING_LEVEL}
           onUseArtifactTemplate={ctx.onUseArtifactTemplate}
           onRunShellCommand={ctx.onRunShellCommand}
+          onRunBlockAction={ctx.onRunBlockAction}
           onImageExpand={ctx.onImageExpand}
         />
       </AssistantCitationSource>

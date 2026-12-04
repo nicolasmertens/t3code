@@ -65,6 +65,7 @@ export function useThreadListV2(input: {
   readonly pendingOrder: LayoutInput["pendingOrder"];
   readonly shelfPreferencesLoaded: boolean;
   readonly workingShelfEnabled: boolean;
+  readonly oldestFirst?: boolean;
   readonly workingShelfExpanded: boolean;
   readonly waitingOnShelfExpanded?: boolean;
   readonly snoozedShelfExpanded: boolean;
@@ -83,6 +84,7 @@ export function useThreadListV2(input: {
   readonly canOrganizeNoProject?: boolean;
 }) {
   const { threads, workingShelfEnabled } = input;
+  const oldestFirst = input.oldestFirst === true;
   const layoutTime = useMemo(
     () => threadListV2LayoutTime({ threads, now: input.now, searchQuery: input.searchQuery }),
     [threads, input.now, input.searchQuery],
@@ -120,7 +122,7 @@ export function useThreadListV2(input: {
       });
     return new Map([
       ...sectionAvailability("pinned"),
-      ...(workingShelfEnabled ? [] : sectionAvailability("active")),
+      ...(workingShelfEnabled || oldestFirst ? [] : sectionAvailability("active")),
     ]);
   }, [
     threads,
@@ -133,6 +135,7 @@ export function useThreadListV2(input: {
     input.waitingOnEnvironmentIds,
     input.queuedThreadKeys,
     workingShelfEnabled,
+    oldestFirst,
   ]);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const scopes = useMemo(
@@ -169,6 +172,7 @@ export function useThreadListV2(input: {
         settledLimit: input.settledLimit,
         now: layoutTime,
         workingShelfEnabled,
+        oldestFirst,
         workingShelfExpanded: input.workingShelfExpanded,
         inboxReturnAt: inbox.returnedAt,
         isWorking: inbox.isWorking,
@@ -205,6 +209,7 @@ export function useThreadListV2(input: {
       input.settledLimit,
       layoutTime,
       workingShelfEnabled,
+      oldestFirst,
       input.workingShelfExpanded,
       inbox.returnedAt,
       inbox.isWorking,

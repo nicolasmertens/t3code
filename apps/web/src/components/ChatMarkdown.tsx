@@ -1555,6 +1555,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
         <BlockActionPill
           label={label}
           prompt={blockAction.prompt ?? undefined}
+          threadRef={threadRef}
           isStreaming={isStreaming}
           onRunBlockAction={onRunBlockAction}
         />

@@ -35,7 +35,7 @@ import {
   ProviderOptionSelections,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
-import { ProjectScript, type ProjectMutation } from "./project.ts";
+import { ProjectIconColor, ProjectScript, type ProjectMutation } from "./project.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
 import {
@@ -96,6 +96,7 @@ export const SidebarQueuePreferences = Schema.Struct({
   urgencyOrder: Schema.optionalKey(Schema.Boolean),
   autoCollapseDone: Schema.optionalKey(Schema.Boolean),
   workingShelfEnabled: Schema.optionalKey(Schema.Boolean),
+  oldestFirst: Schema.optionalKey(Schema.Boolean),
   updatedAt: Schema.optionalKey(Schema.String),
 });
 export type SidebarQueuePreferences = typeof SidebarQueuePreferences.Type;
@@ -114,11 +115,22 @@ export const ProjectTagAutoRule = Schema.Struct({
 });
 export type ProjectTagAutoRule = typeof ProjectTagAutoRule.Type;
 
+export const ProjectBundleStyle = Schema.Struct({
+  color: Schema.optionalKey(ProjectIconColor),
+  icon: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type ProjectBundleStyle = typeof ProjectBundleStyle.Type;
+
 export const ProjectTagSettings = Schema.Struct({
   tagsByProjectKey: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.Array(TrimmedNonEmptyString)),
   ),
   autoRules: Schema.optionalKey(Schema.Array(ProjectTagAutoRule)),
+  bundleOrder: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+  bundleStyles: Schema.optionalKey(Schema.Record(Schema.String, ProjectBundleStyle)),
+  projectOrder: Schema.optionalKey(Schema.Array(Schema.String)),
+  bundleMemberOrders: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+  emptyBundles: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   updatedAt: Schema.optionalKey(Schema.String),
 });
 export type ProjectTagSettings = typeof ProjectTagSettings.Type;
@@ -1542,6 +1554,14 @@ export const ServerSettings = Schema.Struct({
   linkedEnvironmentsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Beta: durable workflows from the workflows folder of the T3 home. Off runs none of them. */
   workflowsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Browne experimental: Smart Dial above the model list. Off = regular model picker only. */
+  browneSmartDialEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Browne experimental: automatic Shackle rollover to a fresh provider session near the context limit. */
+  browneAutoShacklesEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Browne experimental: Fleet providers page, 5-minute health checks and hourly paid test calls. */
+  browneFleetProvidersEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
   /** Beta: Claude and Codex predict the next prompt after completed turns. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
@@ -1982,6 +2002,9 @@ export const ServerSettingsPatch = Schema.Struct({
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
   linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
+  browneSmartDialEnabled: Schema.optionalKey(Schema.Boolean),
+  browneAutoShacklesEnabled: Schema.optionalKey(Schema.Boolean),
+  browneFleetProvidersEnabled: Schema.optionalKey(Schema.Boolean),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
   backgroundActivity: Schema.optionalKey(
     Schema.Struct({
