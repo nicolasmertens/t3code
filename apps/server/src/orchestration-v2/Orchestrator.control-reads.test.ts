@@ -48,6 +48,7 @@ import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
@@ -73,6 +74,7 @@ const layerDatabase = SqlitePersistence.layerMemory;
 const layerTest = Layer.mergeAll(
   layerDatabase,
   ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+  ProjectStore.layer.pipe(Layer.provide(layerDatabase)),
   EffectOutbox.layer.pipe(Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "control-reads" },
@@ -3381,5 +3383,169 @@ it.effect(
       const cleared = yield* projections.getThread(threadId);
       assert.isNull(cleared.waitingOnAt);
       assert.isNull(cleared.waitingOnReason);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "thread.background.set toggles background mode and auto-promotes on client reply, pin, and project move",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const projects = yield* ProjectStore.ProjectStoreV2;
+      const nowIso = DateTime.formatIso(yield* DateTime.now);
+      const sourceProjectId = ProjectId.make("project:bg-source");
+      const targetProjectId = ProjectId.make("project:bg-target");
+      for (const [projectId, title, workspaceRoot] of [
+        [sourceProjectId, "No project", "/tmp/bg-source"],
+        [targetProjectId, "Target", "/tmp/bg-target"],
+      ] as const) {
+        yield* projects.apply({
+          sequence: 0,
+          eventId: EventId.make(`seed:${projectId}`),
+          aggregateKind: "project",
+          aggregateId: projectId,
+          occurredAt: nowIso,
+          commandId: null,
+          causationEventId: null,
+          correlationId: null,
+          metadata: {},
+          type: "project.created",
+          payload: {
+            projectId,
+            title,
+            workspaceRoot,
+            defaultModelSelection: null,
+            scripts: [],
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          },
+        });
+      }
+
+      const threadId = ThreadId.make("thread:background-controls");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-bg-thread"),
+        threadId,
+        projectId: sourceProjectId,
+        title: "Email task",
+        background: true,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "server",
+      });
+      const initial = yield* projections.getThread(threadId);
+      assert.equal(initial.background, true);
+      assert.equal((yield* projections.getThreadShell(threadId))?.background, true);
+
+      // Settle while clean, hide back in background, then promote via explicit thread.background.set(false) -> also unsettles.
+      yield* orchestrator.dispatch({
+        type: "thread.settle",
+        commandId: CommandId.make("bg-settle-1"),
+        threadId,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.background.set",
+        commandId: CommandId.make("bg-hide-again"),
+        threadId,
+        background: true,
+      });
+      assert.equal((yield* projections.getThread(threadId)).background, true);
+
+      yield* orchestrator.dispatch({
+        type: "thread.background.set",
+        commandId: CommandId.make("bg-promote-explicit"),
+        threadId,
+        background: false,
+      });
+      const promotedExplicit = yield* projections.getThread(threadId);
+      assert.equal(promotedExplicit.background, false);
+      assert.equal(promotedExplicit.settledOverride, "active");
+
+      // Hide again, then pin -> clears background.
+      yield* orchestrator.dispatch({
+        type: "thread.background.set",
+        commandId: CommandId.make("bg-hide-before-pin"),
+        threadId,
+        background: true,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.pin",
+        commandId: CommandId.make("bg-pin"),
+        threadId,
+      });
+      const afterPin = yield* projections.getThread(threadId);
+      assert.equal(afterPin.background, false);
+      assert.isNotNull(afterPin.pinnedAt);
+
+      // Hide again (clears pin), then move to project -> clears background.
+      yield* orchestrator.dispatch({
+        type: "thread.background.set",
+        commandId: CommandId.make("bg-hide-before-move"),
+        threadId,
+        background: true,
+      });
+      const hiddenBeforeMove = yield* projections.getThread(threadId);
+      assert.equal(hiddenBeforeMove.background, true);
+      assert.isNull(hiddenBeforeMove.pinnedAt);
+
+      yield* orchestrator.dispatch({
+        type: "thread.project.move",
+        commandId: CommandId.make("bg-move-project"),
+        threadId,
+        projectId: targetProjectId,
+      });
+      const afterMove = yield* projections.getThread(threadId);
+      assert.equal(afterMove.projectId, targetProjectId);
+      assert.equal(afterMove.background, false);
+
+      // Server-originated follow-ups keep a background thread in background; client replies promote it.
+      const replyThreadId = ThreadId.make("thread:background-reply-promote");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-bg-reply-thread"),
+        threadId: replyThreadId,
+        projectId: sourceProjectId,
+        title: "Email follow-up",
+        background: true,
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "server",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("bg-server-followup"),
+        threadId: replyThreadId,
+        messageId: MessageId.make("msg-bg-server"),
+        text: "Follow-up from Godwit",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "server",
+      });
+      assert.equal((yield* projections.getThread(replyThreadId)).background, true);
+
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("bg-web-reply"),
+        threadId: replyThreadId,
+        messageId: MessageId.make("msg-bg-web"),
+        text: "Continuing this in Browne",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      assert.equal((yield* projections.getThread(replyThreadId)).background, false);
+      assert.equal((yield* projections.getThreadShell(replyThreadId))?.background, undefined);
     }).pipe(Effect.provide(layerTest)),
 );

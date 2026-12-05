@@ -2305,4 +2305,56 @@ describe("Waiting On sidebar logic", () => {
     expect(cleared.waitingOnAt).toBeNull();
     expect(cleared.waitingOnReason).toBeNull();
   });
+
+  it("hides quiet background threads by default, surfaces ones needing attention, and reveals them on #email filter or explicit toggle", () => {
+    const projectId = ProjectId.make("project:inbox");
+    const visibleThread = makeThread({
+      id: ThreadId.make("visible"),
+      projectId,
+      tags: ["email"],
+    });
+    const quietBackground = makeThread({
+      id: ThreadId.make("bg-quiet"),
+      projectId,
+      tags: ["email"],
+      background: true,
+    });
+    const approvalBackground = makeThread({
+      id: ThreadId.make("bg-approval"),
+      projectId,
+      tags: ["email"],
+      background: true,
+      hasPendingApprovals: true,
+    });
+    const failedBackground = makeThread({
+      id: ThreadId.make("bg-failed"),
+      projectId,
+      tags: ["email"],
+      background: true,
+      latestRun: {
+        ...makeLatestRun(),
+        runId: RunId.make("run:bg-failed"),
+        status: "failed",
+      },
+    });
+    const all = [visibleThread, quietBackground, approvalBackground, failedBackground];
+
+    expect(filterSidebarV2VisibleThreads(all, null, new Set()).map((t) => t.id)).toEqual([
+      visibleThread.id,
+      approvalBackground.id,
+      failedBackground.id,
+    ]);
+
+    expect(
+      filterSidebarV2VisibleThreads(all, null, new Set(), { threadTagFilter: "email" }).map(
+        (t) => t.id,
+      ),
+    ).toEqual([visibleThread.id, quietBackground.id, approvalBackground.id, failedBackground.id]);
+
+    expect(
+      filterSidebarV2VisibleThreads(all, null, new Set(), { showBackgroundThreads: true }).map(
+        (t) => t.id,
+      ),
+    ).toEqual([visibleThread.id, quietBackground.id, approvalBackground.id, failedBackground.id]);
+  });
 });

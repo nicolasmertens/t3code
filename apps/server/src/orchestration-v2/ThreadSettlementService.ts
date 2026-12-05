@@ -410,7 +410,9 @@ export const make = Effect.gen(function* () {
     // Merge events resweep all candidates because unlinked threads settle through branch lookup.
     const candidates = threads.filter(
       (thread) =>
-        (automaticSettlementEnabled || thread.lineage.relationshipToParent === "subagent") &&
+        (automaticSettlementEnabled ||
+          thread.lineage.relationshipToParent === "subagent" ||
+          thread.background === true) &&
         isAutoSettlementCandidate(thread, nowMs),
     );
 
@@ -421,6 +423,18 @@ export const make = Effect.gen(function* () {
           if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return null;
           // The store returns a subagent only once its parent is done, so it
           // settles with the parent and never runs its own lookup.
+          const uuid = yield* random.uuidV4();
+          yield* orchestrator.dispatch({
+            type: "thread.auto-settle",
+            commandId: CommandId.make(`server:auto-settle:${thread.id}:${uuid}`),
+            threadId: thread.id,
+            snapshotAt: thread.updatedAt,
+          });
+          return null;
+        }
+        if (thread.background === true) {
+          if (thread.status !== "completed") return null;
+          if (yield* terminals.hasActiveSubprocess({ threadId: thread.id })) return null;
           const uuid = yield* random.uuidV4();
           yield* orchestrator.dispatch({
             type: "thread.auto-settle",
@@ -474,7 +488,9 @@ export const make = Effect.gen(function* () {
     const lookupCandidates = (yield* Effect.forEach(
       candidates,
       (thread) => {
-        if (thread.lineage.relationshipToParent === "subagent") return settleThread(thread, null);
+        if (thread.lineage.relationshipToParent === "subagent" || thread.background === true) {
+          return settleThread(thread, null);
+        }
         const projectSettings = resolveProjectSettings(settings, thread.projectId).settings;
         // Skip no-op decisions; actual settlement still reads fresh settings before dispatch.
         const settledAt = resolveAutoSettlementAt({
@@ -887,6 +903,8 @@ export const make = Effect.gen(function* () {
     switch (event.type) {
       case "thread.settled":
         return cleanUpSettledThread(event.threadId).pipe(Effect.andThen(enqueueFullSweep()));
+      case "thread.background-updated":
+        return event.payload.background === true ? enqueueThread(event.threadId) : Effect.void;
       case "thread.archived":
       case "thread.deleted":
         return enqueueFullSweep();

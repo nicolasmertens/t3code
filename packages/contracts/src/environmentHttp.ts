@@ -83,7 +83,12 @@ import {
 } from "./orchestrationV2.ts";
 import { Project, ProjectMutation, ProjectSnapshot } from "./project.ts";
 import { PrepareDiscussEmailsInput, PrepareDiscussEmailsResult } from "./discussEmails.ts";
-import { BringEmailInput, BringEmailResult } from "./bringEmail.ts";
+import {
+  BringEmailInput,
+  BringEmailResult,
+  EmailThreadStatusQuery,
+  EmailThreadStatusResult,
+} from "./bringEmail.ts";
 import { BringResearchInput, BringResearchResult } from "./bringResearch.ts";
 import {
   ConditionWatchCreateInput,
@@ -1155,6 +1160,14 @@ class EnvironmentFleetPanelHttpApi extends HttpApiGroup.make("fleetPanel")
       payload: BringResearchInput,
       success: BringResearchResult,
       error: [...EnvironmentScopedOperationErrors, EnvironmentRequestInvalidError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.get("emailThread", "/api/fleet/email-thread", {
+      headers: OptionalBearerHeaders,
+      query: EmailThreadStatusQuery,
+      success: EmailThreadStatusResult,
+      error: EnvironmentScopedOperationErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(

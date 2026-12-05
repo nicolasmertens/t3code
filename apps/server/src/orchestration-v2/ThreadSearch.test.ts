@@ -75,6 +75,8 @@ const thread = (
     readonly sideChatOf?: ThreadId;
     readonly title?: string;
     readonly settledAt?: DateTime.Utc;
+    readonly background?: boolean;
+    readonly tags?: ReadonlyArray<string>;
     readonly linkedPullRequest?: ThreadLinkedPullRequest;
     readonly branchPullRequest?: ThreadLinkedPullRequest;
   } = {},
@@ -119,6 +121,8 @@ const thread = (
     archivedAt: overrides.archivedAt ?? null,
     settledOverride: overrides.settledAt === undefined ? null : "settled",
     settledAt: overrides.settledAt ?? null,
+    ...(overrides.background === undefined ? {} : { background: overrides.background }),
+    ...(overrides.tags === undefined ? {} : { tags: overrides.tags }),
     lastVisitedAt: null,
     deletedAt: overrides.deletedAt ?? null,
   },
@@ -1532,4 +1536,51 @@ it.effect("searches on the reader worker while the writer is busy", () =>
       );
     }).pipe(Effect.provide(layerFile));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "always finds auto-settled background #email threads in search, searchThreads, and older settled search",
+  () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const project = ProjectId.make("project:search-background-email");
+      const bgThreadId = ThreadId.make("thread:background-email-settled");
+      yield* createProject(project);
+      yield* Effect.forEach(
+        [
+          thread(bgThreadId, project, {
+            title: "Vendor invoice follow-up",
+            background: true,
+            tags: ["email"],
+            settledAt: at(2),
+          }),
+          message(
+            bgThreadId,
+            "bg-email-msg",
+            "user",
+            "Please verify the invoicing schedule with finance",
+            { minute: 1 },
+          ),
+        ],
+        projections.apply,
+        { discard: true },
+      );
+
+      const messageHits = yield* search.search({ query: "invoicing", limit: 20 });
+      assert.deepEqual(
+        messageHits.matches.map((match) => match.threadId),
+        [bgThreadId],
+      );
+
+      const threadHits = yield* search.searchThreads({ query: "Vendor invoice", limit: 20 });
+      assert.isTrue(threadHits.matches.some((item) => item.threadId === bgThreadId));
+
+      const olderIds = yield* search.searchOlderSettled({
+        query: "Vendor",
+        before: DateTime.formatIso(at(10)),
+        messageThreadIds: [],
+      });
+      assert.deepEqual(olderIds, [bgThreadId]);
+    }).pipe(Effect.provide(layerTest)),
 );

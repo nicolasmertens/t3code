@@ -2313,7 +2313,10 @@ function renderFeedEntry(
     const { message } = entry;
     const isUser = message.role === "user";
     const presentation = resolveUserMessagePresentation(message);
-    const renderedText = presentation.text;
+    const renderedText =
+      presentation.email && presentation.text.trim().length === 0
+        ? m(msg("Email: {subject}", { subject: presentation.email.subject || m(msg("Untitled")) }))
+        : presentation.text;
     const styles = isUser ? markdownStyles.user : markdownStyles.assistant;
     const timestampLabel = props.formatMessageTime(isUser ? message.createdAt : message.updatedAt);
     const attachments = message.attachments ?? [];
@@ -2434,7 +2437,7 @@ function renderFeedEntry(
       const hasBubble =
         fileCards === null &&
         (foldRowId !== null ||
-          presentation.text.trim().length > 0 ||
+          renderedText.trim().length > 0 ||
           visibleAttachments.length + pendingBubbleAttachments.length > 0);
       return (
         <Animated.View
@@ -2600,7 +2603,7 @@ function renderFeedEntry(
                       })}
                     </View>
                   ) : null}
-                  {presentation.text.trim().length > 0 ? (
+                  {renderedText.trim().length > 0 ? (
                     <MarkdownImageAvailableWidthContext
                       value={props.userBubbleMaxWidth - USER_BUBBLE_HORIZONTAL_PADDING * 2}
                     >
@@ -3446,8 +3449,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     const currentThreadStates = blockActionStatesRef.current[threadKey] ?? {};
     let nextThreadStates: Record<string, Exclude<MobileBlockActionStatus, "idle">>;
     if (nextStatus === null) {
-      const { [key]: _removed, ...rest } = currentThreadStates;
-      nextThreadStates = rest;
+      nextThreadStates = Object.fromEntries(
+        Object.entries(currentThreadStates).filter(([entryKey]) => entryKey !== key),
+      );
     } else {
       nextThreadStates = { ...currentThreadStates, [key]: nextStatus };
     }

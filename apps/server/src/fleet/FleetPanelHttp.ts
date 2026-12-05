@@ -89,6 +89,17 @@ export const layer = HttpApiBuilder.group(
         }),
       )
       .handle(
+        "emailThread",
+        Effect.fn("environment.fleetPanel.emailThread")(function* (args) {
+          yield* annotateEnvironmentRequest(args.endpoint.name);
+          yield* requireEnvironmentScope(AuthOrchestrationReadScope);
+          return yield* bringEmail.getEmailThread(args.query).pipe(
+            traceLocalHandlerWork,
+            Effect.catch((cause) => failEnvironmentInternal("internal_error", cause)),
+          );
+        }),
+      )
+      .handle(
         "providers",
         Effect.fn("environment.fleetPanel.providers")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);

@@ -883,4 +883,96 @@ describe("remote thread lifecycle commands", () => {
       expect((yield* Fiber.join(clearFiber))._tag).toBe("Success");
     }),
   );
+
+  it.effect("optimistically toggles thread.background.set and clears background on pin", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        threads: [
+          {
+            ...SNAPSHOT.threads[0]!,
+            pinnedAt: NOW,
+            pinOrderKey: "a0",
+            settledOverride: "active",
+          },
+        ],
+      });
+
+      const hideFiber = yield* Effect.forkChild(
+        Effect.exit(
+          h.commands.setBackground.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: { threadId: THREAD_ID, background: true },
+          }),
+        ),
+        { startImmediately: true },
+      );
+      const hideReq = yield* Queue.take(h.requests);
+      expect(hideReq.command).toMatchObject({
+        type: "thread.background.set",
+        threadId: THREAD_ID,
+        background: true,
+      });
+      const hiddenOpt = h.registry.get(h.visibleAtom)?.threads[0];
+      expect(hiddenOpt?.background).toBe(true);
+      expect(hiddenOpt?.pinnedAt).toBeNull();
+      expect(hiddenOpt?.settledOverride).toBeNull();
+      yield* Deferred.succeed(hideReq.reply, { sequence: 2 });
+      expect((yield* Fiber.join(hideFiber))._tag).toBe("Success");
+
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        snapshotSequence: 2,
+        threads: [
+          {
+            ...SNAPSHOT.threads[0]!,
+            background: true,
+            settledOverride: "settled",
+            settledAt: NOW,
+          },
+        ],
+      });
+      const promoteFiber = yield* Effect.forkChild(
+        Effect.exit(
+          h.commands.setBackground.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: { threadId: THREAD_ID, background: false },
+          }),
+        ),
+        { startImmediately: true },
+      );
+      const promoteReq = yield* Queue.take(h.requests);
+      expect(promoteReq.command).toMatchObject({
+        type: "thread.background.set",
+        threadId: THREAD_ID,
+        background: false,
+      });
+      const promotedOpt = h.registry.get(h.visibleAtom)?.threads[0];
+      expect(promotedOpt?.background).toBe(false);
+      expect(promotedOpt?.settledOverride).toBe("active");
+      expect(promotedOpt?.settledAt).toBeNull();
+      yield* Deferred.succeed(promoteReq.reply, { sequence: 3 });
+      expect((yield* Fiber.join(promoteFiber))._tag).toBe("Success");
+
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        snapshotSequence: 3,
+        threads: [{ ...SNAPSHOT.threads[0]!, background: true }],
+      });
+      const pinFiber = yield* Effect.forkChild(
+        Effect.exit(
+          h.commands.pin.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: { threadId: THREAD_ID },
+          }),
+        ),
+        { startImmediately: true },
+      );
+      const pinReq = yield* Queue.take(h.requests);
+      expect(h.registry.get(h.visibleAtom)?.threads[0]?.background).toBe(false);
+      yield* Deferred.succeed(pinReq.reply, { sequence: 4 });
+      expect((yield* Fiber.join(pinFiber))._tag).toBe("Success");
+    }),
+  );
 });

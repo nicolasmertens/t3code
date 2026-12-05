@@ -324,10 +324,51 @@ export const GuestMessageAttribution = Schema.Struct({
 });
 export type GuestMessageAttribution = typeof GuestMessageAttribution.Type;
 
+export const EmailMessageContextAttachment = Schema.Struct({
+  name: Schema.String.check(Schema.isMaxLength(260)),
+  contentType: Schema.optional(Schema.String.check(Schema.isMaxLength(200))),
+  size: Schema.optional(Schema.Number),
+  inline: Schema.optional(Schema.Boolean),
+});
+export type EmailMessageContextAttachment = typeof EmailMessageContextAttachment.Type;
+
+export const EmailMessageContextItem = Schema.Struct({
+  id: Schema.String.check(Schema.isMaxLength(200)),
+  subject: Schema.String.check(Schema.isMaxLength(500)),
+  from: Schema.String.check(Schema.isMaxLength(500)),
+  to: Schema.Array(Schema.String.check(Schema.isMaxLength(500))).check(Schema.isMaxLength(100)),
+  cc: Schema.optional(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(500))).check(Schema.isMaxLength(100)),
+  ),
+  date: Schema.String.check(Schema.isMaxLength(100)),
+  text: Schema.String.check(Schema.isMaxLength(32_000)),
+  truncated: Schema.optional(Schema.Boolean),
+  attachments: Schema.optional(
+    Schema.Array(EmailMessageContextAttachment).check(Schema.isMaxLength(50)),
+  ),
+});
+export type EmailMessageContextItem = typeof EmailMessageContextItem.Type;
+
+/**
+ * Structured Godwit email thread context riding on a handoff user message.
+ * The stored message `text` carries the full `<untrusted_email_thread>` prompt for the model;
+ * clients render this structured card first and `prompt` cleanly underneath.
+ */
+export const EmailThreadMessageContext = Schema.Struct({
+  accountId: Schema.String.check(Schema.isMaxLength(200)),
+  accountEmail: Schema.optional(Schema.String.check(Schema.isMaxLength(320))),
+  mailThreadId: Schema.String.check(Schema.isMaxLength(300)),
+  subject: Schema.String.check(Schema.isMaxLength(500)),
+  prompt: Schema.String.check(Schema.isMaxLength(16_000)),
+  messages: Schema.Array(EmailMessageContextItem).check(Schema.isMaxLength(24)),
+});
+export type EmailThreadMessageContext = typeof EmailThreadMessageContext.Type;
+
 /** Structured context riding on a user message. Undecodable records are dropped, not fatal. */
 export const OrchestrationMessageContext = Schema.Struct({
   version: Schema.Literal(1),
   guest: Schema.optional(GuestMessageAttribution),
+  email: Schema.optional(EmailThreadMessageContext),
   records: Schema.Array(Schema.Unknown)
     .check(
       Schema.isMaxLength(COMPOSER_CONTEXT_MAX_RECORDS),

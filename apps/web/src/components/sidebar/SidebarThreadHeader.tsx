@@ -16,6 +16,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
   projectScope: ReactNode;
+  backgroundControl?: ReactNode;
   groupControl?: ReactNode;
   triageBar?: ReactNode;
   onNewThread: (event: ReactMouseEvent) => void;
@@ -36,6 +37,7 @@ export interface SidebarThreadHeaderProps {
 export function SidebarThreadHeader({
   hasProjects,
   projectScope,
+  backgroundControl,
   groupControl,
   triageBar,
   onNewThread,
@@ -102,6 +104,7 @@ export function SidebarThreadHeader({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center">
+          {backgroundControl}
           {groupControl}
           {hasProjects ? projectScope : null}
           <SidebarHeaderIconButton

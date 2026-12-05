@@ -6,6 +6,7 @@ import {
   GitManagerError,
   ProjectId,
   EventId,
+  NodeId,
   ProviderInstanceId,
   MessageId,
   RuntimeRequestId,
@@ -2599,4 +2600,96 @@ describe("isWaitingOn", () => {
       }),
     ).toBeNull();
   });
+
+  it.effect(
+    "immediately auto-settles clean completed background threads while leaving failed or pending-request ones active",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse(NOW));
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const cleanBg: OrchestrationV2AppThread = {
+          ...appThread("bg-clean", null),
+          background: true,
+        };
+        const failedBg: OrchestrationV2AppThread = {
+          ...appThread("bg-failed", null),
+          background: true,
+        };
+        const approvalBg: OrchestrationV2AppThread = {
+          ...appThread("bg-approval", null),
+          background: true,
+        };
+        const normalThread: OrchestrationV2AppThread = {
+          ...appThread("normal-recent", null),
+        };
+        for (const thread of [cleanBg, failedBg, approvalBg, normalThread]) {
+          yield* store.apply({
+            type: "thread.created",
+            id: EventId.make(`created:${thread.id}`),
+            threadId: thread.id,
+            occurredAt: thread.createdAt,
+            payload: thread,
+          });
+        }
+        const run = (threadId: ThreadId, status: "completed" | "failed"): OrchestrationV2Run => ({
+          id: RunId.make(`run:${threadId}`),
+          threadId,
+          ordinal: 1,
+          providerInstanceId: cleanBg.providerInstanceId,
+          modelSelection: cleanBg.modelSelection,
+          providerThreadId: null,
+          userMessageId: MessageId.make(`message:${threadId}`),
+          rootNodeId: null,
+          activeAttemptId: null,
+          status,
+          requestedAt: DateTime.makeUnsafe(NOW),
+          startedAt: DateTime.makeUnsafe(NOW),
+          completedAt: DateTime.makeUnsafe(NOW),
+          checkpointId: null,
+          contextHandoffId: null,
+        });
+        for (const payload of [
+          run(cleanBg.id, "completed"),
+          run(failedBg.id, "failed"),
+          run(approvalBg.id, "completed"),
+          run(normalThread.id, "completed"),
+        ]) {
+          yield* store.apply({
+            type: "run.created",
+            id: EventId.make(`created:${payload.id}`),
+            threadId: payload.threadId,
+            occurredAt: DateTime.makeUnsafe(NOW),
+            payload,
+          });
+        }
+        yield* store.apply({
+          type: "runtime-request.updated",
+          id: EventId.make("req:bg-approval"),
+          threadId: approvalBg.id,
+          occurredAt: DateTime.makeUnsafe(NOW),
+          payload: {
+            id: RuntimeRequestId.make("req:bg-approval"),
+            nodeId: NodeId.make("node:bg-approval"),
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "command",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: DateTime.makeUnsafe(NOW),
+            resolvedAt: null,
+          },
+        });
+        const fixture = yield* makeHarness({
+          snapshot: makeSnapshot([]),
+          projections: store,
+          settings: { ...DEFAULT_SERVER_SETTINGS, sidebarAutoSettleAfterDays: null },
+        });
+        yield* Effect.gen(function* () {
+          const service = yield* ThreadSettlementService.ThreadSettlementServiceV2;
+          yield* startHarness(service, fixture.activation, fixture.snapshotReads);
+          const commands = yield* Ref.get(fixture.commands);
+          expect(commands.map((command) => command.threadId)).toEqual([cleanBg.id]);
+        }).pipe(Effect.provide(fixture.layer));
+      }).pipe(Effect.provide(projectionStoreSql)),
+  );
 });

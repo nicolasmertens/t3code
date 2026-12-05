@@ -70,11 +70,12 @@ import {
 } from "@t3tools/contracts";
 import { resolveRemoteSidebarQueuePreferencesUpdate } from "@t3tools/client-runtime/state/sidebar-grouping";
 import {
+  isShownUnderParent,
   resolveListedAncestorThreadRef,
   type OlderSettledScope,
 } from "@t3tools/client-runtime/state/threads";
 
-import { ChevronDownIcon, FolderIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, FolderIcon, LayersIcon, PlusIcon } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -1720,6 +1721,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setPersistedProjectScopeKeys([]);
   }, [clearSelection, revealWidensScope, setPersistedProjectScopeKeys]);
   const revealActiveRow = useActiveRowReveal(routeReveal, routeRowThreadKey, routeKeyInPlace);
+  const [showBackgroundThreads, setShowBackgroundThreads] = useState(false);
   const [departingThreadKey, setDepartingThreadKey] = useState<string | null>(null);
   if (departingThreadKey !== null && departingThreadKey !== routeThreadKey) {
     setDepartingThreadKey(null);
@@ -1931,7 +1933,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     snoozedThreads,
     settledThreads,
     snoozeNow,
-    searchableThreads,
+    searchableThreads: visibleSearchableThreads,
     settledVisibleCount,
     settledCount,
     olderSettledShelf,
@@ -1998,6 +2000,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         ? scopedProjectGroupKeySet.has(group.projectKey)
         : group.pinned && !group.archived && !excludedProjectGroupKeySet.has(group.projectKey),
   });
+
+  const allBackgroundThreads = listedThreadsWithPendingTags
+    .filter(
+      (thread) =>
+        thread.background === true &&
+        thread.archivedAt === null &&
+        !isShownUnderParent(
+          { environmentId: thread.environmentId, threadId: thread.id },
+          thread.lineage,
+          delegatedUnderParent,
+        ),
+    )
+    .toSorted(
+      (a, b) => Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt),
+    );
+  const visibleSearchableThreadKeys = new Set(visibleSearchableThreads.map(threadShellKey));
+  const searchableThreads = [
+    ...visibleSearchableThreads,
+    ...allBackgroundThreads.filter(
+      (thread) => !visibleSearchableThreadKeys.has(threadShellKey(thread)),
+    ),
+  ];
 
   const remoteQueuePreferencesUpdate = resolveRemoteSidebarQueuePreferencesUpdate(
     [...serverConfigs.values()].map((config) => config.settings?.sidebarQueuePreferences),
@@ -4665,6 +4689,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
+              backgroundControl={
+                allBackgroundThreads.length > 0 || showBackgroundThreads ? (
+                  <SidebarHeaderIconButton
+                    data-testid="sidebar-background-toggle"
+                    data-active={showBackgroundThreads ? "true" : undefined}
+                    aria-pressed={showBackgroundThreads}
+                    label={gt("Background threads ({count})", {
+                      count: allBackgroundThreads.length,
+                    })}
+                    tooltip={
+                      showBackgroundThreads
+                        ? gt("Back to main sidebar")
+                        : gt("Background threads ({count})", {
+                            count: allBackgroundThreads.length,
+                          })
+                    }
+                    onClick={() => setShowBackgroundThreads((value) => !value)}
+                  >
+                    <LayersIcon className="size-4" />
+                  </SidebarHeaderIconButton>
+                ) : undefined
+              }
               groupControl={
                 <SidebarGroupModeMenu
                   mode={groupMode}
@@ -4701,6 +4747,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               }
               triageBar={
                 !isSearchingThreads &&
+                !showBackgroundThreads &&
                 (isGroupedMode ||
                   sidebarThreadTagFilter !== null ||
                   hasActiveProjectTagExclusion) ? (
@@ -4929,8 +4976,100 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               </p>
             )
           ) : null}
+          {!isSearchingThreads && showBackgroundThreads ? (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between px-2 pt-0.5">
+                <span className="text-2xs font-medium uppercase tracking-wider text-sidebar-muted-foreground">
+                  {gt("Background ({count})", { count: allBackgroundThreads.length })}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowBackgroundThreads(false)}
+                  className="cursor-pointer rounded px-1.5 py-0.5 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                >
+                  {gt("Back")}
+                </button>
+              </div>
+              {allBackgroundThreads.length > 0 ? (
+                <TooltipProvider
+                  key="sidebar-background-tooltips-150"
+                  delay={150}
+                  closeDelay={0}
+                  timeout={400}
+                >
+                  <DndContext
+                    sensors={dndSensors}
+                    autoScroll={false}
+                    onDragStart={(event) => {
+                      contextDragKeyRef.current = String(event.active.id);
+                    }}
+                  >
+                    <ul
+                      role="list"
+                      aria-label={gt("Background threads")}
+                      className="flex flex-col gap-px"
+                    >
+                      {allBackgroundThreads.map((thread, index) => {
+                        const threadKey = scopedThreadKey(
+                          scopeThreadRef(thread.environmentId, thread.id),
+                        );
+                        return (
+                          <SidebarSearchResultRow
+                            key={threadKey}
+                            isSettled={
+                              settledThreadKeys.has(threadKey) ||
+                              thread.settledOverride === "settled"
+                            }
+                            thread={thread}
+                            project={
+                              projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ??
+                              null
+                            }
+                            projectDisplayName={
+                              projectDisplayNameByKey.get(
+                                `${thread.environmentId}:${thread.projectId}`,
+                              ) ?? null
+                            }
+                            environmentLabel={
+                              environmentLabelById.get(thread.environmentId) ?? null
+                            }
+                            environmentMachine={
+                              environmentMachineById.get(thread.environmentId) ?? "server"
+                            }
+                            providerEntryByInstanceId={
+                              providerEntriesByEnvironment.get(thread.environmentId) ??
+                              EMPTY_PROVIDER_ENTRIES
+                            }
+                            isHighlighted={false}
+                            isRouteActive={routeRowThreadKey === threadKey}
+                            resultId={`sidebar-background-thread-${index}`}
+                            searchMatch={null}
+                            searchQuery=""
+                            onHighlight={() => {}}
+                            onSelect={() => {
+                              navigateToThread(scopeThreadRef(thread.environmentId, thread.id));
+                            }}
+                            onContextMenu={handleSearchResultContextMenu}
+                            onFileDropThreads={handleThreadFileDrop}
+                          />
+                        );
+                      })}
+                    </ul>
+                  </DndContext>
+                </TooltipProvider>
+              ) : (
+                <p
+                  role="status"
+                  className="px-2 py-6 text-center text-xs text-sidebar-muted-foreground"
+                >
+                  {gt("No background threads")}
+                </p>
+              )}
+            </div>
+          ) : null}
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
           {!isSearchingThreads &&
+          !showBackgroundThreads &&
           !hasGroupedQueueItems &&
           visibleDraftSessionCount === 0 &&
           pinnedThreads.length +
@@ -5017,7 +5156,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               )}
             </div>
           ) : null}
-          {!isSearchingThreads ? (
+          {!isSearchingThreads && !showBackgroundThreads ? (
             <TooltipProvider
               key="sidebar-thread-tooltips-150"
               delay={150}

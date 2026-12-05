@@ -55,6 +55,7 @@ import {
   reorderPinnedThread,
   reorderActiveThread,
   setThreadAutoSettle,
+  setThreadBackground,
   setThreadTag,
   settleThread,
   snoozeThread,
@@ -303,6 +304,12 @@ export function createThreadEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
+    setBackground: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:set-background",
+      execute: setThreadBackground,
+      scheduler,
+      concurrency,
+    }),
     reorderActive: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:reorder-active",
       execute: reorderActiveThread,
@@ -524,6 +531,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     pin: rowAction(sent.pin),
     unpin: rowAction(sent.unpin),
     setTag: rowAction(sent.setTag),
+    setBackground: rowAction(sent.setBackground),
   };
   const optimistic = createOptimisticThreadLifecycle(snapshotAtom);
   const disconnectedAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -668,8 +676,31 @@ export function createThreadEnvironmentAtoms<R, E>(
       const { tags: _removed, ...rest } = thread;
       return rest;
     }),
+    setBackground: optimistic.wrap(commands.setBackground, (thread, input, now) => {
+      if (input.background) {
+        return {
+          ...thread,
+          background: true,
+          pinnedAt: null,
+          pinOrderKey: null,
+          ...(thread.settledOverride === "active" ? { settledOverride: null } : {}),
+        };
+      }
+      return {
+        ...thread,
+        background: false,
+        ...(thread.settledOverride === "settled"
+          ? {
+              settledOverride: "active" as const,
+              settledAt: null,
+              unsettledAt: now,
+            }
+          : {}),
+      };
+    }),
     pin: optimistic.wrap(commands.pin, (thread, input, now) => ({
       ...thread,
+      ...(thread.background === true ? { background: false } : {}),
       pinnedAt: thread.pinnedAt ?? now,
       pinOrderKey: thread.pinnedAt == null ? (input.orderKey ?? null) : thread.pinOrderKey,
       ...(thread.settledOverride === "settled"
