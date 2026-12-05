@@ -33,12 +33,18 @@ function mergeInto(
   content: {
     readonly text: string;
     readonly attachments: ReadonlyArray<DraftComposerAttachment>;
+    readonly tags?: ReadonlyArray<string>;
   },
 ): void {
   const existing = drafts.get(draftKey) ?? { text: "", attachments: [] };
+  const mergedTags =
+    content.tags && content.tags.length > 0
+      ? [...new Set([...(existing.tags ?? []), ...content.tags])]
+      : existing.tags;
   drafts.set(draftKey, {
     text: `${existing.text}\n${content.text}`,
     attachments: [...existing.attachments, ...content.attachments],
+    ...(mergedTags && mergedTags.length > 0 ? { tags: mergedTags } : {}),
   });
 }
 
@@ -409,5 +415,29 @@ describe("incoming share imports", () => {
     await imports.settled(target);
     expect(registry.get(inFlight)).toBe(false);
     unmountInFlight();
+  });
+
+  it("forwards pre-populated share tags into the draft and strips them on cancel", async () => {
+    const { deps, drafts, inbox, imports, watch } = setup({
+      consume: vi.fn(async () => {
+        throw new Error("disk full");
+      }),
+    });
+    inbox.set("share-1", { ...share(), tags: ["research", "x"] });
+    const target = importTarget();
+    watch(target);
+    await imports.settled(target);
+
+    expect(deps.mergeIntoDraft).toHaveBeenCalledWith(
+      "draft-a",
+      expect.objectContaining({
+        text: "shared text",
+        tags: ["research", "x"],
+      }),
+    );
+    expect(drafts.get("draft-a")?.tags).toEqual(["research", "x"]);
+
+    await imports.cancel(target);
+    expect(drafts.get("draft-a")).toEqual({ text: "mine", attachments: [] });
   });
 });

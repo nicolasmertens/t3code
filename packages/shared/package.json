@@ -682,6 +682,10 @@
     "./xResearchSideChat": {
       "types": "./src/xResearchSideChat.ts",
       "import": "./src/xResearchSideChat.ts"
+    },
+    "./researchUrl": {
+      "types": "./src/researchUrl.ts",
+      "import": "./src/researchUrl.ts"
     }
   },
   "scripts": {
