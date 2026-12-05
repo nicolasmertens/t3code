@@ -48,6 +48,26 @@ const LINK_STORE_FILENAME = "research-intake-threads.json";
 const MAX_RESEARCH_PROMPT_CHARS = 30_000;
 const RESEARCH_TAG = ThreadTag.make("research");
 const X_TAG = ThreadTag.make("x");
+const decodeThreadTag = Schema.decodeUnknownOption(ThreadTag);
+
+function resolveRequiredResearchTags(
+  isX: boolean,
+  extraTags: ReadonlyArray<string> | undefined,
+): ReadonlyArray<ThreadTag> {
+  const result: ThreadTag[] = isX ? [RESEARCH_TAG, X_TAG] : [RESEARCH_TAG];
+  const seenLower = new Set(result.map((tag) => tag.toLowerCase()));
+  for (const rawTag of extraTags ?? []) {
+    const cleaned = rawTag.trim().replace(/^#+/, "").trim();
+    if (!cleaned) continue;
+    const decoded = decodeThreadTag(cleaned);
+    if (Option.isNone(decoded)) continue;
+    const key = decoded.value.toLowerCase();
+    if (seenLower.has(key)) continue;
+    seenLower.add(key);
+    result.push(decoded.value);
+  }
+  return result;
+}
 
 export interface StoredResearchThreadLink {
   readonly threadId: ThreadId;
@@ -343,7 +363,7 @@ const make = Effect.fn("BringResearchService.make")(function* () {
   ) {
     const nextTags = [...(existingTags ?? [])];
     for (const tag of requiredTags) {
-      if (nextTags.includes(tag)) continue;
+      if (nextTags.some((existing) => existing.toLowerCase() === tag.toLowerCase())) continue;
       yield* threads
         .dispatch({
           type: "thread.tag.set",
@@ -382,7 +402,7 @@ const make = Effect.fn("BringResearchService.make")(function* () {
 
     const environmentId = yield* environment.getEnvironmentId;
     const isX = canonicalUrl !== null && isXUrl(canonicalUrl);
-    const requiredTags: ReadonlyArray<ThreadTag> = isX ? [RESEARCH_TAG, X_TAG] : [RESEARCH_TAG];
+    const requiredTags = resolveRequiredResearchTags(isX, input.tags);
     const dedupKey = buildResearchDedupKey({ canonicalUrl, cleanedText });
 
     const [scratch, snapshot] = yield* Effect.all(

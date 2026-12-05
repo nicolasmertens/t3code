@@ -7,6 +7,7 @@ export const BringResearchInput = Schema.Struct({
   text: Schema.optional(Schema.String),
   title: Schema.optional(Schema.String),
   note: Schema.optional(Schema.String),
+  tags: Schema.optional(Schema.Array(Schema.String)),
   source: Schema.optional(Schema.String),
   clientRequestId: Schema.optional(Schema.String),
 });

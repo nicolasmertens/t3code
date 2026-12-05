@@ -35,6 +35,7 @@ import {
   useRoute,
 } from "@react-navigation/native";
 import { useEffect, useRef, useState } from "react";
+import * as Haptics from "expo-haptics";
 import { Platform, Pressable, View } from "react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { KeyboardController } from "react-native-keyboard-controller";
@@ -102,6 +103,8 @@ import { incomingShareImports, useIncomingShare } from "../sharing/IncomingShare
 import {
   applyIncomingShareSummarizePreset,
   buildIncomingShareResearchPayload,
+  defaultXShareResearchPrompt,
+  stripIncomingSharePrefillPrompt,
 } from "../sharing/incoming-share-presets";
 import { idleShareFlagAtom, idleShareImportPhaseAtom } from "./incomingShareImport";
 import { newTaskFlowKey } from "./new-task-flow-state";
@@ -743,6 +746,7 @@ export function NewTaskDraftScreen(props: {
     clearComposerDraftContent(draftKey, {
       clearModelSelection: true,
       clearWorkspaceSelection: true,
+      clearTags: true,
       deferAttachmentCleanup: true,
     });
     scheduleUnusedComposerAttachmentCleanup(draftSnapshot.attachments);
@@ -773,7 +777,7 @@ export function NewTaskDraftScreen(props: {
     navigation.navigate("NewTaskProject", { incomingShareId: props.incomingShareId });
   };
   const openContextPicker = (
-    routeName: "NewTaskBranch" | "NewTaskEnvironment" | "NewTaskRepositories",
+    routeName: "NewTaskBranch" | "NewTaskEnvironment" | "NewTaskRepositories" | "NewTaskTags",
   ) => {
     if (isComposerInteractionLocked) {
       return;
@@ -1020,6 +1024,8 @@ export function NewTaskDraftScreen(props: {
     !flow.submitting &&
     !isImportingContext;
 
+  const defaultXResearchPrompt = defaultXShareResearchPrompt(m);
+
   const handleResearchPreset = async () => {
     if (!selectedProject || !flow.draftKey || isLaunchingResearch) {
       return;
@@ -1039,7 +1045,10 @@ export function NewTaskDraftScreen(props: {
       return;
     }
     const draftKey = flow.draftKey;
-    const payload = buildIncomingShareResearchPayload(flow.prompt);
+    const payload = buildIncomingShareResearchPayload(flow.prompt, {
+      tags: flow.tags,
+      prefillPrompt: defaultXResearchPrompt,
+    });
     setIsLaunchingResearch(true);
     const result = await launchResearch({
       environmentId: selectedProject.environmentId,
@@ -1069,6 +1078,7 @@ export function NewTaskDraftScreen(props: {
     clearComposerDraftContent(draftKey, {
       clearModelSelection: true,
       clearWorkspaceSelection: true,
+      clearTags: true,
       deferAttachmentCleanup: true,
     });
     scheduleUnusedComposerAttachmentCleanup(draftSnapshot.attachments);
@@ -1079,10 +1089,91 @@ export function NewTaskDraftScreen(props: {
       applyIncomingShareSummarizePreset(
         flow.prompt,
         gt("Summarize the key points and concrete takeaways:"),
+        defaultXResearchPrompt,
       ),
     );
     setDismissedShareId(props.incomingShareId ?? null);
   };
+
+  const tagControls = (
+    <View className="flex-row items-center px-2" testID="new-task-tags">
+      <ComposerToolbarScroller fadeSurface="sheet">
+        {flow.tags.length === 0 ? (
+          <ComposerInlineControl
+            accessibilityHint={gt("Opens the tag picker")}
+            accessibilityLabel={gt("Add tags")}
+            chevronDirection="right"
+            disabled={isComposerInteractionLocked}
+            icon="tag"
+            label={gt("Add tags")}
+            onPress={() => openContextPicker("NewTaskTags")}
+          />
+        ) : (
+          <>
+            {flow.tags.map((tag) => (
+              <View
+                key={tag}
+                className="h-8 flex-row items-center gap-1 rounded-full bg-subtle pl-2.5 pr-1.5"
+              >
+                <Pressable
+                  accessibilityHint={gt("Opens the tag picker")}
+                  accessibilityLabel={gt("Edit tags")}
+                  accessibilityRole="button"
+                  disabled={isComposerInteractionLocked}
+                  onPress={() => openContextPicker("NewTaskTags")}
+                  className="flex-row items-center gap-1.5 active:opacity-65"
+                >
+                  <SymbolView
+                    name="tag"
+                    size={12}
+                    tintColorClassName="accent-icon-muted"
+                    type="monochrome"
+                  />
+                  <Text
+                    className="max-w-[140px] text-xs font-t3-medium text-foreground"
+                    numberOfLines={1}
+                  >
+                    {tag}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityLabel={gt("Remove tag {tag}", { tag })}
+                  accessibilityRole="button"
+                  disabled={isComposerInteractionLocked}
+                  hitSlop={6}
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    flow.setTags(
+                      flow.tags.filter(
+                        (candidate) => candidate.toLowerCase() !== tag.toLowerCase(),
+                      ),
+                    );
+                  }}
+                  className="size-5 items-center justify-center rounded-full active:bg-subtle-strong"
+                >
+                  <SymbolView
+                    name="xmark"
+                    size={10}
+                    tintColorClassName="accent-icon-muted"
+                    type="monochrome"
+                  />
+                </Pressable>
+              </View>
+            ))}
+            <ComposerInlineControl
+              accessibilityHint={gt("Opens the tag picker")}
+              accessibilityLabel={gt("Add tags")}
+              disabled={isComposerInteractionLocked}
+              icon="plus"
+              label={gt("Tag")}
+              showChevron={false}
+              onPress={() => openContextPicker("NewTaskTags")}
+            />
+          </>
+        )}
+      </ComposerToolbarScroller>
+    </View>
+  );
 
   const draftControls = (viewportHeight: number) => (
     <View className="pb-1">
@@ -1112,7 +1203,16 @@ export function NewTaskDraftScreen(props: {
               icon="doc.on.doc"
               label={gt("Just paste")}
               showChevron={false}
-              onPress={() => setDismissedShareId(props.incomingShareId ?? null)}
+              onPress={() => {
+                const stripped = stripIncomingSharePrefillPrompt(
+                  flow.prompt,
+                  defaultXResearchPrompt,
+                );
+                if (stripped !== flow.prompt) {
+                  flow.setPrompt(stripped);
+                }
+                setDismissedShareId(props.incomingShareId ?? null);
+              }}
             />
           </ComposerToolbarScroller>
         </View>
@@ -1143,6 +1243,7 @@ export function NewTaskDraftScreen(props: {
       ) : null}
       {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? contextControls : null}
       {flow.canChooseWorkspace ? workspaceControls : null}
+      {tagControls}
     </View>
   );
 
@@ -1186,6 +1287,7 @@ export function NewTaskDraftScreen(props: {
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       branch: flow.selectedBranchName,
       worktreePath: flow.selectedWorktreePath,
+      ...(flow.tags.length > 0 ? { tags: flow.tags } : {}),
       createdAt: creationMetadata.createdAt,
     },
     m,

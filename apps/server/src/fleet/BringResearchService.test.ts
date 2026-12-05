@@ -315,4 +315,23 @@ describe("BringResearchService", () => {
       assert.strictEqual(Exit.isFailure(exit), true);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
+
+  it.effect("applies valid extra tags without duplicating research or x case-insensitively", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bring-research-tags-" });
+      const harness = makeBringResearchHarness(tmpDir);
+      const svc = yield* BringResearchService.BringResearchService.pipe(
+        Effect.provide(harness.layer),
+      );
+
+      const created = yield* svc.bringResearch({
+        url: "https://x.com/boringlocalseo/status/2128637767387361531",
+        tags: ["Step48", "#Research", " X ", "   "],
+      });
+
+      assert.strictEqual(created.created, true);
+      assert.deepStrictEqual(created.tags, ["research", "x", "Step48"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });

@@ -43,6 +43,7 @@ const QueuedThreadCreationSchema = Schema.Struct({
   projectTitle: Schema.optional(Schema.String),
   projectCwd: Schema.optional(Schema.String),
   title: Schema.optional(Schema.String),
+  tags: Schema.optional(Schema.Array(Schema.String)),
   workspaceMode: Schema.Literals(["local", "worktree"]),
   branch: Schema.NullOr(Schema.String),
   worktreePath: Schema.NullOr(Schema.String),
@@ -80,6 +81,7 @@ export interface QueuedThreadCreation {
   readonly projectTitle?: string;
   readonly projectCwd?: string;
   readonly title?: string;
+  readonly tags?: ReadonlyArray<string>;
   readonly workspaceMode: "local" | "worktree";
   readonly branch: string | null;
   readonly worktreePath: string | null;

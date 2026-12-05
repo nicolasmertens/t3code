@@ -20,6 +20,7 @@ import { DraftComposerAttachmentSchema } from "../../lib/composer-image-schema";
 import { fitComposerImage } from "../../lib/composerImageFit";
 import type { DraftComposerAttachment } from "../../lib/composerImages";
 import { estimateBase64ByteSize } from "../../lib/base64";
+import { applyIncomingXShareDefaults } from "./incoming-share-presets";
 
 export interface IncomingShareDraft {
   readonly schemaVersion: 1;
@@ -27,6 +28,7 @@ export interface IncomingShareDraft {
   readonly createdAt: string;
   readonly destination?: IncomingShareDestination;
   readonly text: string;
+  readonly tags?: ReadonlyArray<string>;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly warnings: ReadonlyArray<string>;
 }
@@ -47,6 +49,7 @@ export const IncomingShareDraftSchema = Schema.Struct({
   createdAt: Schema.String,
   destination: Schema.optional(IncomingShareDestinationSchema),
   text: Schema.String,
+  tags: Schema.optional(Schema.Array(Schema.String)),
   attachments: Schema.Array(DraftComposerAttachmentSchema),
   warnings: Schema.Array(Schema.String),
 });
@@ -481,11 +484,14 @@ export async function buildIncomingShareDraft(input: {
     }
   }
 
+  const xDefaults = applyIncomingXShareDefaults({ text: sharedText(input.payloads) });
+
   return {
     schemaVersion: 1,
     id: input.id,
     createdAt: input.createdAt,
-    text: sharedText(input.payloads),
+    text: xDefaults.text,
+    ...(xDefaults.tags && xDefaults.tags.length > 0 ? { tags: xDefaults.tags } : {}),
     attachments,
     warnings,
   };
