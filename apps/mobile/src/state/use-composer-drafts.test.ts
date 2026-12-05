@@ -136,7 +136,15 @@ const composerAttachmentCleanupMocks = vi.hoisted(() => ({
 }));
 
 const pickMedia = vi.hoisted(() => vi.fn());
-vi.mock("expo-image-picker", () => ({ launchImageLibraryAsync: pickMedia }));
+const getCameraPermissions = vi.hoisted(() => vi.fn());
+const requestCameraPermissions = vi.hoisted(() => vi.fn());
+const launchCamera = vi.hoisted(() => vi.fn());
+vi.mock("expo-image-picker", () => ({
+  launchImageLibraryAsync: pickMedia,
+  getCameraPermissionsAsync: getCameraPermissions,
+  requestCameraPermissionsAsync: requestCameraPermissions,
+  launchCameraAsync: launchCamera,
+}));
 
 const incomingShareStorageMocks = vi.hoisted(() => ({
   load: vi.fn<typeof import("../features/sharing/incoming-share-storage").loadIncomingShareDrafts>(
@@ -307,6 +315,57 @@ it.each(["picker open", "reading image"] as const)(
     );
   },
 );
+
+it("attaches a captured camera photo to a question draft and surfaces permanent denial", async () => {
+  const questionKey = questionAttachmentDraftKey(
+    EnvironmentId.make("environment"),
+    ThreadId.make("thread"),
+    RuntimeRequestId.make("input"),
+    "language",
+  );
+  getCameraPermissions.mockResolvedValueOnce({ granted: true, canAskAgain: true });
+  launchCamera.mockResolvedValueOnce({
+    canceled: false,
+    assets: [
+      {
+        uri: "file:///camera/capture.jpg",
+        fileName: null,
+        type: "image",
+        mimeType: "image/jpeg",
+      },
+    ],
+  });
+
+  const captured = await pickQuestionAttachments({
+    key: questionKey,
+    kind: "camera",
+    isActive: () => true,
+    append: (attachments) => appendComposerDraftAttachments(questionKey, attachments),
+  });
+
+  expect(captured).toEqual({ error: null, rejected: 0 });
+  expect(getComposerDraftSnapshot(questionKey).attachments).toEqual([
+    expect.objectContaining({
+      type: "image",
+      name: "photo.jpg",
+      mimeType: "image/jpeg",
+      fileUri: "file:///documents/attachment.png",
+    }),
+  ]);
+
+  launchCamera.mockReset();
+  getCameraPermissions.mockResolvedValueOnce({ granted: false, canAskAgain: false });
+
+  const denied = await pickQuestionAttachments({
+    key: questionKey,
+    kind: "camera",
+    isActive: () => true,
+    append: (attachments) => appendComposerDraftAttachments(questionKey, attachments),
+  });
+
+  expect(denied).toEqual({ error: null, rejected: 0, permissionDenied: true });
+  expect(launchCamera).not.toHaveBeenCalled();
+});
 
 afterEach(() => {
   vi.useRealTimers();

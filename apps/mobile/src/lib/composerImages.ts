@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import type { AttachmentUploadStatus } from "@t3tools/client-runtime/state/attachment-uploads";
 import type { DocumentPickerResult } from "expo-document-picker";
+import type { ImagePickerAsset } from "expo-image-picker";
 import { msg } from "gt-react-native";
 import { m } from "../i18n/messages";
 import { estimateBase64ByteSize } from "./base64";
@@ -411,89 +412,42 @@ export async function pickComposerFiles(input: {
   return { files: attachments, error };
 }
 
-async function loadImagePicker() {
+async function loadImagePicker(unavailableMessage?: string) {
   try {
     return await import("expo-image-picker");
   } catch (error) {
-    throw new Error(m(msg("The photo library is unavailable right now.")), { cause: error });
+    throw new Error(unavailableMessage ?? m(msg("The photo library is unavailable right now.")), {
+      cause: error,
+    });
   }
 }
 
-export async function pickComposerImages(input: { readonly existingCount: number }): Promise<{
-  readonly images: ReadonlyArray<DraftComposerImageAttachment>;
-  readonly error: string | null;
-}> {
-  const result = await pickComposerMedia(input);
-  return {
-    images: result.attachments.filter((attachment) => attachment.type === "image"),
-    error: result.error,
-  };
+async function isIosSimulatorWithoutCamera(): Promise<boolean> {
+  try {
+    const [{ Platform }, Device] = await Promise.all([
+      import("react-native"),
+      import("expo-device"),
+    ]);
+    return Platform.OS === "ios" && Device.isDevice === false;
+  } catch {
+    return false;
+  }
 }
 
-export async function pickComposerMedia(input: {
-  readonly existingCount: number;
+async function processPickedMediaAssets(input: {
+  readonly assets: ReadonlyArray<ImagePickerAsset>;
+  readonly remainingSlots: number;
   readonly maxVideoBytes?: number;
-  readonly acceptSelection?: () => boolean;
+  readonly defaultImageName?: string;
 }): Promise<{
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly error: string | null;
 }> {
-  const remainingSlots = PROVIDER_SEND_TURN_MAX_ATTACHMENTS - input.existingCount;
-  if (remainingSlots <= 0) {
-    return {
-      attachments: [],
-      error: m(
-        msg("You can attach up to {max} attachments per message.", {
-          max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-        }),
-      ),
-    };
-  }
-
-  let imagePicker: Awaited<ReturnType<typeof loadImagePicker>>;
-  try {
-    imagePicker = await loadImagePicker();
-  } catch (error) {
-    return {
-      attachments: [],
-      error: errorDisplayMessage(error, m) ?? m(msg("The photo library is unavailable right now.")),
-    };
-  }
-
-  // Android pickers report background state; guard against deferred restarts mid-pick.
-  const endHandoff = beginForegroundHandoff();
-  let result: Awaited<ReturnType<typeof imagePicker.launchImageLibraryAsync>>;
-  try {
-    result = await imagePicker.launchImageLibraryAsync({
-      mediaTypes: input.maxVideoBytes === undefined ? ["images"] : ["images", "videos"],
-      allowsMultipleSelection: true,
-      selectionLimit: remainingSlots,
-      // Base64 makes iOS decode all full-size photos and stalls JS with large strings; read bytes only as needed.
-      base64: false,
-      quality: 1,
-      shouldDownloadFromNetwork: true,
-    });
-  } catch (error) {
-    return {
-      attachments: [],
-      error: errorDisplayMessage(error, m) ?? m(msg("Could not open the photo library.")),
-    };
-  } finally {
-    endHandoff();
-  }
-
-  if (result.canceled || input.acceptSelection?.() === false) {
-    return {
-      attachments: [],
-      error: null,
-    };
-  }
-
   const attachments: DraftComposerAttachment[] = [];
   let error: string | null = null;
 
-  for (const asset of result.assets) {
-    if (attachments.length >= remainingSlots) {
+  for (const asset of input.assets) {
+    if (attachments.length >= input.remainingSlots) {
       error = m(
         msg("You can attach up to {max} attachments per message.", {
           max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
@@ -531,7 +485,7 @@ export async function pickComposerMedia(input: {
       continue;
     }
 
-    const name = asset.fileName?.trim() || "image";
+    const name = asset.fileName?.trim() || input.defaultImageName || "image";
     // Android content streams can exceed their reported size; measure the file before loading bytes into JS.
     let sourceBytes: number | null = null;
     try {
@@ -604,6 +558,168 @@ export async function pickComposerMedia(input: {
     attachments,
     error,
   };
+}
+
+export async function pickComposerImages(input: { readonly existingCount: number }): Promise<{
+  readonly images: ReadonlyArray<DraftComposerImageAttachment>;
+  readonly error: string | null;
+}> {
+  const result = await pickComposerMedia(input);
+  return {
+    images: result.attachments.filter((attachment) => attachment.type === "image"),
+    error: result.error,
+  };
+}
+
+export async function takeComposerPhoto(input: {
+  readonly existingCount: number;
+  readonly acceptSelection?: () => boolean;
+}): Promise<{
+  readonly attachments: ReadonlyArray<DraftComposerAttachment>;
+  readonly error: string | null;
+  readonly permissionDenied?: boolean;
+}> {
+  const remainingSlots = PROVIDER_SEND_TURN_MAX_ATTACHMENTS - input.existingCount;
+  if (remainingSlots <= 0) {
+    return {
+      attachments: [],
+      error: m(
+        msg("You can attach up to {max} attachments per message.", {
+          max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+        }),
+      ),
+    };
+  }
+
+  if (await isIosSimulatorWithoutCamera()) {
+    return {
+      attachments: [],
+      error: m(msg("The camera is unavailable on this device.")),
+    };
+  }
+
+  let imagePicker: Awaited<ReturnType<typeof loadImagePicker>>;
+  try {
+    imagePicker = await loadImagePicker(m(msg("The camera is unavailable right now.")));
+  } catch (error) {
+    return {
+      attachments: [],
+      error: errorDisplayMessage(error, m) ?? m(msg("The camera is unavailable right now.")),
+    };
+  }
+
+  const endHandoff = beginForegroundHandoff();
+  let result: Awaited<ReturnType<typeof imagePicker.launchCameraAsync>>;
+  try {
+    const currentPermission = await imagePicker.getCameraPermissionsAsync();
+    if (!currentPermission.granted) {
+      if (!currentPermission.canAskAgain) {
+        return {
+          attachments: [],
+          error: null,
+          permissionDenied: true,
+        };
+      }
+      const requestedPermission = await imagePicker.requestCameraPermissionsAsync();
+      if (!requestedPermission.granted) {
+        return {
+          attachments: [],
+          error: null,
+        };
+      }
+    }
+    result = await imagePicker.launchCameraAsync({
+      mediaTypes: ["images"],
+      base64: false,
+      quality: 1,
+    });
+  } catch (error) {
+    return {
+      attachments: [],
+      error: errorDisplayMessage(error, m) ?? m(msg("Could not open the camera.")),
+    };
+  } finally {
+    endHandoff();
+  }
+
+  if (result.canceled || !result.assets?.length || input.acceptSelection?.() === false) {
+    return {
+      attachments: [],
+      error: null,
+    };
+  }
+
+  return await processPickedMediaAssets({
+    assets: result.assets,
+    remainingSlots,
+    defaultImageName: "photo.jpg",
+  });
+}
+
+export async function pickComposerMedia(input: {
+  readonly existingCount: number;
+  readonly maxVideoBytes?: number;
+  readonly acceptSelection?: () => boolean;
+}): Promise<{
+  readonly attachments: ReadonlyArray<DraftComposerAttachment>;
+  readonly error: string | null;
+}> {
+  const remainingSlots = PROVIDER_SEND_TURN_MAX_ATTACHMENTS - input.existingCount;
+  if (remainingSlots <= 0) {
+    return {
+      attachments: [],
+      error: m(
+        msg("You can attach up to {max} attachments per message.", {
+          max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+        }),
+      ),
+    };
+  }
+
+  let imagePicker: Awaited<ReturnType<typeof loadImagePicker>>;
+  try {
+    imagePicker = await loadImagePicker();
+  } catch (error) {
+    return {
+      attachments: [],
+      error: errorDisplayMessage(error, m) ?? m(msg("The photo library is unavailable right now.")),
+    };
+  }
+
+  // Android pickers report background state; guard against deferred restarts mid-pick.
+  const endHandoff = beginForegroundHandoff();
+  let result: Awaited<ReturnType<typeof imagePicker.launchImageLibraryAsync>>;
+  try {
+    result = await imagePicker.launchImageLibraryAsync({
+      mediaTypes: input.maxVideoBytes === undefined ? ["images"] : ["images", "videos"],
+      allowsMultipleSelection: true,
+      selectionLimit: remainingSlots,
+      // Base64 makes iOS decode all full-size photos and stalls JS with large strings; read bytes only as needed.
+      base64: false,
+      quality: 1,
+      shouldDownloadFromNetwork: true,
+    });
+  } catch (error) {
+    return {
+      attachments: [],
+      error: errorDisplayMessage(error, m) ?? m(msg("Could not open the photo library.")),
+    };
+  } finally {
+    endHandoff();
+  }
+
+  if (result.canceled || input.acceptSelection?.() === false) {
+    return {
+      attachments: [],
+      error: null,
+    };
+  }
+
+  return await processPickedMediaAssets({
+    assets: result.assets,
+    remainingSlots,
+    maxVideoBytes: input.maxVideoBytes,
+  });
 }
 
 function mimeTypeFromUri(uri: string): string {
