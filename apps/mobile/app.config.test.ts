@@ -61,3 +61,27 @@ it("registers the configurable stack-ready BrowneHub widget for iOS", async () =
   expect(hub?.ios?.configuration?.parameters?.projectKey?.dynamic).toBe(true);
   expect(hub?.ios?.configuration?.parameters?.viewMode?.default).toBe("auto");
 });
+
+it("configures a camera permission string on both expo-camera and expo-image-picker", async () => {
+  const config = await loadConfig("production");
+  const findPlugin = (name: string) =>
+    config.plugins?.find(
+      (plugin): plugin is [string, Record<string, unknown>] =>
+        Array.isArray(plugin) && plugin[0] === name,
+    )?.[1];
+
+  const cameraPlugin = findPlugin("expo-camera");
+  const imagePickerPlugin = findPlugin("expo-image-picker");
+
+  const cameraPermission = cameraPlugin?.cameraPermission;
+  const imagePickerCameraPermission = imagePickerPlugin?.cameraPermission;
+
+  expect(typeof cameraPermission).toBe("string");
+  expect(typeof imagePickerCameraPermission).toBe("string");
+  expect(typeof cameraPermission === "string" ? cameraPermission.trim().length : 0).toBeGreaterThan(
+    0,
+  );
+  expect(imagePickerCameraPermission).toBe(cameraPermission);
+  expect(imagePickerPlugin?.photosPermission).toBe(false);
+  expect(typeof imagePickerPlugin?.microphonePermission).toBe("string");
+});
