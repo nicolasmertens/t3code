@@ -26,6 +26,7 @@ import type * as ThreadManagement from "../orchestration-v2/ThreadManagementServ
 import type * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import type * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import type * as ServerSettings from "../serverSettings.ts";
+import { captureWikiMemory } from "../fleet/wikiMemoryCapture.ts";
 import type { VoiceToolDefinition } from "./RealtimeVoiceProvider.ts";
 import {
   formatNyDate,
@@ -77,6 +78,7 @@ export interface VoiceToolsDeps {
     timeoutMs?: number,
   ) => Promise<VoiceExecResult>;
   readonly wikiDir?: string;
+  readonly rememberScriptPath?: string;
 }
 
 export interface VoiceToolExecutionResult {
@@ -260,7 +262,7 @@ export const VOICE_TOOL_DEFINITIONS: ReadonlyArray<VoiceToolDefinition> = [
   {
     name: "fleet_capture",
     description:
-      "Capture a quick note/fact for the wiki librarian on maxbook, or a waiting/task item in journal/plan.db.",
+      "Capture a quick note, fact, decision, or event for the wiki librarian via journal, or a waiting/task item in journal/plan.db.",
     parameters: {
       properties: {
         text: {
@@ -269,9 +271,9 @@ export const VOICE_TOOL_DEFINITIONS: ReadonlyArray<VoiceToolDefinition> = [
         },
         kind: {
           type: "string",
-          enum: ["note", "waiting", "task"],
+          enum: ["note", "decision", "event", "waiting", "task"],
           description:
-            "Storage target: 'note' (wiki librarian) or 'waiting'/'task' (journal planner).",
+            "Storage target: 'note', 'decision', or 'event' (wiki librarian via journal) or 'waiting'/'task' (journal planner).",
         },
         owner: {
           type: "string",
@@ -1424,27 +1426,34 @@ export function executeVoiceTool(
             };
           }
 
-          const res = yield* Effect.promise(() =>
-            exec("ssh", [
-              "-o",
-              "BatchMode=yes",
-              "-o",
-              "ConnectTimeout=4",
-              "maxbook",
-              `python3 ~/system-architecture/services/wiki-librarian/remember.py --kind fact --source browne-voice ${shellQuote(text)}`,
-            ]),
+          const capture = yield* Effect.promise(() =>
+            captureWikiMemory({
+              text,
+              source: "browne-voice",
+              kind,
+              ...(scopedThreadId ? { rawPath: `t3://thread/${scopedThreadId}` } : {}),
+              ...(deps.rememberScriptPath ? { rememberScriptPath: deps.rememberScriptPath } : {}),
+              execCommand: exec,
+            }),
           );
-          if (!res.ok) {
+          if (!capture.ok) {
             return {
               ok: false,
               sourceAge: formatNyTime(),
-              error: `MaxBook offline or librarian failed (${res.stderr.slice(0, 100) || "no response"}).`,
+              error: capture.error ?? "Journal wiki capture failed.",
             };
           }
           return {
             ok: true,
             sourceAge: formatNyTime(),
-            data: { captured: true, target: "maxbook/librarian", text },
+            data: {
+              captured: true,
+              target: "journal/librarian",
+              kind: capture.kind,
+              via: capture.via ?? "unknown",
+              queued: Boolean(capture.queued),
+              text,
+            },
           };
         }
 

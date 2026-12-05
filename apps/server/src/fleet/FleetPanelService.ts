@@ -33,6 +33,7 @@ import * as Layer from "effect/Layer";
 
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
+import { captureWikiMemory } from "./wikiMemoryCapture.ts";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -1243,23 +1244,20 @@ export class FleetPanelService extends Context.Service<FleetPanelService, FleetP
         Effect.promise(async (): Promise<FleetPanelActionResult> => {
           switch (input.kind) {
             case "commitLibrarian": {
-              const res = await runExec(
-                "ssh",
-                [
-                  "-o",
-                  "BatchMode=yes",
-                  "-o",
-                  "ConnectTimeout=4",
-                  "maxbook",
-                  `python3 ~/system-architecture/services/wiki-librarian/remember.py --kind ${shellQuote(input.factKind)} --source browne-panel ${shellQuote(input.fact)}`,
-                ],
-                6_000,
-              );
+              const res = await captureWikiMemory({
+                text: input.fact,
+                source: "browne-panel",
+                kind: input.factKind,
+                rawPath: `t3://thread/${input.threadId}`,
+                execCommand: runExec,
+              });
               return {
                 ok: res.ok,
                 message: res.ok
-                  ? "Committed to Librarian queue (sole wiki writer)."
-                  : `Librarian SSH failed: ${res.stderr.slice(0, 120)}`,
+                  ? res.queued
+                    ? "Queued locally for journal Librarian replay (sole wiki writer)."
+                    : "Committed to journal Librarian queue (sole wiki writer)."
+                  : (res.error ?? "Journal wiki capture failed."),
               };
             }
 
@@ -1478,20 +1476,21 @@ export class FleetPanelService extends Context.Service<FleetPanelService, FleetP
                 [input.threadId]: { lockedAt, summary: input.summary },
               };
               await writeJsonFile(trayFilePath, { ...tray, locks });
-              const librarianRes = await runExec("ssh", [
-                "-o",
-                "BatchMode=yes",
-                "-o",
-                "ConnectTimeout=4",
-                "maxbook",
-                `python3 ~/system-architecture/services/wiki-librarian/remember.py --kind decision --source browne-panel ${shellQuote(input.summary)}`,
-              ]);
+              const librarianRes = await captureWikiMemory({
+                text: input.summary,
+                source: "browne-panel",
+                kind: "decision",
+                rawPath: `t3://thread/${input.threadId}`,
+                execCommand: runExec,
+              });
               cache.clear();
               return {
                 ok: true,
                 message: librarianRes.ok
-                  ? "Decision locked, committed to Librarian, ready to settle thread."
-                  : "Decision locked locally (Librarian offline); ready to settle thread.",
+                  ? librarianRes.queued
+                    ? "Decision locked and queued for journal Librarian replay; ready to settle thread."
+                    : "Decision locked, committed to journal Librarian, ready to settle thread."
+                  : "Decision locked locally (journal Librarian failed); ready to settle thread.",
               };
             }
 
