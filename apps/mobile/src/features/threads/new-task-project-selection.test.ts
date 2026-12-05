@@ -248,28 +248,37 @@ describe("resolveDraftProjectSelection", () => {
     ).toEqual({ kind: "pick" });
   });
 
-  it("starts a share draft in the last project when Use last project is on", () => {
+  it("routes incoming shares to No project scratchProject instead of hijacking lastProject", () => {
+    const scratchProject = {
+      ...makeProject("scratch"),
+      title: "No project" as EnvironmentProject["title"],
+      isScratch: true as const,
+    };
     const scopes = [makeScope([projects[0]!]), makeScope([projects[1]!])];
     const shareDraft = {
       incomingShareId: "share",
       pickerClosed: false,
-      useLastProject: undefined,
+      useLastProject: true,
       lastProject: { environmentId: "environment", projectId: "t3code-2" },
+      scratchProject,
     };
-    expect(resolveDraftProjectSelection(null, projects, scopes, shareDraft)).toEqual({
+    expect(
+      resolveDraftProjectSelection(null, [...projects, scratchProject], scopes, shareDraft),
+    ).toEqual({
       kind: "select",
-      project: projects[1],
+      project: scratchProject,
     });
     expect(
       resolveDraftProjectSelection(null, projects, scopes, {
         ...shareDraft,
-        useLastProject: false,
+        scratchProject: undefined,
       }),
     ).toEqual({ kind: "pick" });
-    const archived = [projects[0]!, { ...projects[1]!, archivedAt: "2026-07-02T00:00:00.000Z" }];
-    expect(resolveDraftProjectSelection(null, archived, scopes, shareDraft)).toEqual({
-      kind: "pick",
-    });
+    expect(
+      resolveDraftProjectSelection("environment:t3code-2", [...projects, scratchProject], scopes, {
+        ...shareDraft,
+      }),
+    ).toEqual({ kind: "preserve" });
   });
 });
 

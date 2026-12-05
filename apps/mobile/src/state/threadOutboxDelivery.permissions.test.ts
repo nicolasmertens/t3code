@@ -25,6 +25,7 @@ const state = vi.hoisted(() => ({
   metadata: vi.fn(),
   runtime: vi.fn(),
   interaction: vi.fn(),
+  setTag: vi.fn(),
   prepare: vi.fn(),
   checkout: vi.fn(),
   // Delivery runs commands as Effects; tests steer them with the settled results the mocks return.
@@ -106,6 +107,7 @@ vi.mock("./threads", async () => {
       updateMetadata: state.command(Effect, state.metadata),
       setRuntimeMode: state.command(Effect, state.runtime),
       setInteractionMode: state.command(Effect, state.interaction),
+      setTag: state.command(Effect, state.setTag),
     },
     environmentThreadShells: { threadShellsAtom: state.threadShells },
     threadFamilies: {
@@ -245,6 +247,7 @@ beforeEach(() => {
     state.metadata,
     state.runtime,
     state.interaction,
+    state.setTag,
     state.checkout,
   ]) {
     command.mockReset().mockResolvedValue(AsyncResult.success(undefined));
@@ -789,6 +792,65 @@ describe("queued delivery timing", () => {
     ]);
     await deliveryAfter(() => appAtomRegistry.set(environments, connected));
     expect(state.start).toHaveBeenCalledTimes(2);
+    expect(remaining()).toEqual([]);
+  });
+});
+
+describe("creation tag delivery", () => {
+  const creationWithTags = (tags: ReadonlyArray<string>) =>
+    message({
+      threadId: ThreadId.make("tagged-thread"),
+      text: "Research this",
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      creation: {
+        projectId: ProjectId.make("project"),
+        projectCwd: "/repo",
+        tags,
+        workspaceMode: "local",
+        branch: null,
+        worktreePath: null,
+      },
+    });
+
+  it("applies unique creation tags after startTurn succeeds", async () => {
+    setOperateGrant("secondary", true);
+    await state.manager.enqueue(creationWithTags(["research", "x", "Research", "Step48"]));
+    await runDrain();
+
+    expect(state.start).toHaveBeenCalledOnce();
+    expect(state.setTag.mock.calls.map(([call]) => call.input)).toEqual([
+      {
+        commandId: "command:tag:research",
+        threadId: "tagged-thread",
+        tag: "research",
+        tagged: true,
+      },
+      {
+        commandId: "command:tag:x",
+        threadId: "tagged-thread",
+        tag: "x",
+        tagged: true,
+      },
+      {
+        commandId: "command:tag:step48",
+        threadId: "tagged-thread",
+        tag: "Step48",
+        tagged: true,
+      },
+    ]);
+    expect(remaining()).toEqual([]);
+  });
+
+  it("completes creation delivery even when setTag fails", async () => {
+    setOperateGrant("secondary", true);
+    state.setTag.mockResolvedValueOnce(
+      AsyncResult.failure(Cause.fail(new Error("Tag command failed"))),
+    );
+    await state.manager.enqueue(creationWithTags(["research", "x"]));
+    await runDrain();
+
+    expect(state.start).toHaveBeenCalledOnce();
+    expect(state.setTag).toHaveBeenCalledTimes(2);
     expect(remaining()).toEqual([]);
   });
 });

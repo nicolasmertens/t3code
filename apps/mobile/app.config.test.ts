@@ -61,3 +61,11 @@ it("registers the configurable stack-ready BrowneHub widget for iOS", async () =
   expect(hub?.ios?.configuration?.parameters?.projectKey?.dynamic).toBe(true);
   expect(hub?.ios?.configuration?.parameters?.viewMode?.default).toBe("auto");
 });
+
+it("registers the Browne Research Action Extension plugin and Keychain access group", async () => {
+  const config = await loadConfig("production");
+  expect(config.ios?.infoPlist?.BrowneKeychainAccessGroup).toBe(
+    "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)",
+  );
+  expect(config.plugins).toContain("./plugins/withResearchActionExtension.cjs");
+});

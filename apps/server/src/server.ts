@@ -51,6 +51,7 @@ import * as ProcessLauncher from "./process/ProcessLauncher.ts";
 import * as SpawnWorker from "./process/SpawnWorker.ts";
 import * as NodePtyAdapter from "./terminal/NodePtyAdapter.ts";
 import * as BringEmailService from "./fleet/BringEmailService.ts";
+import * as BringResearchService from "./fleet/BringResearchService.ts";
 import * as DiscussEmailsService from "./fleet/DiscussEmailsService.ts";
 import * as FleetPanelHttp from "./fleet/FleetPanelHttp.ts";
 import * as FleetPanelService from "./fleet/FleetPanelService.ts";
@@ -920,6 +921,7 @@ const layerMakeRoutes = Layer.mergeAll(
               ),
               DiscussEmailsService.DiscussEmailsService.layer,
               BringEmailService.BringEmailService.layer,
+              BringResearchService.BringResearchService.layer,
               FleetProvidersService.FleetProvidersService.layer,
             ),
           ),

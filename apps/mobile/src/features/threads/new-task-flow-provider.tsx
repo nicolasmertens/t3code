@@ -3,6 +3,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { msg, useMessages } from "gt-react-native";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { useNowMinuteMs } from "../../lib/clock";
+import { normalizeProjectTags } from "@t3tools/client-runtime/state/project-tags";
 import { m, type MessageResolver } from "../../i18n/messages";
 import * as Dialog from "../../components/ui/Dialog";
 import React, { useRef, useState } from "react";
@@ -117,6 +118,7 @@ import {
 import { useConnectionsReady, useWorkspaceEnvironments } from "../../state/workspace";
 
 type WorkspaceMode = "local" | "worktree";
+const EMPTY_TAGS: ReadonlyArray<string> = [];
 
 export function branchBadgeLabel(
   input: {
@@ -168,6 +170,7 @@ type NewTaskFlowContextValue = {
   readonly draftKey: string | null;
   readonly prompt: string;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
+  readonly tags: ReadonlyArray<string>;
   readonly submitting: boolean;
   readonly branchesLoading: boolean;
   readonly availableBranches: ReadonlyArray<VcsRef>;
@@ -224,6 +227,7 @@ type NewTaskFlowContextValue = {
   ) => number;
   readonly removeAttachment: (imageId: string) => void;
   readonly clearAttachments: () => void;
+  readonly setTags: (tags: ReadonlyArray<string>) => void;
   readonly setSubmitting: (value: boolean) => void;
   readonly loadBranches: () => void;
   readonly setRuntimeMode: (value: RuntimeMode) => void;
@@ -380,6 +384,7 @@ export function NewTaskFlowProvider(
   const selectedProjectDraft = useComposerDraft(selectedProjectDraftKey);
   const prompt = selectedProjectDraft.text;
   const attachments = selectedProjectDraft.attachments;
+  const tags = selectedProjectDraft.tags ?? EMPTY_TAGS;
   const projectGitStatus = useEnvironmentQuery(
     props.active !== false && selectedProject !== null && selectedProject.workspaceRoot !== ""
       ? vcsEnvironment.status({
@@ -582,6 +587,15 @@ export function NewTaskFlowProvider(
       return;
     }
     replaceComposerDraftAttachments(selectedProjectDraftKey, []);
+  };
+  const setTags = (nextTags: ReadonlyArray<string>) => {
+    if (!selectedProjectDraftKey) {
+      return;
+    }
+    const normalized = normalizeProjectTags(nextTags);
+    updateComposerDraftSettings(selectedProjectDraftKey, {
+      tags: normalized.length > 0 ? normalized : undefined,
+    });
   };
 
   const carryDraftContentTo = (
@@ -813,6 +827,7 @@ export function NewTaskFlowProvider(
     }
     const workspaceSelection = resolveWorkspaceSelection(draft.workspaceSelection);
     const mode = workspaceSelection.mode;
+    const draftTags = normalizeProjectTags(draft.tags ?? []);
     return {
       environmentId: selectedProject.environmentId,
       threadId: ThreadId.make(metadata.threadId),
@@ -832,6 +847,7 @@ export function NewTaskFlowProvider(
         projectId: selectedProject.id,
         projectTitle: selectedProject.title,
         projectCwd: selectedProject.workspaceRoot,
+        ...(draftTags.length > 0 ? { tags: draftTags } : {}),
         workspaceMode: mode,
         ...(mode === "worktree" && workspaceSelection?.pullRequestReference
           ? { pullRequestReference: workspaceSelection.pullRequestReference }
@@ -936,6 +952,7 @@ export function NewTaskFlowProvider(
     pullRequestReference: selectedProjectDraft.workspaceSelection?.pullRequestReference,
     prompt,
     attachments,
+    tags,
     submitting,
     branchesLoading,
     availableBranches,
@@ -971,6 +988,7 @@ export function NewTaskFlowProvider(
     appendAttachments,
     removeAttachment,
     clearAttachments,
+    setTags,
     setSubmitting: (value: boolean) => {
       // A send takes the draft as it is, so a machine switch still waiting is dropped.
       if (value) {
