@@ -21,13 +21,17 @@ export function GlobalTalkToFleetPill() {
   if (!visible) return null;
 
   const statusText =
-    state.phase === "speaking"
-      ? gt("Fleet speaking")
-      : state.phase === "thinking"
-        ? gt("Fleet thinking")
-        : state.phase === "reconnecting"
-          ? gt("Reconnecting")
-          : gt("Fleet listening");
+    state.offlineRecording === "recording"
+      ? gt("Recording note")
+      : state.offlineRecording === "transcribing"
+        ? gt("Saving note...")
+        : state.phase === "speaking"
+          ? gt("Fleet speaking")
+          : state.phase === "thinking"
+            ? gt("Fleet thinking")
+            : state.phase === "reconnecting"
+              ? gt("Reconnecting")
+              : gt("Fleet listening");
 
   const pill = (
     <View pointerEvents="box-none" className="absolute inset-0">
@@ -48,7 +52,13 @@ export function GlobalTalkToFleetPill() {
           <View
             className={cn(
               "size-2.5 rounded-full",
-              state.phase === "speaking" ? "bg-primary" : "bg-foreground",
+              state.offlineRecording === "recording"
+                ? "bg-danger-foreground"
+                : state.phase === "reconnecting"
+                  ? "bg-warning"
+                  : state.phase === "speaking"
+                    ? "bg-primary"
+                    : "bg-foreground",
             )}
           />
           <Text className="text-xs font-semibold text-foreground">{statusText}</Text>
