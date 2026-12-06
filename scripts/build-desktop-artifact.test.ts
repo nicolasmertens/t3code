@@ -31,13 +31,16 @@ import {
   readWorkspaceConfig,
   createBuildConfig,
   DESKTOP_FILE_EXCLUSIONS,
+  MAC_SHARE_EXTENSION_EXTRA_FILES,
   InvalidMacPasskeyRpDomainError,
   InvalidMacPasskeyPublishableKeyError,
   UnsupportedDesktopBuildArchitectureError,
   MacPasskeySigningConfigurationResolutionError,
   MissingMacPasskeyProvisioningProfileError,
   packWindowsServerAsar,
+  parseLocalMacDeveloperIdIdentity,
   preflightWindowsDesktopBuild,
+  renderMacLocalEntitlements,
   renderMacPasskeyEntitlements,
   resolveMacFileExclusions,
   resolveMacWebAuthnEntitlements,
@@ -1978,4 +1981,67 @@ it.effect.skipIf(!symlinksSupported)("preserves relative links when replacing di
     assert.equal(yield* fs.readLink(path.join(output, app, "Current")), "New.plist");
     assert.equal(yield* fs.readFileString(path.join(output, app, "Current")), "rebuilt-app");
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it("picks the first Developer ID Application SHA-1 from security find-identity output", () => {
+  const output = [
+    '  1) D33C69B4C04287763122690F20ABB07A60E5054F "Apple Development: Created via API (9S754S5494)"',
+    '  2) 4a3ea25d3a70fa4c75df8e6b24a4341a1242d51d "Developer ID Application: Nicolas Mertens (33QSRBWAD4)"',
+    '  3) 4A3EA25D3A70FA4C75DF8E6B24A4341A1242D51D "Developer ID Application: Nicolas Mertens (33QSRBWAD4)"',
+    "     3 valid identities found",
+  ].join("\n");
+  assert.equal(
+    parseLocalMacDeveloperIdIdentity(output),
+    "4A3EA25D3A70FA4C75DF8E6B24A4341A1242D51D",
+  );
+  assert.equal(
+    parseLocalMacDeveloperIdIdentity(
+      '  1) D33C69B4C04287763122690F20ABB07A60E5054F "Apple Development: Created via API (9S754S5494)"',
+    ),
+    undefined,
+  );
+  assert.equal(parseLocalMacDeveloperIdIdentity("0 valid identities found"), undefined);
+});
+
+it("renders local macOS hardened runtime entitlements without restricted passkey keys", () => {
+  const plist = renderMacLocalEntitlements();
+  assert.include(plist, "<key>com.apple.security.cs.allow-jit</key>");
+  assert.include(plist, "<key>com.apple.security.cs.allow-unsigned-executable-memory</key>");
+  assert.include(plist, "<key>com.apple.security.cs.disable-library-validation</key>");
+  assert.include(plist, "<key>com.apple.security.automation.apple-events</key>");
+  assert.include(plist, "<key>com.apple.security.device.camera</key>");
+  assert.include(plist, "<key>com.apple.security.device.audio-input</key>");
+  assert.notInclude(plist, "com.apple.application-identifier");
+  assert.notInclude(plist, "com.apple.developer.team-identifier");
+  assert.notInclude(plist, "com.apple.developer.associated-domains");
+  assert.notInclude(plist, "keychain-access-groups");
+});
+
+it.effect("configures local macOS Developer ID signing and share extension extraFiles", () =>
+  Effect.gen(function* () {
+    const config = yield* createBuildConfig(
+      "mac",
+      "dir",
+      "0.1.11",
+      false,
+      false,
+      undefined,
+      undefined,
+      false,
+      "arm64",
+      "/tmp/stage/entitlements.mac.plist",
+    );
+    const mac = config.mac as Record<string, unknown>;
+    assert.isString(mac.sign);
+    assert.equal(mac.entitlements, "/tmp/stage/entitlements.mac.plist");
+    assert.equal(mac.entitlementsInherit, "/tmp/stage/entitlements.mac.plist");
+    assert.equal(mac.hardenedRuntime, true);
+    assert.equal(mac.notarize, false);
+    assert.deepEqual(config.extraFiles, [...MAC_SHARE_EXTENSION_EXTRA_FILES]);
+    assert.include(DESKTOP_FILE_EXCLUSIONS, "!apps/desktop/prod-resources/macos-share-extension");
+    assert.include(
+      DESKTOP_FILE_EXCLUSIONS,
+      "!apps/desktop/prod-resources/macos-share-extension/**/*",
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
