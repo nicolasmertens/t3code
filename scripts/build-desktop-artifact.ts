@@ -999,6 +999,8 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/prod-resources/browser-secret/**/*",
   "!apps/desktop/prod-resources/apple-speech",
   "!apps/desktop/prod-resources/apple-speech/**/*",
+  "!apps/desktop/prod-resources/macos-share-extension",
+  "!apps/desktop/prod-resources/macos-share-extension/**/*",
   "!apps/desktop/prod-resources/windows-server",
   "!apps/desktop/prod-resources/windows-server/**/*",
   "!apps/desktop/prod-resources/wsl-runtime.tar.gz",
@@ -1123,6 +1125,9 @@ export const LINUX_BROWSER_SECRET_EXTRA_RESOURCES = [
 ] as const;
 export const MAC_APPLE_SPEECH_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/apple-speech", to: "apple-speech" },
+] as const;
+export const MAC_SHARE_EXTENSION_EXTRA_FILES = [
+  { from: "apps/desktop/prod-resources/macos-share-extension", to: "PlugIns" },
 ] as const;
 
 export interface MacPasskeySigningConfiguration {
@@ -1409,6 +1414,70 @@ ${associatedDomains}
 </plist>
 `;
 }
+
+export function renderMacLocalEntitlements(): string {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
+    <!-- The hardened runtime denies camera and microphone to the app and every
+         child process, with no prompt, unless the app claims these. Terminals
+         and coding agents inherit the app's TCC identity, so without these a
+         command like ffmpeg or imagesnap gets silent access-denied. -->
+    <key>com.apple.security.device.camera</key>
+    <true/>
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+  </dict>
+</plist>
+`;
+}
+
+const LOCAL_MAC_DEVELOPER_ID_PATTERN =
+  /^\s*\d+\)\s+([0-9A-Fa-f]{40})\s+"Developer ID Application:[^"]*"/u;
+
+export function parseLocalMacDeveloperIdIdentity(securityOutput: string): string | undefined {
+  for (const line of securityOutput.split(/\r?\n/u)) {
+    const match = LOCAL_MAC_DEVELOPER_ID_PATTERN.exec(line);
+    if (match?.[1]) {
+      return match[1].toUpperCase();
+    }
+  }
+  return undefined;
+}
+
+const resolveLocalMacSigningIdentity = Effect.fn("resolveLocalMacSigningIdentity")(function* (
+  env: NodeJS.ProcessEnv,
+) {
+  if (env.CI || env.CSC_IDENTITY_AUTO_DISCOVERY === "false") {
+    return undefined;
+  }
+  const configuredName = env.CSC_NAME?.trim();
+  if (configuredName) {
+    return configuredName;
+  }
+  const result = yield* spawnAndCollectOutput(
+    ChildProcess.make("security", ["find-identity", "-v", "-p", "codesigning"]),
+  ).pipe(
+    Effect.orElseSucceed(() => ({
+      stdout: "",
+      stderr: "",
+      exitCode: 1,
+    })),
+  );
+  if (result.exitCode !== 0) {
+    return undefined;
+  }
+  return parseLocalMacDeveloperIdIdentity(result.stdout);
+});
 
 export function resolveFffNativeDependencies(
   platform: typeof BuildPlatform.Type,
@@ -2500,6 +2569,42 @@ export const stageAppleSpeech = Effect.fn("stageAppleSpeech")(function* (input: 
   );
 });
 
+export const stageMacShareExtension = Effect.fn("stageMacShareExtension")(function* (input: {
+  readonly repoRoot: string;
+  readonly stageResourcesDir: string;
+  readonly platform: typeof BuildPlatform.Type;
+  readonly arch: typeof BuildArch.Type;
+  readonly version: string;
+  readonly bundleId: string;
+  readonly displayName: string;
+  readonly verbose: boolean;
+}) {
+  if (input.platform !== "mac") return;
+  const path = yield* Path.Path;
+  yield* runCommand(
+    ChildProcess.make(
+      "node",
+      [
+        path.join(input.repoRoot, "apps/desktop/scripts/build-macos-share-extension.mjs"),
+        "--arch",
+        input.arch,
+        "--version",
+        input.version,
+        "--bundle-id",
+        input.bundleId,
+        "--display-name",
+        input.displayName,
+        "--icon",
+        path.join(input.stageResourcesDir, "icon.icns"),
+        "--output",
+        path.join(input.stageResourcesDir, "macos-share-extension", "BrowneShareExtension.appex"),
+      ],
+      { cwd: input.repoRoot },
+    ),
+    { label: "build macOS Share Extension", verbose: input.verbose },
+  );
+});
+
 const generateMacIconSet = Effect.fn("build-desktop-artifact.generateMacIconSet")(function* (
   sourcePng: string,
   targetIcns: string,
@@ -2818,6 +2923,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     | undefined,
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
+  macLocalEntitlementsPath?: string,
 ) {
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
@@ -2848,6 +2954,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
     ],
+    ...(platform === "mac" ? { extraFiles: [...MAC_SHARE_EXTENSION_EXTRA_FILES] } : {}),
   };
   const updateChannel = resolveDesktopUpdateChannel(version);
   // Missing publish config infers a GitHub feed from tokens; staging has no repository, so manifest generation would crash.
@@ -2916,13 +3023,22 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
           role: "Viewer",
         },
       ],
-      ...(signed ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") } : {}),
+      ...(signed || macLocalEntitlementsPath !== undefined
+        ? { sign: path.join(repoRoot, "scripts/sign-macos.ts") }
+        : {}),
       ...(macPasskeySigning
         ? {
             entitlements: macPasskeySigning.entitlementsPath,
             provisioningProfile: macPasskeySigning.provisioningProfilePath,
           }
-        : {}),
+        : macLocalEntitlementsPath !== undefined
+          ? {
+              entitlements: macLocalEntitlementsPath,
+              entitlementsInherit: macLocalEntitlementsPath,
+              hardenedRuntime: true,
+              notarize: false,
+            }
+          : {}),
     };
   }
 
@@ -3895,6 +4011,16 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     },
     options.verbose,
   );
+  yield* stageMacShareExtension({
+    repoRoot,
+    stageResourcesDir,
+    platform: options.platform,
+    arch: options.arch,
+    version: appVersion,
+    bundleId: DESKTOP_APP_ID,
+    displayName: resolveDesktopProductName(appVersion),
+    verbose: options.verbose,
+  });
 
   // electron-builder is filtering out stageResourcesDir directory in the AppImage for production
   const stageProdResourcesDir = path.join(stageAppDir, "apps/desktop/prod-resources");
@@ -3937,6 +4063,21 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       macEntitlementsPath,
       renderMacPasskeyEntitlements(macPasskeySigning, macWebAuthn),
     );
+  }
+
+  const localMacSigningIdentity =
+    options.platform === "mac" && !options.signed && hostPlatform === "darwin"
+      ? yield* resolveLocalMacSigningIdentity(process.env)
+      : undefined;
+  const macLocalEntitlementsPath =
+    localMacSigningIdentity !== undefined
+      ? path.join(stageAppDir, "entitlements.mac.plist")
+      : undefined;
+  if (localMacSigningIdentity !== undefined && macLocalEntitlementsPath !== undefined) {
+    yield* Effect.log(
+      `[desktop-artifact] Using local macOS signing identity ${localMacSigningIdentity} (skipping notarization).`,
+    );
+    yield* fs.writeFileString(macLocalEntitlementsPath, renderMacLocalEntitlements());
   }
 
   const stageDependencies =
@@ -3987,6 +4128,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         : undefined,
       bundlesWslRuntime({ platform: options.platform, runtimeArchivePath: options.wslRuntime }),
       options.arch,
+      macLocalEntitlementsPath,
     ),
     dependencies: stageDependencies,
     devDependencies: {
@@ -4081,7 +4223,11 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     delete buildEnv.CSC_KEY_PASSWORD;
   }
   if (!options.signed) {
-    buildEnv.CSC_IDENTITY_AUTO_DISCOVERY = "false";
+    if (localMacSigningIdentity !== undefined) {
+      buildEnv.CSC_NAME = localMacSigningIdentity;
+    } else {
+      buildEnv.CSC_IDENTITY_AUTO_DISCOVERY = "false";
+    }
     delete buildEnv.CSC_LINK;
     delete buildEnv.CSC_KEY_PASSWORD;
     delete buildEnv.APPLE_API_KEY;
