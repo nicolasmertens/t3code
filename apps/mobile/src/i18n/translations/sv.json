@@ -1340,6 +1340,56 @@
   "522713f306fbe418": "om {duration}",
   "391f43ef06ab0614": "↻ {duration}",
   "c47ebef856c52c5f": "återställs om {duration}",
+  "842c444f04f6e9f5": "Redo",
+  "b6cab53c589818fe": "Timer ej startad",
+  "275f165fabc5f6e8": "0.00x (inaktiv)",
+  "81afc98f2e671413": "Full budget",
+  "964ee91b1cd68481": "Orörd (timern startar vid första anropet)",
+  "dc6be5fa138e748a": "Full budget redo",
+  "5385873075260722": "Slut",
+  "81f011ffb130ac64": "Ingen klocka",
+  "fe71fe8fa8cc1b75": "Ingen återställningsklocka",
+  "42a02a4b27828027": "Ej tillgänglig",
+  "066e8d37bf355185": "{used}% använt · ingen återställningsklocka",
+  "ac1930ffc778784c": "Kvot slut · återställningstid okänd",
+  "45a4a702cb1392db": "{left}% kvar · återställningstid okänd",
+  "bd0e5608a1779ae5": "Förbrukat {used}% under {elapsed}% av {window}-fönstret",
+  "270c6354d8760f98": "Förbrukat {used}% under {elapsed}% av fönstret",
+  "70dfc61f23de077a": "Återställs nu",
+  "7f8b28bd54ce9fb0": "Tillbaka om {duration}",
+  "d1ea4ac9ddddcf47": "Tillbaka om <1m",
+  "844dc680570fd294": "Återställer",
+  "7350429c91489937": "Vänta {duration}",
+  "c500dbffd2d9a492": "Vänta <1m",
+  "325badf6899c134d": "Återställs nu (ren cykel)",
+  "8f4ca344ea8fa3f2": "Återställs om {duration} (ren cykel)",
+  "5d24f8ffcdb6609e": "Återställs om <1m (ren cykel)",
+  "e7eb12bb8c65f6b0": "{pace} (slut)",
+  "d7444fbde9a80f04": "<1m",
+  "690dbe35ca631d35": "Slut · {duration}",
+  "ab280f6fee2f5855": "Kort ~{duration}",
+  "faa73590c06b136f": "{rate} säkert",
+  "a7991097b1f153cc": "Slut",
+  "adf99ff5662fbc0c": "{rate} ({perDay}%/dag)",
+  "24db823b264c06a9": "0% kvar till återställning",
+  "f557d6595f6a843b": "Tom nu, {duration} kvar till återställning",
+  "72e1f3827835f097": "Tom om ~{emptyIn}, saknas ~{dry}",
+  "b966645aa97d1e47": "Tom inom 1m, saknas ~{dry}",
+  "c5f32f8709cc541f": "{duration} utan",
+  "b16fdf56b16d99c9": "I takt",
+  "989e73ce83b4f0f6": "tidigt · ~{pct}% uppsk.",
+  "b344b314b178c055": "~{pct}% uppsk.",
+  "be8946d9416dd656": "{pace} (tidigt)",
+  "541ede3b18f21aab": "{rate} jämnt",
+  "eb99902d5b1ecbae": "{rate} (jämnt)",
+  "e164fc7ee32dd6a4": "Jämn takt",
+  "dba0791a98bbb6e7": "Tidigt fönster · ~{pct}% uppsk. kvar",
+  "2fd0f84457e19f0d": "I takt · ~{pct}% uppsk. vid återställning",
+  "c5354304a98fcf7b": "~{pct}% över",
+  "96c1aaebe485f18f": "{rate} fritt",
+  "d29c730e5bf6ca72": "Utrymme kvar",
+  "cd250409baf3fcef": "Prognos ~{pct}% över (tidig uppsk.)",
+  "92d715df7a10e80d": "Prognos ~{pct}% över vid återställning",
   "0a75e464d833bca8": "Inställningar",
   "b5adbf54cbefee38": "Miljöer",
   "6d9bf91f0d4b7ba3": "Trådar",
@@ -5262,47 +5312,27 @@
     },
     ". Öppna ChatGPT med kontot du anslöt."
   ],
-  "a3d040c4ef4fc6e9": "Före takten",
-  "b16fdf56b16d99c9": "I takt",
-  "90f977e97ae8b6c6": "Under takten",
   "897aceb6c7196649": "Konto",
-  "811008ce95331531": "Segment {index}, {account}, {remaining} % kvar",
-  "bfb2d0ef476d295b": "Segment {index}, {account}, {remaining} % kvar, {timeLeft} % av fönstret kvar",
+  "1d93bade7b40ca6c": "Orörd",
+  "b7d1ee8c156a62ed": "Återställs snart",
+  "0c93f500bec5e790": "{account}: {remaining}% kvar",
   "e71c96e5114f7718": "Visa kontodetaljer",
-  "27cd137302298f71": "Segment {index}, {account}, {remaining} % kvar, {resetsIn}, {credits, plural, one {{credits} återställningskredit sparad} other {{credits} återställningskrediter sparade}}",
-  "288ade531cfcf90c": "Segment {index}, {account}, {remaining} % kvar, {resetsIn}",
-  "f78edbddd70ee41d": "Segment {index}, {account}, {remaining} % kvar, {credits, plural, one {{credits} återställningskredit sparad} other {{credits} återställningskrediter sparade}}",
+  "bbbeed717ee3b5dd": "{title}, {remaining}% kvar, {verdict}",
+  "d2397ce3de7635b1": "Kunde inte uppdatera gränser för {labels}. Visar senast kända värden.",
   "d2d071e45a2d6b89": "Välj en miljö för att se gränser.",
   "f411a8cef140a5ea": "Ingen leverantör i de valda miljöerna rapporterar abonnemangsgränser.",
+  "1134a4e58b463a87": "Visar orörda kvoter med full budget",
+  "aaf42639aacb6663": "Redo (100% kvar): {titles}",
+  "65383d65b5b1e6a1": "Dölj inaktiva ({count})",
+  "02379e8b2f078072": "Visa inaktiva ({count})",
+  "b217bc1bfee1036d": "{count} leverantörsmeddelanden: {subjects}",
+  "189cb97125af21c1": "Dölj detaljer",
+  "8d712e3b01096e79": "Detaljer",
   "b29a752dd8ee9aa7": "Konto",
   "55a38e69338c54ee": "Dölj kontots e-postadress",
   "0d3e9f1f27c0e780": "Visa kontots e-postadress",
   "9217e0c91cee3cf8": "Inloggad",
   "5f12a194d158f9b1": "Källa",
-  "65a7507ffde6d3f8": [
-    {
-      "t": "Text",
-      "i": 1,
-      "c": [
-        {
-          "i": 2,
-          "k": "_gt_value_2",
-          "v": "v"
-        },
-        " %"
-      ]
-    },
-    " ",
-    "kvar"
-  ],
-  "6af5e3cf03861f55": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " kunde inte uppdatera gränserna. Visar de senast kända värdena."
-  ],
   "726ece0c7139ce8a": "Kontot rapporterar inte längre gränser i de valda miljöerna.",
   "412e3b93454812aa": [
     {
@@ -5312,6 +5342,20 @@
     },
     " % kvar"
   ],
+  "90a509348805424f": [
+    "Takt: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " · Säkert kvar: ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
   "82d204e1a9e7da17": [
     "Återställs",
     " ",
@@ -5320,15 +5364,6 @@
       "k": "_gt_value_1",
       "v": "v"
     }
-  ],
-  "23d0be01844d163c": [
-    "Jämn takt: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " % kvar vid det här laget"
   ],
   "a6ae2f414eb6349a": [
     "Återställer ",

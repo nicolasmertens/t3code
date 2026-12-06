@@ -1340,6 +1340,56 @@
   "522713f306fbe418": "in {duration}",
   "391f43ef06ab0614": "↻ {duration}",
   "c47ebef856c52c5f": "wird in {duration} zurückgesetzt",
+  "842c444f04f6e9f5": "Bereit",
+  "b6cab53c589818fe": "Timer nicht gestartet",
+  "275f165fabc5f6e8": "0.00x (inaktiv)",
+  "81afc98f2e671413": "Volles Budget",
+  "964ee91b1cd68481": "Unberührt (Timer startet beim ersten Aufruf)",
+  "dc6be5fa138e748a": "Volles Budget bereit",
+  "5385873075260722": "Aufgebraucht",
+  "81f011ffb130ac64": "Keine Uhr",
+  "fe71fe8fa8cc1b75": "Kein Reset-Zeitpunkt",
+  "42a02a4b27828027": "Nicht verfügbar",
+  "066e8d37bf355185": "{used}% genutzt · kein Reset-Zeitpunkt",
+  "ac1930ffc778784c": "Kontingent aufgebraucht · Reset-Zeit unbekannt",
+  "45a4a702cb1392db": "{left}% übrig · Reset-Zeit unbekannt",
+  "bd0e5608a1779ae5": "{used}% verbraucht in {elapsed}% des {window}-Fensters",
+  "270c6354d8760f98": "{used}% verbraucht in {elapsed}% des Fensters",
+  "70dfc61f23de077a": "Reset jetzt",
+  "7f8b28bd54ce9fb0": "Zurück in {duration}",
+  "d1ea4ac9ddddcf47": "Zurück in <1m",
+  "844dc680570fd294": "Wird zurückgesetzt",
+  "7350429c91489937": "{duration} warten",
+  "c500dbffd2d9a492": "<1m warten",
+  "325badf6899c134d": "Reset jetzt (sauberer Zyklus)",
+  "8f4ca344ea8fa3f2": "Reset in {duration} (sauberer Zyklus)",
+  "5d24f8ffcdb6609e": "Reset in <1m (sauberer Zyklus)",
+  "e7eb12bb8c65f6b0": "{pace} (aufgebraucht)",
+  "d7444fbde9a80f04": "<1m",
+  "690dbe35ca631d35": "Leer · {duration}",
+  "ab280f6fee2f5855": "Fehlt ~{duration}",
+  "faa73590c06b136f": "{rate} sicher",
+  "a7991097b1f153cc": "Leer",
+  "adf99ff5662fbc0c": "{rate} ({perDay}%/Tag)",
+  "24db823b264c06a9": "0% übrig bis zum Reset",
+  "f557d6595f6a843b": "Jetzt leer, {duration} bis zum Reset",
+  "72e1f3827835f097": "Leer in ~{emptyIn}, fehlt ~{dry}",
+  "b966645aa97d1e47": "Leer in <1m, fehlt ~{dry}",
+  "c5f32f8709cc541f": "{duration} leer",
+  "b16fdf56b16d99c9": "Im Tempo",
+  "989e73ce83b4f0f6": "früh · ~{pct}% gesch.",
+  "b344b314b178c055": "~{pct}% gesch.",
+  "be8946d9416dd656": "{pace} (früh)",
+  "541ede3b18f21aab": "{rate} gleichmäßig",
+  "eb99902d5b1ecbae": "{rate} (gleichmäßig)",
+  "e164fc7ee32dd6a4": "Gleichmäßiges Tempo",
+  "dba0791a98bbb6e7": "Frühes Fenster · ~{pct}% gesch. frei",
+  "2fd0f84457e19f0d": "Im Tempo · ~{pct}% gesch. beim Reset",
+  "c5354304a98fcf7b": "~{pct}% frei",
+  "96c1aaebe485f18f": "{rate} frei",
+  "d29c730e5bf6ca72": "Puffer vorhanden",
+  "cd250409baf3fcef": "Prognose ~{pct}% frei (frühe Schätzung)",
+  "92d715df7a10e80d": "Prognose ~{pct}% frei beim Reset",
   "0a75e464d833bca8": "Einstellungen",
   "b5adbf54cbefee38": "Umgebungen",
   "6d9bf91f0d4b7ba3": "Threads",
@@ -5262,47 +5312,27 @@
     },
     ". Öffne ChatGPT mit dem verbundenen Konto."
   ],
-  "a3d040c4ef4fc6e9": "Über dem Tempo",
-  "b16fdf56b16d99c9": "Im Tempo",
-  "90f977e97ae8b6c6": "Unter dem Tempo",
   "897aceb6c7196649": "Konto",
-  "811008ce95331531": "Segment {index}, {account}, {remaining} % übrig",
-  "bfb2d0ef476d295b": "Segment {index}, {account}, {remaining} % übrig, {timeLeft} % des Zeitfensters übrig",
+  "1d93bade7b40ca6c": "Unberührt",
+  "b7d1ee8c156a62ed": "Reset in Kürze",
+  "0c93f500bec5e790": "{account}: {remaining}% übrig",
   "e71c96e5114f7718": "Kontodetails anzeigen",
-  "27cd137302298f71": "Segment {index}, {account}, {remaining} % übrig, {resetsIn}, {credits, plural, one {{credits} Reset-Guthaben angespart} other {{credits} Reset-Guthaben angespart}}",
-  "288ade531cfcf90c": "Segment {index}, {account}, {remaining} % übrig, {resetsIn}",
-  "f78edbddd70ee41d": "Segment {index}, {account}, {remaining} % übrig, {credits, plural, one {{credits} Reset-Guthaben angespart} other {{credits} Reset-Guthaben angespart}}",
+  "bbbeed717ee3b5dd": "{title}, {remaining}% übrig, {verdict}",
+  "d2397ce3de7635b1": "Limits für {labels} konnten nicht aktualisiert werden. Letzte bekannte Werte werden angezeigt.",
   "d2d071e45a2d6b89": "Wähle eine Umgebung, um Limits zu sehen.",
   "f411a8cef140a5ea": "Kein Anbieter in den ausgewählten Umgebungen meldet Abo-Limits.",
+  "1134a4e58b463a87": "Unberührte Kontingente mit vollem Budget werden angezeigt",
+  "aaf42639aacb6663": "Bereit (100% übrig): {titles}",
+  "65383d65b5b1e6a1": "Inaktive ausblenden ({count})",
+  "02379e8b2f078072": "Inaktive zeigen ({count})",
+  "b217bc1bfee1036d": "{count} Anbieterhinweise: {subjects}",
+  "189cb97125af21c1": "Details ausblenden",
+  "8d712e3b01096e79": "Details",
   "b29a752dd8ee9aa7": "Konto",
   "55a38e69338c54ee": "Konto-E-Mail ausblenden",
   "0d3e9f1f27c0e780": "Konto-E-Mail anzeigen",
   "9217e0c91cee3cf8": "Angemeldet",
   "5f12a194d158f9b1": "Quelle",
-  "65a7507ffde6d3f8": [
-    "noch",
-    " ",
-    {
-      "t": "Text",
-      "i": 1,
-      "c": [
-        {
-          "i": 2,
-          "k": "_gt_value_2",
-          "v": "v"
-        },
-        " %"
-      ]
-    }
-  ],
-  "6af5e3cf03861f55": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " konnte die Limits nicht aktualisieren. Die zuletzt bekannten Werte werden angezeigt."
-  ],
   "726ece0c7139ce8a": "Dieses Konto meldet in den ausgewählten Umgebungen keine Limits mehr.",
   "412e3b93454812aa": [
     {
@@ -5312,6 +5342,20 @@
     },
     " % übrig"
   ],
+  "90a509348805424f": [
+    "Tempo: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " · Sicher übrig: ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
   "82d204e1a9e7da17": [
     "Zurückgesetzt",
     " ",
@@ -5320,15 +5364,6 @@
       "k": "_gt_value_1",
       "v": "v"
     }
-  ],
-  "23d0be01844d163c": [
-    "Gleichmäßiges Tempo: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " % sollten jetzt übrig sein"
   ],
   "a6ae2f414eb6349a": [
     "Stellt ",

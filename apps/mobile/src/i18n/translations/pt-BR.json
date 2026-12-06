@@ -1340,6 +1340,56 @@
   "522713f306fbe418": "em {duration}",
   "391f43ef06ab0614": "↻ {duration}",
   "c47ebef856c52c5f": "renova em {duration}",
+  "842c444f04f6e9f5": "Pronto",
+  "b6cab53c589818fe": "Temporizador não iniciado",
+  "275f165fabc5f6e8": "0.00x (ocioso)",
+  "81afc98f2e671413": "Cota completa",
+  "964ee91b1cd68481": "Intocado (o temporizador inicia na primeira chamada)",
+  "dc6be5fa138e748a": "Cota completa pronta",
+  "5385873075260722": "Esgotado",
+  "81f011ffb130ac64": "Sem relógio",
+  "fe71fe8fa8cc1b75": "Sem relógio de redefinição",
+  "42a02a4b27828027": "Indisponível",
+  "066e8d37bf355185": "{used}% usado · sem relógio de redefinição",
+  "ac1930ffc778784c": "Cota esgotada · horário de redefinição desconhecido",
+  "45a4a702cb1392db": "{left}% restante · horário de redefinição desconhecido",
+  "bd0e5608a1779ae5": "{used}% consumido em {elapsed}% da janela de {window}",
+  "270c6354d8760f98": "{used}% consumido em {elapsed}% da janela",
+  "70dfc61f23de077a": "Redefine agora",
+  "7f8b28bd54ce9fb0": "Volta em {duration}",
+  "d1ea4ac9ddddcf47": "Volta em <1m",
+  "844dc680570fd294": "Redefinindo",
+  "7350429c91489937": "Aguardar {duration}",
+  "c500dbffd2d9a492": "Aguardar <1m",
+  "325badf6899c134d": "Redefine agora (ciclo completo)",
+  "8f4ca344ea8fa3f2": "Redefine em {duration} (ciclo completo)",
+  "5d24f8ffcdb6609e": "Redefine em <1m (ciclo completo)",
+  "e7eb12bb8c65f6b0": "{pace} (esgotado)",
+  "d7444fbde9a80f04": "<1m",
+  "690dbe35ca631d35": "Sem cota · {duration}",
+  "ab280f6fee2f5855": "Falta ~{duration}",
+  "faa73590c06b136f": "{rate} seguro",
+  "a7991097b1f153cc": "Esgotado",
+  "adf99ff5662fbc0c": "{rate} ({perDay}%/dia)",
+  "24db823b264c06a9": "0% restante até redefinir",
+  "f557d6595f6a843b": "Vazio agora, faltam {duration} para redefinir",
+  "72e1f3827835f097": "Vazio em ~{emptyIn}, falta ~{dry}",
+  "b966645aa97d1e47": "Vazio em <1m, falta ~{dry}",
+  "c5f32f8709cc541f": "{duration} sem cota",
+  "b16fdf56b16d99c9": "No ritmo",
+  "989e73ce83b4f0f6": "início · ~{pct}% est.",
+  "b344b314b178c055": "~{pct}% est.",
+  "be8946d9416dd656": "{pace} (início)",
+  "541ede3b18f21aab": "{rate} constante",
+  "eb99902d5b1ecbae": "{rate} (constante)",
+  "e164fc7ee32dd6a4": "Ritmo uniforme",
+  "dba0791a98bbb6e7": "Janela inicial · ~{pct}% livre est.",
+  "2fd0f84457e19f0d": "No ritmo · ~{pct}% est. ao redefinir",
+  "c5354304a98fcf7b": "~{pct}% livre",
+  "96c1aaebe485f18f": "{rate} livre",
+  "d29c730e5bf6ca72": "Folga disponível",
+  "cd250409baf3fcef": "Projeção ~{pct}% livre (est. inicial)",
+  "92d715df7a10e80d": "Projeção ~{pct}% livre ao redefinir",
   "0a75e464d833bca8": "Configurações",
   "b5adbf54cbefee38": "Ambientes",
   "6d9bf91f0d4b7ba3": "Threads",
@@ -5256,47 +5306,27 @@
     },
     ". Abra o ChatGPT com a conta que você conectou."
   ],
-  "a3d040c4ef4fc6e9": "Acima do ritmo",
-  "b16fdf56b16d99c9": "No ritmo",
-  "90f977e97ae8b6c6": "Abaixo do ritmo",
   "897aceb6c7196649": "Conta",
-  "811008ce95331531": "Segmento {index}, {account}, {remaining}% restante",
-  "bfb2d0ef476d295b": "Segmento {index}, {account}, {remaining}% restante, {timeLeft}% da janela restante",
+  "1d93bade7b40ca6c": "Intocado",
+  "b7d1ee8c156a62ed": "Redefine em breve",
+  "0c93f500bec5e790": "{account}: {remaining}% restante",
   "e71c96e5114f7718": "Mostrar detalhes da conta",
-  "27cd137302298f71": "Segmento {index}, {account}, {remaining}% restante, {resetsIn}, {credits, plural, one {{credits} crédito de redefinição guardado} other {{credits} créditos de redefinição guardados}}",
-  "288ade531cfcf90c": "Segmento {index}, {account}, {remaining}% restante, {resetsIn}",
-  "f78edbddd70ee41d": "Segmento {index}, {account}, {remaining}% restante, {credits, plural, one {{credits} crédito de redefinição guardado} other {{credits} créditos de redefinição guardados}}",
+  "bbbeed717ee3b5dd": "{title}, {remaining}% restante, {verdict}",
+  "d2397ce3de7635b1": "Não foi possível atualizar os limites de {labels}. Exibindo os últimos valores conhecidos.",
   "d2d071e45a2d6b89": "Selecione um ambiente para ver os limites.",
   "f411a8cef140a5ea": "Nenhum provedor nos ambientes selecionados informa limites de assinatura.",
+  "1134a4e58b463a87": "Exibindo cotas intocadas com orçamento completo",
+  "aaf42639aacb6663": "Pronto (100% restante): {titles}",
+  "65383d65b5b1e6a1": "Ocultar ociosos ({count})",
+  "02379e8b2f078072": "Mostrar ociosos ({count})",
+  "b217bc1bfee1036d": "{count} avisos de provedores: {subjects}",
+  "189cb97125af21c1": "Ocultar detalhes",
+  "8d712e3b01096e79": "Detalhes",
   "b29a752dd8ee9aa7": "Conta",
   "55a38e69338c54ee": "Ocultar e-mail da conta",
   "0d3e9f1f27c0e780": "Mostrar e-mail da conta",
   "9217e0c91cee3cf8": "Conectado",
   "5f12a194d158f9b1": "Origem",
-  "65a7507ffde6d3f8": [
-    {
-      "t": "Text",
-      "i": 1,
-      "c": [
-        {
-          "i": 2,
-          "k": "_gt_value_2",
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "restante"
-  ],
-  "6af5e3cf03861f55": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " não conseguiu atualizar os limites. Mostrando os últimos valores conhecidos."
-  ],
   "726ece0c7139ce8a": "Esta conta não está mais informando limites nos ambientes selecionados.",
   "412e3b93454812aa": [
     {
@@ -5306,6 +5336,20 @@
     },
     "% restante"
   ],
+  "90a509348805424f": [
+    "Ritmo: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " · Seguro restante: ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
   "82d204e1a9e7da17": [
     "Redefine",
     " ",
@@ -5314,15 +5358,6 @@
       "k": "_gt_value_1",
       "v": "v"
     }
-  ],
-  "23d0be01844d163c": [
-    "Ritmo uniforme: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "% restante até agora"
   ],
   "a6ae2f414eb6349a": [
     "Restaura ",

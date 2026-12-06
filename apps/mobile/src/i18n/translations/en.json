@@ -1340,6 +1340,56 @@
   "522713f306fbe418": "in {duration}",
   "391f43ef06ab0614": "↻ {duration}",
   "c47ebef856c52c5f": "resets in {duration}",
+  "842c444f04f6e9f5": "Ready",
+  "b6cab53c589818fe": "Timer not started",
+  "275f165fabc5f6e8": "0.00x (idle)",
+  "81afc98f2e671413": "Full budget",
+  "964ee91b1cd68481": "Untouched (timer starts on first call)",
+  "dc6be5fa138e748a": "Full budget ready",
+  "5385873075260722": "Depleted",
+  "81f011ffb130ac64": "No clock",
+  "fe71fe8fa8cc1b75": "No reset clock",
+  "42a02a4b27828027": "Unavailable",
+  "066e8d37bf355185": "{used}% used · no reset clock",
+  "ac1930ffc778784c": "Quota depleted · reset time unknown",
+  "45a4a702cb1392db": "{left}% left · reset time unknown",
+  "bd0e5608a1779ae5": "Burned {used}% in {elapsed}% of {window} window",
+  "270c6354d8760f98": "Burned {used}% in {elapsed}% of window",
+  "70dfc61f23de077a": "Resets now",
+  "7f8b28bd54ce9fb0": "Back in {duration}",
+  "d1ea4ac9ddddcf47": "Back in <1m",
+  "844dc680570fd294": "Resetting",
+  "7350429c91489937": "Wait {duration}",
+  "c500dbffd2d9a492": "Wait <1m",
+  "325badf6899c134d": "Resets now (cycles clean)",
+  "8f4ca344ea8fa3f2": "Resets in {duration} (cycles clean)",
+  "5d24f8ffcdb6609e": "Resets in <1m (cycles clean)",
+  "e7eb12bb8c65f6b0": "{pace} (depleted)",
+  "d7444fbde9a80f04": "<1m",
+  "690dbe35ca631d35": "Out · {duration}",
+  "ab280f6fee2f5855": "Short ~{duration}",
+  "faa73590c06b136f": "{rate} safe",
+  "a7991097b1f153cc": "Out",
+  "adf99ff5662fbc0c": "{rate} ({perDay}%/day)",
+  "24db823b264c06a9": "0% left until reset",
+  "f557d6595f6a843b": "Empty now, short {duration} until reset",
+  "72e1f3827835f097": "Empty in ~{emptyIn}, short ~{dry}",
+  "b966645aa97d1e47": "Empty within 1m, short ~{dry}",
+  "c5f32f8709cc541f": "{duration} dry",
+  "b16fdf56b16d99c9": "On pace",
+  "989e73ce83b4f0f6": "early · ~{pct}% est.",
+  "b344b314b178c055": "~{pct}% est.",
+  "be8946d9416dd656": "{pace} (early)",
+  "541ede3b18f21aab": "{rate} even",
+  "eb99902d5b1ecbae": "{rate} (even)",
+  "e164fc7ee32dd6a4": "Even pace",
+  "dba0791a98bbb6e7": "Early window · ~{pct}% est. spare",
+  "2fd0f84457e19f0d": "On pace · ~{pct}% est. at reset",
+  "c5354304a98fcf7b": "~{pct}% spare",
+  "96c1aaebe485f18f": "{rate} free",
+  "d29c730e5bf6ca72": "Room to spare",
+  "cd250409baf3fcef": "Projected ~{pct}% spare (early-cycle est.)",
+  "92d715df7a10e80d": "Projected ~{pct}% spare at reset",
   "0a75e464d833bca8": "Settings",
   "b5adbf54cbefee38": "Environments",
   "6d9bf91f0d4b7ba3": "Threads",
@@ -5264,47 +5314,27 @@
     },
     ". Open ChatGPT with the account you connected."
   ],
-  "a3d040c4ef4fc6e9": "Ahead of pace",
-  "b16fdf56b16d99c9": "On pace",
-  "90f977e97ae8b6c6": "Under pace",
   "897aceb6c7196649": "Account",
-  "811008ce95331531": "Segment {index}, {account}, {remaining}% left",
-  "bfb2d0ef476d295b": "Segment {index}, {account}, {remaining}% left, {timeLeft}% of the window left",
+  "1d93bade7b40ca6c": "Untouched",
+  "b7d1ee8c156a62ed": "Resets soon",
+  "0c93f500bec5e790": "{account}: {remaining}% left",
   "e71c96e5114f7718": "Show account details",
-  "27cd137302298f71": "Segment {index}, {account}, {remaining}% left, {resetsIn}, {credits, plural, other {{credits} reset credits banked}}",
-  "288ade531cfcf90c": "Segment {index}, {account}, {remaining}% left, {resetsIn}",
-  "f78edbddd70ee41d": "Segment {index}, {account}, {remaining}% left, {credits, plural, other {{credits} reset credits banked}}",
+  "bbbeed717ee3b5dd": "{title}, {remaining}% left, {verdict}",
+  "d2397ce3de7635b1": "{labels} could not refresh limits. Showing the last known values.",
   "d2d071e45a2d6b89": "Select an environment to see limits.",
   "f411a8cef140a5ea": "No provider on the selected environments reports subscription limits.",
+  "1134a4e58b463a87": "Showing untouched quotas with full budgets",
+  "aaf42639aacb6663": "Ready (100% left): {titles}",
+  "65383d65b5b1e6a1": "Hide idle ({count})",
+  "02379e8b2f078072": "Show idle ({count})",
+  "b217bc1bfee1036d": "{count} provider notices: {subjects}",
+  "189cb97125af21c1": "Hide details",
+  "8d712e3b01096e79": "Details",
   "b29a752dd8ee9aa7": "Account",
   "55a38e69338c54ee": "Hide account email",
   "0d3e9f1f27c0e780": "Reveal account email",
   "9217e0c91cee3cf8": "Signed in",
   "5f12a194d158f9b1": "Source",
-  "65a7507ffde6d3f8": [
-    {
-      "t": "Text",
-      "i": 1,
-      "c": [
-        {
-          "i": 2,
-          "k": "_gt_value_2",
-          "v": "v"
-        },
-        "%"
-      ]
-    },
-    " ",
-    "left"
-  ],
-  "6af5e3cf03861f55": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " could not refresh limits. Showing the last known values."
-  ],
   "726ece0c7139ce8a": "This account is no longer reporting limits on the selected environments.",
   "412e3b93454812aa": [
     {
@@ -5314,6 +5344,20 @@
     },
     "% left"
   ],
+  "90a509348805424f": [
+    "Pace: ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " · Safe left: ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    }
+  ],
   "82d204e1a9e7da17": [
     "Resets",
     " ",
@@ -5322,15 +5366,6 @@
       "k": "_gt_value_1",
       "v": "v"
     }
-  ],
-  "23d0be01844d163c": [
-    "Even pace: ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "% left by now"
   ],
   "a6ae2f414eb6349a": [
     "Restores ",
