@@ -232,6 +232,7 @@ vi.mock("../lib/composerImages", () => ({
   convertPastedImagesToAttachments: vi.fn(),
   pickComposerFiles: vi.fn(),
   pickComposerMedia: vi.fn(),
+  takeComposerPhoto: vi.fn(),
 }));
 vi.mock("../lib/commandMetadata", () => ({
   makeQueuedMessageMetadata: () => ({

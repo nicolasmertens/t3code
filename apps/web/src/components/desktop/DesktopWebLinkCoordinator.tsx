@@ -9,6 +9,11 @@ import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { promptLinkAppPath } from "@t3tools/shared/promptLinks";
 import { readPairingAppLink, resolveRemotePairingTarget } from "@t3tools/shared/remote";
+import {
+  buildDesktopShareDraft,
+  type DesktopSharePayload,
+  parseDesktopShareLink,
+} from "@t3tools/shared/shareLinks";
 import { useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
@@ -21,21 +26,33 @@ import { isPreviewAvailableFor } from "../../browser/previewRuntime";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { connectPairing } from "../../connection/onboarding";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
-import { useComposerDraftStore } from "../../composerDraftStore";
+import {
+  type ComposerFileAttachment,
+  type ComposerImageAttachment,
+  useComposerDraftStore,
+} from "../../composerDraftStore";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { useScratchProject } from "../../hooks/useScratchProject";
 import { useClientSettings } from "../../hooks/useSettings";
+import { focusComposerWhenReady } from "../../lib/desktopSnapShot";
 import { useOpenChangeRequestLink } from "../../lib/openPullRequestLink";
+import { randomUUID } from "../../lib/utils";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { resolveThreadRouteTarget } from "../../threadRoutes";
 import { assetEnvironment } from "../../state/assets";
-import { readProject, readThreadShell } from "../../state/entities";
+import { readProject, readThreadShell, readThreadShells } from "../../state/entities";
 import { useEnvironmentHttpBaseUrl, usePrimaryEnvironment } from "../../state/environments";
 import { previewEnvironment } from "../../state/preview";
 import { allReachableShellsLiveAtom } from "../../state/shell";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
+import {
+  classifyComposerAttachmentFile,
+  composerFileAttachmentMimeType,
+  normalizeComposerImageFileMimeType,
+  readComposerImageBytes,
+} from "../chat/composerAttachmentFiles";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
 /** A link handed over by the OS is a plain click: nothing about it asks for the browser. */
@@ -205,7 +222,102 @@ export function DesktopWebLinkCoordinator() {
     }
   });
 
+  const openSharedDraft = async (url: string, shared: DesktopSharePayload) => {
+    const draft = buildDesktopShareDraft(shared, {
+      xResearchPrompt: gt("Research this and check if it is for us to use."),
+    });
+    const routeParams = router.state.matches.at(-1)?.params ?? {};
+    const routeTarget = resolveThreadRouteTarget(routeParams);
+    const routeEnvironmentId =
+      routeTarget === null
+        ? null
+        : routeTarget.kind === "server"
+          ? routeTarget.threadRef.environmentId
+          : (useComposerDraftStore.getState().getDraftSession(routeTarget.draftId)?.environmentId ??
+            null);
+    let latestEnvironmentId: EnvironmentId | null = null;
+    let latestUpdatedAt = "";
+    for (const thread of readThreadShells()) {
+      if (thread.updatedAt > latestUpdatedAt) {
+        latestUpdatedAt = thread.updatedAt;
+        latestEnvironmentId = thread.environmentId;
+      }
+    }
+    const environmentId = scratchEnvironmentId(
+      routeEnvironmentId ?? latestEnvironmentId ?? primaryEnvironment?.environmentId ?? null,
+    );
+    if (environmentId === null) {
+      reportFailure(url);
+      return;
+    }
+    const project = await openScratchProject(environmentId, gt("Could not open shared item"));
+    if (!project) return;
+    const opened = await openThread(scopeProjectRef(project.environmentId, project.id), {
+      prompt: draft.prompt,
+      tags: draft.tags,
+    }).catch(() => null);
+    if (!opened) {
+      reportFailure(url);
+      return;
+    }
+
+    const readSharedFile = window.desktopBridge?.readSharedFile;
+    if (draft.filePaths.length > 0 && readSharedFile !== undefined) {
+      const imagesToAdd: ComposerImageAttachment[] = [];
+      const filesToAdd: ComposerFileAttachment[] = [];
+      const draftStore = useComposerDraftStore.getState();
+      for (const filePath of draft.filePaths) {
+        const loaded = await readSharedFile(filePath).catch(() => null);
+        if (loaded === null || loaded.bytes.byteLength === 0) continue;
+        const byteCopy = new Uint8Array(loaded.bytes.byteLength);
+        byteCopy.set(loaded.bytes);
+        const rawFile = new File([byteCopy], loaded.name, { type: loaded.mimeType });
+        const kind = classifyComposerAttachmentFile(rawFile);
+        if (kind === "image") {
+          const imageFile = normalizeComposerImageFileMimeType(rawFile);
+          await readComposerImageBytes(imageFile);
+          imagesToAdd.push({
+            type: "image",
+            id: randomUUID(),
+            name: imageFile.name || loaded.name,
+            mimeType: imageFile.type,
+            sizeBytes: imageFile.size,
+            previewUrl: URL.createObjectURL(imageFile),
+            file: imageFile,
+          });
+        } else if (kind === "file") {
+          const fileMimeType = composerFileAttachmentMimeType(rawFile);
+          const attachmentFile =
+            rawFile.type === fileMimeType
+              ? rawFile
+              : new File([rawFile], rawFile.name, { type: fileMimeType });
+          filesToAdd.push({
+            type: "file",
+            id: randomUUID(),
+            name: attachmentFile.name || loaded.name,
+            mimeType: fileMimeType,
+            sizeBytes: attachmentFile.size,
+            file: attachmentFile,
+          });
+        }
+      }
+      if (imagesToAdd.length > 0) {
+        draftStore.addImages(opened.draftId, imagesToAdd);
+      }
+      if (filesToAdd.length > 0) {
+        draftStore.addFiles(opened.draftId, filesToAdd, { appendReference: true });
+      }
+    }
+
+    void focusComposerWhenReady();
+  };
+
   const openLink = useEffectEvent(async (url: string) => {
+    const shared = parseDesktopShareLink(url);
+    if (shared !== null) {
+      await openSharedDraft(url, shared);
+      return;
+    }
     const pairingUrl = readPairingAppLink(url);
     if (pairingUrl !== null) {
       await pairFromLink(pairingUrl);
@@ -240,12 +352,13 @@ export function DesktopWebLinkCoordinator() {
 
   const receiveLink = useEffectEvent((url: string) => {
     // A connected server publishes its config before its project snapshot, so a source control
-    // link delivered at launch would miss its project and fall through to the browser. Hold
-    // those links until discovery settles; an ordinary link never waits for it.
+    // link or incoming OS share delivered at launch would miss its project or remote environment.
+    // Hold those links until discovery settles; an ordinary link never waits for it.
     const hold =
-      openPullRequestsInApp &&
-      (sourceControlClients.parseChangeRequestUrl(url) !== null ||
-        sourceControlClients.parseCommitUrl(url) !== null)
+      parseDesktopShareLink(url) !== null ||
+      (openPullRequestsInApp &&
+        (sourceControlClients.parseChangeRequestUrl(url) !== null ||
+          sourceControlClients.parseCommitUrl(url) !== null))
         ? projectsSettled()
         : Promise.resolve();
     void hold.then(() => {

@@ -29,7 +29,7 @@ import {
 import { createNewThreadHandler } from "./hooks/useHandleNewThread";
 import { createScratchProjectActions } from "./hooks/useScratchProject";
 import { m } from "./i18n/messages";
-import { dispatchSnapShotComposerFocus } from "./lib/desktopSnapShot";
+import { focusComposerWhenReady } from "./lib/desktopSnapShot";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { appendToComposerPrompt, fleetPanelEnvironment } from "./state/fleetPanel";
 import { environmentPresentations } from "./state/presentation";
@@ -39,7 +39,6 @@ import { environmentThreadShells } from "./state/threads";
 import { resolveThreadRouteTarget } from "./threadRoutes";
 
 const PUSH_DELAY_MS = 400;
-const COMPOSER_FOCUS_FRAMES = 60;
 
 function dockLabels(): DockMenuLabels {
   return {
@@ -53,26 +52,6 @@ function dockLabels(): DockMenuLabels {
       request: m(msg("guest", { $context: "dock menu, a guest waits on the owner" })),
     },
   };
-}
-
-function isComposerFocused(): boolean {
-  const active = document.activeElement;
-  return active instanceof Element && active.closest('[data-testid="composer-editor"]') !== null;
-}
-
-/** A new draft mounts its composer a few frames after navigation; focus it once it exists. */
-function focusComposerWhenReady(): Promise<boolean> {
-  return new Promise((resolve) => {
-    let frames = 0;
-    const attempt = () => {
-      dispatchSnapShotComposerFocus();
-      if (isComposerFocused()) return resolve(true);
-      frames += 1;
-      if (frames >= COMPOSER_FOCUS_FRAMES) return resolve(false);
-      window.requestAnimationFrame(attempt);
-    };
-    window.requestAnimationFrame(attempt);
-  });
 }
 
 /**

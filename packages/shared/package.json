@@ -686,6 +686,10 @@
     "./researchUrl": {
       "types": "./src/researchUrl.ts",
       "import": "./src/researchUrl.ts"
+    },
+    "./shareLinks": {
+      "types": "./src/shareLinks.ts",
+      "import": "./src/shareLinks.ts"
     }
   },
   "scripts": {

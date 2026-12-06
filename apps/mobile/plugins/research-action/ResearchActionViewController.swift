@@ -22,7 +22,6 @@ private struct BringResearchResponseBody: Decodable {
   let created: Bool
 }
 
-@objc(ResearchActionViewController)
 final class ResearchActionViewController: UIViewController {
   private let iconView = UIImageView()
   private let spinner = UIActivityIndicatorView(style: .medium)

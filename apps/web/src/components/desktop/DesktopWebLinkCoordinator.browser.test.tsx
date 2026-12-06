@@ -4,6 +4,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
+import { type DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { act, render, stubGlobal } from "../../../test/render";
 
 const state = vi.hoisted(() => ({
@@ -11,8 +12,8 @@ const state = vi.hoisted(() => ({
   routeParams: {} as Record<string, string>,
   preview: vi.fn(),
   openLink: vi.fn(async () => undefined),
-  navigate: vi.fn(async (): Promise<void> => undefined),
-  openScratchProject: vi.fn(async () => null),
+  navigate: vi.fn(async (_options?: unknown): Promise<void> => undefined),
+  openScratchProject: vi.fn(async (): Promise<EnvironmentProject | null> => null),
   confirm: vi.fn(async (_message: string) => true),
   connectPairing: vi.fn(async (_input: { pairingUrl: string }) => ({ _tag: "Success" })),
   localEnvironmentDisabled: false,
@@ -154,16 +155,31 @@ function setup() {
     .mockResolvedValue(AsyncResult.success({ sources: [{ kind: "commit", headRef: sha }] }));
   useDiffPanelStore.setState({ byThreadKey: {}, branchBaseRefByThreadKey: {} });
   useRightPanelStore.setState({ byThreadKey: {}, userActionRevisionByThreadKey: {} });
+  useComposerDraftStore.setState({
+    draftsByThreadKey: {},
+    draftThreadsByThreadKey: {},
+    logicalProjectDraftThreadKeyByLogicalProjectKey: {},
+  });
   appAtomRegistry.set(discoverySettled, false);
 }
 
 /** Mounts the coordinator behind a desktop bridge that hands over `urls` once the renderer is ready. */
-async function mount(...urls: string[]) {
+async function mountWithBridge(
+  urls: string[],
+  options?: {
+    readonly readSharedFile?: (filePath: string) => Promise<{
+      readonly name: string;
+      readonly mimeType: string;
+      readonly bytes: Uint8Array;
+    } | null>;
+  },
+) {
   let deliver: ((url: string) => void) | undefined;
   await using stack = new AsyncDisposableStack();
   stack.use(
     stubGlobal("desktopBridge", {
       getClientSettings: async () => null,
+      ...(options?.readSharedFile ? { readSharedFile: options.readSharedFile } : {}),
       webLinks: {
         onOpen: (listener: (url: string) => void) => {
           deliver = listener;
@@ -183,6 +199,10 @@ async function mount(...urls: string[]) {
     ),
   );
   return stack.move();
+}
+
+async function mount(...urls: string[]) {
+  return mountWithBridge(urls);
 }
 
 it("holds a launch PR link until project discovery settles, then opens the PR view", async () => {
@@ -346,4 +366,119 @@ it("holds a launch PR link with Local environment disabled until discovery settl
   });
   expect(state.navigate).toHaveBeenCalledExactlyOnceWith(pullRequestView);
   expect(state.openScratchProject).not.toHaveBeenCalled();
+});
+
+const scratchProject = {
+  id: ProjectId.make("scratch"),
+  environmentId,
+  workspaceRoot: "/tmp/scratch",
+  title: "No project",
+  isScratch: true,
+} as EnvironmentProject;
+
+function navigatedDraftId(): DraftId | undefined {
+  const firstArg = state.navigate.mock.calls[0]?.[0] as
+    | { readonly params?: { readonly draftId?: DraftId } }
+    | undefined;
+  return firstArg?.params?.draftId;
+}
+
+it("holds an incoming X share link until discovery settles, cleans URL, tags research+x, and prefills prompt", async () => {
+  setup();
+  state.localEnvironmentDisabled = true;
+  state.openScratchProject.mockResolvedValue(scratchProject);
+  await using _coordinator = await mount(
+    "browne://share?url=https%3A%2F%2Fx.com%2Fdhh%2Fstatus%2F123%3Fs%3D12%26a%3Dxyz&title=DHH%20on%20X",
+  );
+  expect(state.openScratchProject).not.toHaveBeenCalled();
+
+  await act(async () => {
+    appAtomRegistry.set(discoverySettled, true);
+  });
+  await vi.waitFor(() => expect(state.navigate).toHaveBeenCalledOnce());
+
+  const draftId = navigatedDraftId();
+  expect(draftId).toBeTruthy();
+  const draftState = useComposerDraftStore.getState();
+  expect(draftState.getComposerDraft(draftId!)?.prompt).toBe(
+    "https://x.com/dhh/status/123\n\nResearch this and check if it is for us to use.",
+  );
+  expect(draftState.getDraftSession(draftId!)?.tags).toEqual(["research", "x"]);
+});
+
+it("cleans non-X URL shares into a scratch draft without research/x tags", async () => {
+  setup();
+  state.projects = [scratchProject];
+  state.openScratchProject.mockResolvedValue(scratchProject);
+  appAtomRegistry.set(discoverySettled, true);
+
+  await using _coordinator = await mount(
+    "browne://share?url=https%3A%2F%2Fexample.com%2Fpost%3Futm_source%3Dsafari%26id%3D9&title=Example",
+  );
+  await vi.waitFor(() => expect(state.navigate).toHaveBeenCalledOnce());
+
+  const draftId = navigatedDraftId();
+  const draftState = useComposerDraftStore.getState();
+  expect(draftState.getComposerDraft(draftId!)?.prompt).toBe("https://example.com/post?id=9");
+  expect(draftState.getDraftSession(draftId!)?.tags).toBeUndefined();
+});
+
+it("preserves user prose alongside X URLs and tags research+x without adding default prefill", async () => {
+  setup();
+  state.projects = [scratchProject];
+  state.openScratchProject.mockResolvedValue(scratchProject);
+  appAtomRegistry.set(discoverySettled, true);
+
+  await using _coordinator = await mount(
+    "browne://share?url=https%3A%2F%2Fx.com%2Fuser%2Fstatus%2F456%3Fs%3D20&text=Compare%20this%20with%20our%20setup",
+  );
+  await vi.waitFor(() => expect(state.navigate).toHaveBeenCalledOnce());
+
+  const draftId = navigatedDraftId();
+  const draftState = useComposerDraftStore.getState();
+  expect(draftState.getComposerDraft(draftId!)?.prompt).toBe(
+    "Compare this with our setup\n\nhttps://x.com/user/status/456",
+  );
+  expect(draftState.getDraftSession(draftId!)?.tags).toEqual(["research", "x"]);
+});
+
+it("reads and attaches shared local files and images onto the opened scratch draft", async () => {
+  setup();
+  state.projects = [scratchProject];
+  state.openScratchProject.mockResolvedValue(scratchProject);
+  appAtomRegistry.set(discoverySettled, true);
+  const readSharedFile = vi.fn(async (filePath: string) => {
+    if (filePath.endsWith(".pdf")) {
+      return {
+        name: "spec.pdf",
+        mimeType: "application/pdf",
+        bytes: new Uint8Array([37, 80, 68, 70]),
+      };
+    }
+    return {
+      name: "shot.png",
+      mimeType: "image/png",
+      bytes: new Uint8Array([137, 80, 78, 71]),
+    };
+  });
+
+  await using _coordinator = await mountWithBridge(
+    [
+      `browne://share?file=${encodeURIComponent("/Users/nico/Downloads/spec.pdf")}&file=${encodeURIComponent("/Users/nico/Downloads/shot.png")}`,
+    ],
+    { readSharedFile },
+  );
+  await vi.waitFor(() => expect(readSharedFile).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => {
+    const draftId = navigatedDraftId();
+    expect(draftId).toBeTruthy();
+    const composerDraft = useComposerDraftStore.getState().getComposerDraft(draftId!);
+    expect(composerDraft?.files).toHaveLength(1);
+    expect(composerDraft?.images).toHaveLength(1);
+  });
+
+  const draftId = navigatedDraftId();
+  const composerDraft = useComposerDraftStore.getState().getComposerDraft(draftId!);
+  expect(composerDraft?.files[0]?.name).toBe("spec.pdf");
+  expect(composerDraft?.images[0]?.name).toBe("shot.png");
 });
