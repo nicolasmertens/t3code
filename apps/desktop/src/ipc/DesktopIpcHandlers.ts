@@ -85,6 +85,7 @@ import {
 import * as PreviewIpc from "./methods/preview.ts";
 import * as AppActivationIpc from "./methods/appActivation.ts";
 import * as WebLinksIpc from "./methods/webLinks.ts";
+import { readSharedFile } from "./methods/sharedFiles.ts";
 import {
   completeLegacyLocalStorage,
   takeLegacyLocalStorage,
@@ -169,6 +170,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(openExternal);
   yield* ipc.handle(openUrlInBrowser);
   yield* ipc.handle(readMedia);
+  yield* ipc.handle(readSharedFile);
   yield* ipc.handle(revealMediaInFileManager);
   yield* ipc.handle(receiveProviderAuthCallback);
   yield* ipc.handle(cancelProviderAuthCallback);

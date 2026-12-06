@@ -49,6 +49,7 @@ import * as DesktopPreReadyFileSystem from "./DesktopPreReadyFileSystem.ts";
 const ignoreWebLinks = DesktopWebLinks.DesktopWebLinks.of({
   receive: () => Effect.void,
   setRendererReady: () => Effect.void,
+  consumeSharedFile: () => Effect.succeed(false),
 });
 
 const layerDesktopClerk = (
@@ -223,6 +224,7 @@ describe("DesktopClerk", () => {
     const second = "t3code://threads/env-1/thread-1";
     const later = "t3code://new?prompt=later";
     const launchPair = "t3code://pair?pairingUrl=https%3A%2F%2Fvps.example.com%2F%23token%3Dabc";
+    const launchShare = "browne://share?url=https%3A%2F%2Fx.com%2Fdhh%2Fstatus%2F123";
     const delivered = Promise.withResolvers<void>();
     const electronApp = {
       on: (name: string, listener: (...args: unknown[]) => void) =>
@@ -236,13 +238,14 @@ describe("DesktopClerk", () => {
       listeners.get("second-instance")?.({}, ["t3", first]);
       listeners.get("second-instance")?.({}, ["t3", second]);
       listeners.get("open-url")?.({ preventDefault: () => undefined }, launchPair);
+      listeners.get("open-url")?.({ preventDefault: () => undefined }, launchShare);
       assert.deepEqual(received, []);
 
       yield* clerk.configure;
       listeners.get("second-instance")!({}, ["t3", later]);
       yield* Effect.promise(() => delivered.promise);
 
-      assert.deepEqual(received, [launchPair, first, second, later]);
+      assert.deepEqual(received, [launchPair, launchShare, first, second, later]);
     }).pipe(
       Effect.scoped,
       Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, undefined, listeners)),
@@ -260,6 +263,7 @@ describe("DesktopClerk", () => {
               if (url === later) delivered.resolve();
             }),
           setRendererReady: () => Effect.void,
+          consumeSharedFile: () => Effect.succeed(false),
         }),
       ),
     );
@@ -451,10 +455,13 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
         listeners.get("open-url")!(event, url);
         return event.preventDefault.mock.calls.length;
       };
+      const shareLink = "browne://share?url=https%3A%2F%2Fx.com%2Fuser%2Fstatus%2F123";
       assert.strictEqual(open("https://example.com/page"), 1);
       assert.strictEqual(open("http://localhost:3000/"), 1);
       assert.strictEqual(open("t3code://new?prompt=hi"), 1);
+      assert.strictEqual(open("browne://new?prompt=hi"), 1);
       assert.strictEqual(open("t3code://threads/env-1/thread-1"), 1);
+      assert.strictEqual(open(shareLink), 1);
       assert.strictEqual(open(pairLink), 1);
       assert.strictEqual(open("t3code://pair"), 0);
       assert.strictEqual(open("mailto:hello@example.com"), 0);
@@ -464,7 +471,9 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
         "https://example.com/page",
         "http://localhost:3000/",
         "t3code://new?prompt=hi",
+        "browne://new?prompt=hi",
         "t3code://threads/env-1/thread-1",
+        shareLink,
         pairLink,
       ]);
     }).pipe(
@@ -480,6 +489,7 @@ it.effect("hands web and app links to the renderer and leaves other links alone"
         DesktopWebLinks.DesktopWebLinks.of({
           receive: (url) => Effect.sync(() => void received.push(url)),
           setRendererReady: () => Effect.void,
+          consumeSharedFile: () => Effect.succeed(false),
         }),
       ),
     );

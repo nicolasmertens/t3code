@@ -1085,6 +1085,13 @@ export const DesktopMediaReadSchema = Schema.Struct({
 });
 export type DesktopMediaRead = typeof DesktopMediaReadSchema.Type;
 
+export const DesktopSharedFileReadSchema = Schema.Struct({
+  name: Schema.String,
+  mimeType: Schema.String,
+  bytes: Schema.Uint8Array,
+});
+export type DesktopSharedFileRead = typeof DesktopSharedFileReadSchema.Type;
+
 export const DesktopRevealMediaInputSchema = Schema.Struct({
   url: Schema.optionalKey(Schema.String),
   data: Schema.optionalKey(Schema.Uint8Array),
@@ -1269,6 +1276,8 @@ export interface DesktopBridge {
   openUrlInBrowser?: (input: DesktopOpenUrlInBrowserInput) => Promise<boolean>;
   /** Reads http(s) media in the main process, outside renderer CORS and CSP; null on network failure. */
   readMedia: (url: string) => Promise<DesktopMediaRead | null>;
+  /** Reads a local file granted by an incoming OS share link (single-use, short TTL); null otherwise. */
+  readSharedFile?: (filePath: string) => Promise<DesktopSharedFileRead | null>;
   /** Downloads or writes a remote/inline file into the local Downloads/<app> folder and reveals it in the OS file manager; null on failure. */
   revealMediaInFileManager?: (
     input: DesktopRevealMediaInput,

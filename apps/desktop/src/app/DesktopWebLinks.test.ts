@@ -4,6 +4,8 @@ import * as NodeEvents from "node:events";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -40,6 +42,7 @@ const makeWindow = () => {
     window = Option.some(open());
   };
   const layer = DesktopWebLinks.layer.pipe(
+    Layer.provide(Path.layer),
     Layer.provide(
       Layer.succeed(DesktopWindow.DesktopWindow, {
         activate: Effect.sync(() => void revealed.push(window)),
@@ -120,6 +123,30 @@ describe("DesktopWebLinks", () => {
         "https://example.com/at-launch",
         "https://example.com/after-close",
       ]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("grants shared files single-use access within the TTL window", () => {
+    const { sent, layer } = makeWindow();
+    return Effect.gen(function* () {
+      const webLinks = yield* DesktopWebLinks.DesktopWebLinks;
+      yield* webLinks.setRendererReady(true);
+
+      yield* webLinks.receive("browne://share?file=%2Ftmp%2Ffirst.png&file=%2Ftmp%2Fsecond.pdf");
+      assert.deepStrictEqual(sent, [
+        "browne://share?file=%2Ftmp%2Ffirst.png&file=%2Ftmp%2Fsecond.pdf",
+      ]);
+
+      assert.isTrue(yield* webLinks.consumeSharedFile("/tmp/first.png"));
+      // Consumed once only.
+      assert.isFalse(yield* webLinks.consumeSharedFile("/tmp/first.png"));
+      // Unrelated paths are denied.
+      assert.isFalse(yield* webLinks.consumeSharedFile("/etc/passwd"));
+      assert.isFalse(yield* webLinks.consumeSharedFile("relative/second.pdf"));
+
+      // Second file expires after the TTL elapses.
+      yield* TestClock.adjust(`${DesktopWebLinks.SHARED_FILE_GRANT_TTL_MS} millis`);
+      assert.isFalse(yield* webLinks.consumeSharedFile("/tmp/second.pdf"));
     }).pipe(Effect.provide(layer));
   });
 });
