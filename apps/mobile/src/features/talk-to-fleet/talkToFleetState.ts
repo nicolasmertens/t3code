@@ -5,12 +5,20 @@ import type {
   TalkToFleetServerEvent,
 } from "@t3tools/contracts";
 
+import {
+  MAX_OFFLINE_NOTES,
+  type TalkToFleetCachedBriefing,
+  type TalkToFleetOfflineNote,
+} from "./talkToFleetOfflineStore";
+
 export const TALK_TO_FLEET_RECONNECT_DELAYS_MS = [500, 1_000, 2_000, 4_000, 8_000, 15_000] as const;
-export const TALK_TO_FLEET_GIVE_UP_MS = 60_000;
+export const TALK_TO_FLEET_GIVE_UP_MS = 600_000;
+export const TALK_TO_FLEET_DROP_CUE_DELAY_MS = 2_500;
 const MAX_TRANSCRIPT_ITEMS = 40;
 const MAX_CARDS = 20;
 
 export type TalkToFleetClientPhase = "idle" | TalkToFleetPhase | "error";
+export type TalkToFleetOfflineRecordingState = "idle" | "recording" | "transcribing";
 
 export interface TalkToFleetTranscriptItem {
   readonly id: string;
@@ -37,11 +45,19 @@ export interface TalkToFleetState {
   readonly error: string | null;
   readonly transcript: ReadonlyArray<TalkToFleetTranscriptItem>;
   readonly cards: ReadonlyArray<TalkToFleetCard>;
+  readonly offlineRecording: TalkToFleetOfflineRecordingState;
+  readonly offlineNoteError: string | null;
+  readonly offlineNotes: ReadonlyArray<TalkToFleetOfflineNote>;
+  readonly cachedBriefing: TalkToFleetCachedBriefing | null;
+  readonly lastResumedMode: "attached" | "reseeded" | null;
+  readonly disconnectedSinceMs: number | null;
 }
 
 export function createInitialTalkToFleetState(options?: {
   readonly speaker?: boolean;
   readonly showCaptions?: boolean;
+  readonly offlineNotes?: ReadonlyArray<TalkToFleetOfflineNote>;
+  readonly cachedBriefing?: TalkToFleetCachedBriefing | null;
 }): TalkToFleetState {
   return {
     phase: "idle",
@@ -62,6 +78,12 @@ export function createInitialTalkToFleetState(options?: {
     error: null,
     transcript: [],
     cards: [],
+    offlineRecording: "idle",
+    offlineNoteError: null,
+    offlineNotes: options?.offlineNotes ?? [],
+    cachedBriefing: options?.cachedBriefing ?? null,
+    lastResumedMode: null,
+    disconnectedSinceMs: null,
   };
 }
 
@@ -127,8 +149,35 @@ export function reduceTalkToFleetEvent(
         model: event.model,
         contextBuiltAt: event.contextBuiltAt,
         degradedSources: event.degradedSources,
+        lastResumedMode: event.resumed ?? null,
+        disconnectedSinceMs: null,
         error: null,
         statusDetail: null,
+      };
+    case "briefing_snapshot":
+      return {
+        ...state,
+        lastEventSeq,
+        cachedBriefing: {
+          text: event.text,
+          builtAt: event.builtAt,
+          degradedSources: event.degradedSources,
+          cachedAt: new Date().toISOString(),
+        },
+      };
+    case "offline_note_ack":
+      return {
+        ...state,
+        lastEventSeq,
+        offlineNotes: state.offlineNotes.map((note) => {
+          if (note.id !== event.noteId) return note;
+          const nextStatus = event.status === "failed" ? "failed" : "sent";
+          if (event.detail) {
+            return { ...note, status: nextStatus, detail: event.detail };
+          }
+          const { detail: _removed, ...rest } = note;
+          return { ...rest, status: nextStatus };
+        }),
       };
     case "phase":
       return {
@@ -183,6 +232,63 @@ export function reduceTalkToFleetEvent(
         sessionId: null,
         scopedThreadTitle: null,
         statusDetail: null,
+        disconnectedSinceMs: null,
       };
   }
+}
+
+export function enqueueOfflineNoteState(
+  state: TalkToFleetState,
+  note: TalkToFleetOfflineNote,
+): TalkToFleetState {
+  const existingIdx = state.offlineNotes.findIndex((item) => item.id === note.id);
+  const nextNotes =
+    existingIdx === -1
+      ? [...state.offlineNotes, note]
+      : [
+          ...state.offlineNotes.slice(0, existingIdx),
+          note,
+          ...state.offlineNotes.slice(existingIdx + 1),
+        ];
+  return {
+    ...state,
+    offlineNoteError: null,
+    offlineNotes: nextNotes.slice(-MAX_OFFLINE_NOTES),
+  };
+}
+
+export function updateOfflineNoteState(
+  state: TalkToFleetState,
+  noteId: string,
+  patch: Partial<Pick<TalkToFleetOfflineNote, "status" | "deliveryTarget" | "detail">>,
+): TalkToFleetState {
+  return {
+    ...state,
+    offlineNotes: state.offlineNotes.map((note) => {
+      if (note.id !== noteId) return note;
+      const updated = { ...note, ...patch };
+      if (patch.detail === undefined && "detail" in patch) {
+        const { detail: _removed, ...rest } = updated;
+        return rest;
+      }
+      return updated;
+    }),
+  };
+}
+
+export function dismissOfflineNoteState(state: TalkToFleetState, noteId: string): TalkToFleetState {
+  return {
+    ...state,
+    offlineNotes: state.offlineNotes.filter((note) => note.id !== noteId),
+  };
+}
+
+export function retargetQueuedNotesForBackgroundCapture(
+  notes: ReadonlyArray<TalkToFleetOfflineNote>,
+): ReadonlyArray<TalkToFleetOfflineNote> {
+  return notes.map((note) =>
+    note.status === "queued" && note.deliveryTarget === "resume_call"
+      ? { ...note, deliveryTarget: "capture" }
+      : note,
+  );
 }

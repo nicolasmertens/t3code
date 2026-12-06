@@ -10,6 +10,7 @@ public final class T3VoiceCallModule: Module {
   private var session: URLSession?
   private var task: URLSessionWebSocketTask?
   private var pingTimer: DispatchSourceTimer?
+  private var pingTimeoutTimer: DispatchSourceTimer?
   private var initialConfigJson: String?
   private var intentionalStop = false
   private var inFlightAudioSends = 0
@@ -23,7 +24,7 @@ public final class T3VoiceCallModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("T3VoiceCall")
-    Events("onState", "onEvent", "onLevel", "onRoute", "onError")
+    Events("onState", "onEvent", "onLevel", "onRoute", "onError", "onOfflineLimit")
 
     AsyncFunction("start") { (urlString: String, configJson: String, speaker: Bool) in
       guard let url = URL(string: urlString) else {
@@ -46,6 +47,9 @@ public final class T3VoiceCallModule: Module {
       }
       self.audio.onError = { [weak self] message in
         self?.sendEvent("onError", ["message": message])
+      }
+      self.audio.onOfflineRecordingLimitReached = { [weak self] in
+        self?.sendEvent("onOfflineLimit", [:])
       }
 
       try self.audio.start(speaker: speaker)
@@ -91,6 +95,39 @@ public final class T3VoiceCallModule: Module {
           self?.sendEvent("onError", ["message": error.localizedDescription])
         }
       }
+    }
+
+    Function("playCue") { (cue: String) in
+      self.audio.playCue(cue)
+    }
+
+    AsyncFunction("startOfflineRecording") { () throws in
+      self.audio.onOfflineRecordingLimitReached = { [weak self] in
+        self?.sendEvent("onOfflineLimit", [:])
+      }
+      try self.audio.startOfflineRecording()
+    }
+
+    AsyncFunction("stopOfflineRecording") { () throws -> String? in
+      return try self.audio.stopOfflineRecording()
+    }
+
+    Function("cancelOfflineRecording") {
+      self.audio.cancelOfflineRecording()
+    }
+
+    Function("deleteTempRecording") { (uriString: String) in
+      guard let url = URL(string: uriString), url.isFileURL else { return }
+      let standardized = url.standardizedFileURL
+      let tempRoot = FileManager.default.temporaryDirectory.standardizedFileURL
+      let prefix = tempRoot.path.hasSuffix("/") ? tempRoot.path : "\(tempRoot.path)/"
+      guard standardized.path.hasPrefix(prefix),
+        standardized.lastPathComponent.hasPrefix("t3-offline-note-"),
+        standardized.pathExtension == "wav"
+      else {
+        return
+      }
+      try? FileManager.default.removeItem(at: standardized)
     }
 
     OnDestroy {
@@ -204,8 +241,9 @@ public final class T3VoiceCallModule: Module {
   }
 
   private func startPingWatchdog(task socketTask: URLSessionWebSocketTask) {
-    let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
-    timer.schedule(deadline: .now() + 15, repeating: 15)
+    let pingQueue = DispatchQueue.global(qos: .utility)
+    let timer = DispatchSource.makeTimerSource(queue: pingQueue)
+    timer.schedule(deadline: .now() + 4, repeating: 4)
     timer.setEventHandler { [weak self] in
       guard let self else { return }
       let isCurrent = self.withLock { self.task === socketTask && !self.intentionalStop }
@@ -213,30 +251,45 @@ public final class T3VoiceCallModule: Module {
         timer.cancel()
         return
       }
-      let pingLock = NSLock()
-      var completed = false
-      let finishPing: (String?) -> Void = { [weak self] failureMessage in
-        pingLock.lock()
-        let first = !completed
-        completed = true
-        pingLock.unlock()
-        guard first, let self, let failureMessage else { return }
-        let stillCurrent = self.withLock { self.task === socketTask && !self.intentionalStop }
-        if stillCurrent {
-          self.sendEvent("onError", ["message": failureMessage])
+
+      let deadlineTimer = DispatchSource.makeTimerSource(queue: pingQueue)
+      deadlineTimer.schedule(deadline: .now() + 3)
+      deadlineTimer.setEventHandler { [weak self] in
+        guard let self else { return }
+        let timedOut = self.withLock { () -> Bool in
+          guard self.pingTimeoutTimer === deadlineTimer, self.task === socketTask, !self.intentionalStop else {
+            return false
+          }
+          self.pingTimeoutTimer = nil
+          return true
+        }
+        if timedOut {
+          self.sendEvent("onError", ["message": "Voice connection lost (ping timeout)"])
           self.sendEvent("onState", ["state": "disconnected"])
           self.teardownSession(intentional: false)
         }
       }
-      socketTask.sendPing { error in
-        if let error {
-          finishPing("Voice connection ping failed: \(error.localizedDescription)")
-        } else {
-          finishPing(nil)
-        }
+      self.withLock {
+        self.pingTimeoutTimer?.cancel()
+        self.pingTimeoutTimer = deadlineTimer
       }
-      DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 5) {
-        finishPing("Voice connection ping timeout")
+      deadlineTimer.resume()
+
+      socketTask.sendPing { [weak self] error in
+        deadlineTimer.cancel()
+        guard let self else { return }
+        self.withLock {
+          if self.pingTimeoutTimer === deadlineTimer {
+            self.pingTimeoutTimer = nil
+          }
+        }
+        guard let error else { return }
+        let stillCurrent = self.withLock { self.task === socketTask && !self.intentionalStop }
+        if stillCurrent {
+          self.sendEvent("onError", ["message": "Voice connection ping timeout: \(error.localizedDescription)"])
+          self.sendEvent("onState", ["state": "disconnected"])
+          self.teardownSession(intentional: false)
+        }
       }
     }
     withLock {
@@ -262,12 +315,13 @@ public final class T3VoiceCallModule: Module {
   }
 
   fileprivate func didClose(task socketTask: URLSessionWebSocketTask, code: URLSessionWebSocketTask.CloseCode) {
-    let wasExpected = withLock { () -> Bool in
-      guard self.task === socketTask else { return true }
-      return self.intentionalStop || code == .normalClosure
+    let outcome = withLock { () -> (isCurrent: Bool, wasExpected: Bool) in
+      guard self.task === socketTask else { return (false, true) }
+      return (true, self.intentionalStop || code == .normalClosure)
     }
+    guard outcome.isCurrent else { return }
     teardownSession(intentional: false)
-    sendEvent("onState", ["state": wasExpected ? "ended" : "disconnected"])
+    sendEvent("onState", ["state": outcome.wasExpected ? "ended" : "disconnected"])
   }
 
   fileprivate func didComplete(task socketTask: URLSessionTask, error: Error?) {
@@ -275,28 +329,30 @@ public final class T3VoiceCallModule: Module {
       guard self.task === socketTask, !self.intentionalStop else { return false }
       return true
     }
+    guard shouldNotify else { return }
     teardownSession(intentional: false)
-    if shouldNotify {
-      if let error {
-        sendEvent("onError", ["message": error.localizedDescription])
-      }
-      sendEvent("onState", ["state": "disconnected"])
+    if let error {
+      sendEvent("onError", ["message": error.localizedDescription])
     }
+    sendEvent("onState", ["state": "disconnected"])
   }
 
   private func teardownSession(intentional: Bool) {
-    let (timer, currentTask, currentSession) = withLock { () -> (DispatchSourceTimer?, URLSessionWebSocketTask?, URLSession?) in
+    let (timer, timeoutTimer, currentTask, currentSession) = withLock { () -> (DispatchSourceTimer?, DispatchSourceTimer?, URLSessionWebSocketTask?, URLSession?) in
       intentionalStop = intentional
       inFlightAudioSends = 0
       let t = pingTimer
       pingTimer = nil
+      let tt = pingTimeoutTimer
+      pingTimeoutTimer = nil
       let wt = task
       task = nil
       let s = session
       session = nil
-      return (t, wt, s)
+      return (t, tt, wt, s)
     }
     timer?.cancel()
+    timeoutTimer?.cancel()
     if intentional {
       currentTask?.cancel(with: .normalClosure, reason: nil)
     } else {
