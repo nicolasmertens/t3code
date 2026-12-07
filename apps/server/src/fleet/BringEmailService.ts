@@ -22,17 +22,21 @@ import {
   ThreadId,
   ThreadTag,
   isCompactionCommandMessage,
+  isProviderAvailable,
   resolveProjectProviderInstanceEnabled,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
+import { exhaustedUsageWindow, resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
+import { getRouterLatency } from "../browne/routerLatency.ts";
+import { resolveServerSmartRouteModelSelection } from "../browne/smartRouteResolver.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { resolveRuntimeMode } from "../mcp/delegatedTaskModes.ts";
@@ -42,6 +46,7 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettingsService from "../serverSettings.ts";
+import * as UsageLimitSources from "../usage/UsageLimitSources.ts";
 
 const LINK_STORE_FILENAME = "godwit-email-threads.json";
 const MAX_EMAIL_PROMPT_CHARS = 60_000;
@@ -194,21 +199,38 @@ function resolveFallbackModelSelection(
   providers: ReadonlyArray<ServerProvider>,
   settings: ServerSettings,
   projectId: ProjectId,
+  nowMs: number,
 ): ModelSelection | null {
-  for (const provider of providers) {
-    if (
-      !provider.enabled ||
-      !provider.installed ||
-      provider.auth.status === "unauthenticated" ||
-      !resolveProjectProviderInstanceEnabled(settings, projectId, provider.instanceId)
-    ) {
-      continue;
-    }
-    const model = provider.models.find((m) => m.isDefault) ?? provider.models[0];
-    if (model) {
+  const eligible = providers.filter(
+    (provider) =>
+      provider.enabled &&
+      provider.installed &&
+      provider.auth.status !== "unauthenticated" &&
+      isProviderAvailable(provider) &&
+      resolveProjectProviderInstanceEnabled(settings, projectId, provider.instanceId),
+  );
+  for (const provider of eligible) {
+    const preferred = provider.models.find((m) => m.isDefault) ?? provider.models[0];
+    if (preferred && !exhaustedUsageWindow(provider, nowMs, preferred.slug)) {
       return {
         instanceId: provider.instanceId,
-        model: model.slug,
+        model: preferred.slug,
+      };
+    }
+    const alternative = provider.models.find((m) => !exhaustedUsageWindow(provider, nowMs, m.slug));
+    if (alternative) {
+      return {
+        instanceId: provider.instanceId,
+        model: alternative.slug,
+      };
+    }
+  }
+  for (const provider of eligible) {
+    const preferred = provider.models.find((m) => m.isDefault) ?? provider.models[0];
+    if (preferred) {
+      return {
+        instanceId: provider.instanceId,
+        model: preferred.slug,
       };
     }
   }
@@ -294,6 +316,51 @@ const make = Effect.fn("BringEmailService.make")(function* () {
   const launches = yield* ThreadLaunch.ThreadLaunchService;
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const serverSettings = yield* ServerSettingsService.ServerSettingsService;
+  const usageLimitSourcesOption = yield* Effect.serviceOption(UsageLimitSources.UsageLimitSources);
+  const sqlOption = yield* Effect.serviceOption(SqlClient.SqlClient);
+
+  const resolveEmailModelSelection = Effect.fn("BringEmailService.resolveEmailModelSelection")(
+    function* (
+      projectId: ProjectId,
+      projectSettings: ServerSettings,
+      availableProviders: ReadonlyArray<ServerProvider>,
+      nowMs: number,
+    ) {
+      const usageLimitSources = Option.isSome(usageLimitSourcesOption)
+        ? yield* usageLimitSourcesOption.value.current.pipe(Effect.orElseSucceed(() => [] as const))
+        : ([] as const);
+      const latencyModels = Option.isSome(sqlOption)
+        ? (yield* getRouterLatency(sqlOption.value, nowMs)).models
+        : ([] as const);
+
+      if (projectSettings.browneSmartDialEnabled !== false) {
+        const smart = resolveServerSmartRouteModelSelection({
+          intent: "daily",
+          providers: availableProviders,
+          settings: projectSettings,
+          projectId,
+          usageLimitSources,
+          latencyModels,
+          nowMs,
+        });
+        if (smart !== null) {
+          return smart.selection;
+        }
+      }
+
+      return (
+        resolveNewThreadModelSelection({
+          defaultSelection: projectSettings.defaultModelSelection,
+          fallbackSelection: projectSettings.fallbackModelSelection,
+          providers: availableProviders,
+          settings: projectSettings,
+          projectId,
+          now: nowMs,
+        }).selection ??
+        resolveFallbackModelSelection(availableProviders, projectSettings, projectId, nowMs)
+      );
+    },
+  );
 
   const storePath = NodePath.join(config.stateDir, LINK_STORE_FILENAME);
   let linkQueue: Promise<unknown> = Promise.resolve();
@@ -435,12 +502,60 @@ const make = Effect.fn("BringEmailService.make")(function* () {
           }
           let dispatched = false;
           if (input.prompt?.trim()) {
+            let followupModelSelection: ModelSelection | undefined;
+            if (shell.status === "failed") {
+              const recovery = yield* Effect.all(
+                [
+                  serverSettings.getSettings,
+                  providers.getProviders,
+                  DateTime.now,
+                  projects.getById(shell.projectId).pipe(Effect.orElseSucceed(() => Option.none())),
+                ],
+                { concurrency: 4 },
+              ).pipe(Effect.orElseSucceed(() => null));
+              if (recovery !== null) {
+                const [settings, availableProviders, now, targetProjectOption] = recovery;
+                const nowMs = DateTime.toEpochMillis(now);
+                const targetProject = Option.getOrUndefined(targetProjectOption);
+                const projectSettings = resolveProjectSettings(
+                  settings,
+                  shell.projectId,
+                  targetProject,
+                ).settings;
+                const currentProvider = availableProviders.find(
+                  (candidate) => candidate.instanceId === shell.modelSelection?.instanceId,
+                );
+                const isUsageLimited =
+                  shell.lastErrorClass === "usage_limit" ||
+                  shell.usageLimitResetAt != null ||
+                  (currentProvider !== undefined &&
+                    shell.modelSelection !== undefined &&
+                    exhaustedUsageWindow(currentProvider, nowMs, shell.modelSelection.model) !==
+                      undefined);
+                if (isUsageLimited) {
+                  const replacement = yield* resolveEmailModelSelection(
+                    shell.projectId,
+                    projectSettings,
+                    availableProviders,
+                    nowMs,
+                  );
+                  if (
+                    replacement !== null &&
+                    (replacement.instanceId !== shell.modelSelection?.instanceId ||
+                      replacement.model !== shell.modelSelection?.model)
+                  ) {
+                    followupModelSelection = replacement;
+                  }
+                }
+              }
+            }
             yield* threads
               .sendToThread({
                 projectId: shell.projectId,
                 commandId: makeCommandId("bring-email:followup"),
                 threadId: shell.id,
                 messageId: makeMessageId("bring-email:msg"),
+                ...(followupModelSelection ? { modelSelection: followupModelSelection } : {}),
                 text: buildBringEmailFollowUpPrompt(input),
                 context: {
                   version: 1,
@@ -493,16 +608,12 @@ const make = Effect.fn("BringEmailService.make")(function* () {
       ),
     );
     const projectSettings = resolveProjectSettings(settings, project.id, project).settings;
-    const modelSelection =
-      resolveNewThreadModelSelection({
-        defaultSelection: projectSettings.defaultModelSelection,
-        fallbackSelection: projectSettings.fallbackModelSelection,
-        providers: availableProviders,
-        settings: projectSettings,
-        projectId: project.id,
-        now: DateTime.toEpochMillis(now),
-      }).selection ??
-      resolveFallbackModelSelection(availableProviders, projectSettings, project.id);
+    const modelSelection = yield* resolveEmailModelSelection(
+      project.id,
+      projectSettings,
+      availableProviders,
+      DateTime.toEpochMillis(now),
+    );
 
     if (!modelSelection) {
       return yield* new BringEmailError({
