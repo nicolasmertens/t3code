@@ -31,6 +31,7 @@ function CompactRelativeTime(props: { timestamp: string | null }) {
 export const SidebarPinnedStrip = memo(function SidebarPinnedStrip(props: {
   threads: readonly EnvironmentThreadShell[];
   routeRowThreadKey: string | null;
+  revealRef?: ((row: HTMLElement, threadKey: string) => (() => void) | undefined) | undefined;
   snoozeNow: string;
   onThreadClick: (event: ReactMouseEvent<HTMLElement>, threadRef: ScopedThreadRef) => void;
   onContextMenu: (
@@ -42,6 +43,7 @@ export const SidebarPinnedStrip = memo(function SidebarPinnedStrip(props: {
   canUnpin: (thread: EnvironmentThreadShell) => boolean;
 }) {
   const gt = useGT();
+  const { revealRef } = props;
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   if (props.threads.length === 0) return null;
 
@@ -90,6 +92,11 @@ export const SidebarPinnedStrip = memo(function SidebarPinnedStrip(props: {
               className="group/pinned-item list-none"
             >
               <div
+                ref={
+                  isActive && revealRef
+                    ? (row) => (row === null ? undefined : revealRef(row, threadKey))
+                    : undefined
+                }
                 role="button"
                 tabIndex={0}
                 data-sidebar-row={threadKey}

@@ -262,6 +262,7 @@ import { ProjectFavicon } from "./ProjectFavicon";
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
+  completeSidebarRouteReveal,
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
   useActiveRowReveal,
@@ -1494,18 +1495,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
 
-  // A selection made under one scope can hold threads the next scope hides.
-  // The viewport outlives the scope and does not anchor, so a new list starts at the top.
-  const setProjectScopeKeys = (keys: readonly string[]) => {
-    clearSelection();
-    setPersistedProjectScopeKeys(keys);
-    scrollSidebarToTop(sidebarContentRef.current);
-  };
-  const setProjectTagExclusion = (exclusion: ProjectTagExclusion | null) => {
-    clearSelection();
-    setPersistedProjectTagExclusion(exclusion);
-    scrollSidebarToTop(sidebarContentRef.current);
-  };
   // A scope whose project is gone reads as all projects once every snapshot has
   // loaded. The stored keys are left alone, so the scope returns with its project.
   // An archived project's scope reads as all projects, matching the menu.
@@ -1693,6 +1682,32 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : isExplicitTagsExclusion
           ? `exclude:${excludedProjectTags.map((tag) => tag.toLowerCase()).join("\n")}`
           : null;
+  // The widened scope outlives the reveal, so it is written back to the persisted
+  // scope. Route changes arrive from history, links and the palette, and only this
+  // component holds the project groups that decide a widening, so no single
+  // navigation handler can make the write.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes a route reveal's widened project scope back to the persisted sidebar scope and clears selection
+  useEffect(() => {
+    if (!revealWidensScope) return;
+    clearSelection();
+    setPersistedProjectScopeKeys([]);
+  }, [clearSelection, revealWidensScope, setPersistedProjectScopeKeys]);
+  const revealActiveRow = useActiveRowReveal(routeReveal, routeRowThreadKey, routeKeyInPlace);
+  // A selection made under one scope can hold threads the next scope hides, and an explicit
+  // scope choice supersedes any uncompleted route reveal (for example when the open thread is
+  // hidden by a triage or tag filter).
+  const setProjectScopeKeys = (keys: readonly string[]) => {
+    completeSidebarRouteReveal(routeReveal);
+    clearSelection();
+    setPersistedProjectScopeKeys(keys);
+    scrollSidebarToTop(sidebarContentRef.current);
+  };
+  const setProjectTagExclusion = (exclusion: ProjectTagExclusion | null) => {
+    completeSidebarRouteReveal(routeReveal);
+    clearSelection();
+    setPersistedProjectTagExclusion(exclusion);
+    scrollSidebarToTop(sidebarContentRef.current);
+  };
   const toggleProjectScopeKey = (key: string) => {
     const baseKeys = hasActiveProjectTagExclusion
       ? scopeGroups
@@ -1706,21 +1721,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
   };
   const toggleExcludedProjectTag = (tag: string) => {
+    completeSidebarRouteReveal(routeReveal);
     clearSelection();
     togglePersistedExcludedProjectTag(tag, allKnownProjectTags);
     scrollSidebarToTop(sidebarContentRef.current);
   };
-  // The widened scope outlives the reveal, so it is written back to the persisted
-  // scope. Route changes arrive from history, links and the palette, and only this
-  // component holds the project groups that decide a widening, so no single
-  // navigation handler can make the write.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes a route reveal's widened project scope back to the persisted sidebar scope and clears selection
-  useEffect(() => {
-    if (!revealWidensScope) return;
-    clearSelection();
-    setPersistedProjectScopeKeys([]);
-  }, [clearSelection, revealWidensScope, setPersistedProjectScopeKeys]);
-  const revealActiveRow = useActiveRowReveal(routeReveal, routeRowThreadKey, routeKeyInPlace);
   const [showBackgroundThreads, setShowBackgroundThreads] = useState(false);
   const [departingThreadKey, setDepartingThreadKey] = useState<string | null>(null);
   if (departingThreadKey !== null && departingThreadKey !== routeThreadKey) {
@@ -5356,6 +5361,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             key="pinned-strip"
                             threads={pinnedThreads}
                             routeRowThreadKey={routeRowThreadKey}
+                            revealRef={
+                              pinnedThreads.some(
+                                (thread) =>
+                                  scopedThreadKey(
+                                    scopeThreadRef(thread.environmentId, thread.id),
+                                  ) === routeRowThreadKey,
+                              )
+                                ? revealActiveRow
+                                : undefined
+                            }
                             snoozeNow={snoozeNow}
                             onThreadClick={handleThreadClick}
                             onContextMenu={handleThreadContextMenu}

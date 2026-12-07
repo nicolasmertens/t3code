@@ -1,5 +1,9 @@
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  deriveLogicalProjectKeyFromSettings,
+  selectProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   DEFAULT_CLIENT_SETTINGS,
@@ -29,6 +33,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { SidebarProvider } from "./ui/sidebar";
 
 vi.mock("../state/entities", { spy: true });
@@ -495,6 +500,248 @@ describe("sidebar queue grouping and triage", () => {
     await vi.waitFor(() =>
       expect(screen.container.querySelector('[data-testid="sidebar-working-header"]')).toBeNull(),
     );
+  });
+
+  it("keeps bundle and project filters active in By project mode when the active thread is pinned or filtered from view", async () => {
+    const groupingSettings = selectProjectGroupingSettings(DEFAULT_CLIENT_SETTINGS);
+
+    // Part A: active thread is pinned and rendered inside SidebarPinnedStrip.
+    {
+      using stack = new DisposableStack();
+      const mrtns = makeProject("mrtns", "MRTNS - BBB532");
+      const fleetA = makeProject("fleet-a", "Fleet Architecture");
+      const fleetB = makeProject("fleet-b", "GodWit Mail");
+      const untagged = makeProject("untagged", "Personal");
+
+      const mrtnsKey = deriveLogicalProjectKeyFromSettings(mrtns, groupingSettings);
+      const fleetAKey = deriveLogicalProjectKeyFromSettings(fleetA, groupingSettings);
+      const fleetBKey = deriveLogicalProjectKeyFromSettings(fleetB, groupingSettings);
+
+      const pinnedMrtns = makeThreadFixture({
+        environmentId: ENV,
+        id: ThreadId.make("t-pinned-mrtns"),
+        projectId: mrtns.id,
+        title: "BB532 Centrale Regie",
+        pinnedAt: "2026-03-10T10:00:00.000Z",
+      });
+      const fleetAThread = makeThreadFixture({
+        environmentId: ENV,
+        id: ThreadId.make("t-fleet-a"),
+        projectId: fleetA.id,
+        title: "Fleet Ops Thread",
+      });
+      const fleetBThread = makeThreadFixture({
+        environmentId: ENV,
+        id: ThreadId.make("t-fleet-b"),
+        projectId: fleetB.id,
+        title: "GodWit Sync Thread",
+      });
+      const untaggedThread = makeThreadFixture({
+        environmentId: ENV,
+        id: ThreadId.make("t-untagged"),
+        projectId: untagged.id,
+        title: "Personal Note",
+      });
+
+      setupSidebarMocks(
+        stack,
+        [mrtns, fleetA, fleetB, untagged],
+        [pinnedMrtns, fleetAThread, fleetBThread, untaggedThread],
+        pinnedMrtns,
+      );
+      useUiStateStore.setState({
+        projectTagsByKey: {
+          [mrtnsKey]: ["MRTNS"],
+          [fleetAKey]: ["Fleet"],
+          [fleetBKey]: ["Fleet"],
+        },
+        projectTagAutoRules: [],
+        sidebarProjectTagExclusion: null,
+        projectBundleExpandedByTag: {},
+        sidebarGroupMode: "project",
+      });
+
+      const routeReveal: SidebarRouteReveal = { observedKey: null, pendingKey: null };
+      await using screen = await render(
+        <SidebarProvider>
+          <Sidebar routeReveal={routeReveal} />
+        </SidebarProvider>,
+        { router: `/local/${pinnedMrtns.id}` },
+      );
+
+      await vi.waitFor(() => expect(routeReveal.pendingKey).toBeNull());
+
+      await userEvent.click(screen.getByRole("combobox", { name: "Projects" }));
+      await userEvent.click(page.getByRole("button", { name: "Fleet (2)" }));
+
+      await vi.waitFor(() =>
+        expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([fleetAKey, fleetBKey]),
+      );
+      await expect.element(screen.getByText("Fleet Ops Thread")).toBeVisible();
+      await expect.element(screen.getByText("GodWit Sync Thread")).toBeVisible();
+      await vi.waitFor(() => {
+        expect(screen.container.textContent).not.toContain("BB532 Centrale Regie");
+        expect(screen.container.textContent).not.toContain("Personal Note");
+      });
+      expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([fleetAKey, fleetBKey]);
+
+      await userEvent.click(screen.getByRole("combobox", { name: "Projects: Fleet" }));
+      await userEvent.click(page.getByRole("button", { name: "Fleet Architecture", exact: true }));
+
+      await vi.waitFor(() =>
+        expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([fleetAKey]),
+      );
+      await expect.element(screen.getByText("Fleet Ops Thread")).toBeVisible();
+      await vi.waitFor(() =>
+        expect(screen.container.textContent).not.toContain("GodWit Sync Thread"),
+      );
+      expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([fleetAKey]);
+    }
+
+    // Part B: active thread is hidden by Attention triage filter, leaving routeReveal pending until scope choice.
+    {
+      using stack = new DisposableStack();
+      const mrtns = makeProject("mrtns-b", "MRTNS - BBB532");
+      const fleetA = makeProject("fleet-a-b", "Fleet Architecture");
+      const fleetB = makeProject("fleet-b-b", "GodWit Mail");
+      const untagged = makeProject("untagged-b", "Personal");
+
+      const mrtnsKey = deriveLogicalProjectKeyFromSettings(mrtns, groupingSettings);
+      const fleetAKey = deriveLogicalProjectKeyFromSettings(fleetA, groupingSettings);
+      const fleetBKey = deriveLogicalProjectKeyFromSettings(fleetB, groupingSettings);
+
+      const latestCompletedRun = {
+        runId: "run-b-1" as never,
+        status: "completed" as const,
+        requestedAt: "2026-03-10T10:00:00.000Z",
+        startedAt: "2026-03-10T10:00:05.000Z",
+        completedAt: "2026-03-10T10:05:00.000Z",
+        assistantMessageId: null,
+      };
+      const completedRuntime = {
+        status: "completed" as const,
+        activeRunId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: null,
+        updatedAt: "2026-03-10T10:05:00.000Z",
+      };
+
+      const attentionRuntime = {
+        status: "failed" as const,
+        activeRunId: null,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        providerName: "Codex",
+        lastError: "Quota reached",
+        lastErrorClass: "usage_limit" as const,
+        updatedAt: "2026-03-10T10:05:00.000Z",
+      };
+
+      const doneMrtns = makeThreadFixture({
+        environmentId: ENV,
+        id: ThreadId.make("t-done-mrtns"),
+        projectId: mrtns.id,
+        title: "Done MRTNS Thread",
+        latestRun: latestCompletedRun,
+        runtime: completedRuntime,
+        lastVisitedAt: "2026-03-10T10:06:00.000Z",
+      });
+      const fleetAThread = makeThreadFixture({
+        environmentId: ENV,
+        id: ThreadId.make("t-fleet-a-b"),
+        projectId: fleetA.id,
+        title: "Fleet Active Thread",
+        latestRun: latestCompletedRun,
+        runtime: attentionRuntime,
+        lastVisitedAt: "2026-03-10T10:06:00.000Z",
+      });
+      const fleetBThread = makeThreadFixture({
+        environmentId: ENV,
+        id: ThreadId.make("t-fleet-b-b"),
+        projectId: fleetB.id,
+        title: "GodWit Active Thread",
+      });
+      const untaggedThread = makeThreadFixture({
+        environmentId: ENV,
+        id: ThreadId.make("t-untagged-b"),
+        projectId: untagged.id,
+        title: "Personal Active Thread",
+        latestRun: latestCompletedRun,
+        runtime: attentionRuntime,
+        lastVisitedAt: "2026-03-10T10:06:00.000Z",
+      });
+
+      setupSidebarMocks(
+        stack,
+        [mrtns, fleetA, fleetB, untagged],
+        [doneMrtns, fleetAThread, fleetBThread, untaggedThread],
+        fleetAThread,
+      );
+      useUiStateStore.setState({
+        projectTagsByKey: {
+          [mrtnsKey]: ["MRTNS"],
+          [fleetAKey]: ["Fleet"],
+          [fleetBKey]: ["Fleet"],
+        },
+        projectTagAutoRules: [],
+        sidebarProjectTagExclusion: null,
+        projectBundleExpandedByTag: {},
+        sidebarGroupMode: "project",
+      });
+
+      const routeReveal: SidebarRouteReveal = { observedKey: null, pendingKey: null };
+      await using screen = await render(
+        <SidebarProvider>
+          <Sidebar routeReveal={routeReveal} />
+        </SidebarProvider>,
+        { router: `/local/${fleetAThread.id}` },
+      );
+
+      await vi.waitFor(() => expect(routeReveal.pendingKey).toBeNull());
+
+      await userEvent.click(screen.getByTestId("sidebar-triage-chip-attention"));
+      await vi.waitFor(() =>
+        expect(screen.container.textContent).not.toContain("Done MRTNS Thread"),
+      );
+
+      vi.mocked(useThreadRouteTarget).mockReturnValue({
+        kind: "server",
+        threadRef: scopeThreadRef(ENV, doneMrtns.id),
+      });
+      await screen.rerender(
+        <SidebarProvider>
+          <Sidebar routeReveal={routeReveal} />
+        </SidebarProvider>,
+      );
+
+      await vi.waitFor(() => expect(routeReveal.pendingKey).toBe(`${ENV}:${doneMrtns.id}`));
+
+      await userEvent.click(screen.getByRole("combobox", { name: "Projects" }));
+      await userEvent.click(page.getByRole("button", { name: "Fleet (2)" }));
+
+      await vi.waitFor(() => expect(routeReveal.pendingKey).toBeNull());
+      expect(useUiStateStore.getState().sidebarProjectScopeKeys).toEqual([fleetAKey, fleetBKey]);
+      await expect.element(screen.getByText("Fleet Active Thread")).toBeVisible();
+      await vi.waitFor(() =>
+        expect(screen.container.textContent).not.toContain("Personal Active Thread"),
+      );
+
+      await userEvent.click(screen.getByRole("combobox", { name: "Projects: Fleet" }));
+      await userEvent.click(page.getByTestId("project-scope-untagged-pill"));
+
+      await vi.waitFor(() =>
+        expect(useUiStateStore.getState().sidebarProjectTagExclusion).toEqual({
+          mode: "untagged",
+        }),
+      );
+      await expect.element(screen.getByText("Personal Active Thread")).toBeVisible();
+      await vi.waitFor(() =>
+        expect(screen.container.textContent).not.toContain("Fleet Active Thread"),
+      );
+      expect(useUiStateStore.getState().sidebarProjectTagExclusion).toEqual({
+        mode: "untagged",
+      });
+    }
   });
 });
 
