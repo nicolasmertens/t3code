@@ -386,6 +386,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("ServerEnvironmen
               getSnapshot: () => Effect.succeed({ aggregate: null }),
               publishThreadState: () => Effect.void,
               dismissThreadNotifications: () => Effect.void,
+              sendSystemAlert: () => Effect.succeed({ sent: 0, failed: 0 }),
             }),
           ),
         ),

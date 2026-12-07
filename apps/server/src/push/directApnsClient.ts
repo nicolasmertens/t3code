@@ -258,6 +258,45 @@ export function alertCollapseId(environmentId: string, threadId: string): string
   return `alert-${fnv1a64Hex(`${environmentId}\0${threadId}`)}`;
 }
 
+function systemAlertCollapseId(key: string): string {
+  // APNs caps apns-collapse-id at 64 bytes; hash system keys to stay within the limit.
+  return `sys-${fnv1a64Hex(key)}`;
+}
+
+export function makeSystemAlertPushRequest(input: {
+  readonly token: string;
+  readonly environmentId: string;
+  readonly title: string;
+  readonly body: string;
+  readonly collapseKey: string;
+  readonly threadGroup?: string;
+  readonly deepLink?: string;
+  readonly category?: string;
+}): DirectApnsPushNotificationRequest {
+  return {
+    token: input.token,
+    priority: "10",
+    collapseId: systemAlertCollapseId(input.collapseKey),
+    payload: {
+      aps: {
+        alert: {
+          title: truncateText(input.title, MAX_SUMMARY_TEXT_LENGTH),
+          body: truncateText(input.body, 220),
+        },
+        sound: "default",
+        "thread-id": input.threadGroup ?? "t3-quota-alerts",
+      },
+      // Expo iOS exposes userInfo.body as notification.content.data for remote pushes.
+      body: {
+        environmentId: input.environmentId,
+        threadId: "",
+        deepLink: input.deepLink ?? "/usage",
+        ...(input.category ? { category: input.category } : {}),
+      },
+    },
+  };
+}
+
 export function dismissSyncCollapseId(environmentId: string): string {
   // One per-environment collapse ID coalesces rapid dismissals while each payload carries recent dismissals.
   return `dismiss-sync-${fnv1a64Hex(environmentId)}`;

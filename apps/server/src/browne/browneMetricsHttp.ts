@@ -20,6 +20,7 @@ import {
   failEnvironmentScopeRequired,
 } from "../auth/http.ts";
 import * as ServerConfig from "../config.ts";
+import * as QuotaWarningService from "./QuotaWarningService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProjectionStoreV2 from "../orchestration-v2/ProjectionStore.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -207,6 +208,7 @@ const makeThreadChainRoute = Effect.gen(function* () {
 });
 
 const BROWNE_ROUTER_LATENCY_PATH = "/api/browne/router/latency";
+const BROWNE_QUOTA_WARNINGS_PATH = "/api/browne/quota-warnings";
 const LATENCY_CACHE_TTL_MS = 60_000;
 
 interface RouterLatencyEntry {
@@ -373,8 +375,37 @@ const makeRouterLatencyRoute = Effect.gen(function* () {
   );
 });
 
+const quotaWarningsRoute = HttpRouter.add(
+  "GET",
+  BROWNE_QUOTA_WARNINGS_PATH,
+  Effect.gen(function* () {
+    yield* authorizeMetricsRequest();
+    const quotaWarningsOption = yield* Effect.serviceOption(
+      QuotaWarningService.QuotaWarningService,
+    );
+    if (Option.isNone(quotaWarningsOption)) {
+      return HttpServerResponse.jsonUnsafe(
+        { available: false, reason: "QuotaWarningService not active" },
+        { status: 503, headers: NO_STORE },
+      );
+    }
+    const snapshot = yield* quotaWarningsOption.value.getStatus;
+    return HttpServerResponse.jsonUnsafe(
+      { available: true, ...snapshot },
+      { status: 200, headers: NO_STORE },
+    );
+  }).pipe(
+    Effect.catchTags({
+      EnvironmentAuthInvalidError: HttpServerRespondable.toResponse,
+      EnvironmentInternalError: HttpServerRespondable.toResponse,
+      EnvironmentScopeRequiredError: HttpServerRespondable.toResponse,
+    }),
+  ),
+);
+
 export const layer = Layer.mergeAll(
   metricsRoute,
+  quotaWarningsRoute,
   Layer.unwrap(makeThreadChainRoute),
   Layer.unwrap(makeRouterLatencyRoute),
 );

@@ -32,6 +32,7 @@ import {
   makeLiveActivityRequest,
   makePushNotificationRequest,
   makeSilentDismissRequest,
+  makeSystemAlertPushRequest,
   type DirectApnsClient,
   type DirectApnsDismissEntry,
   type DirectApnsEnvironment,
@@ -120,6 +121,15 @@ export class DirectApnsService extends Context.Service<
       readonly threadId: ThreadId;
       readonly reason: "visited" | "handled";
     }) => Effect.Effect<void>;
+    readonly sendSystemAlert: (input: {
+      readonly environmentId: EnvironmentId;
+      readonly title: string;
+      readonly body: string;
+      readonly collapseKey: string;
+      readonly threadGroup?: string;
+      readonly deepLink?: string;
+      readonly category?: string;
+    }) => Effect.Effect<{ readonly sent: number; readonly failed: number }>;
   }
 >()("t3/push/DirectApnsService") {}
 
@@ -994,6 +1004,70 @@ export const make = Effect.fn("DirectApnsService.make")(function* (
     );
   });
 
+  const sendSystemAlert: DirectApnsService["Service"]["sendSystemAlert"] = Effect.fn(
+    "DirectApnsService.sendSystemAlert",
+  )(function* (input) {
+    if (config === null || client === null) {
+      return { sent: 0, failed: 0 };
+    }
+    return yield* publishLock.withPermit(
+      Effect.gen(function* () {
+        const targets = yield* deviceLock.withPermit(
+          Effect.sync(() =>
+            snapshotRegisteredIosDevices().filter(
+              (device) => Boolean(device.pushToken) && device.preferences.notificationsEnabled,
+            ),
+          ),
+        );
+        if (targets.length === 0) {
+          return { sent: 0, failed: 0 };
+        }
+        let sent = 0;
+        let failed = 0;
+        const invalidPushTokens: Array<{ readonly deviceId: string; readonly token: string }> = [];
+        yield* Effect.forEach(
+          targets,
+          (device) =>
+            Effect.gen(function* () {
+              const token = device.pushToken;
+              if (!token) return;
+              const res = yield* client.sendPushNotification({
+                environment: device.apsEnvironment ?? "production",
+                bundleId: device.bundleId ?? config.bundleId,
+                request: makeSystemAlertPushRequest({
+                  token,
+                  environmentId: input.environmentId,
+                  title: input.title,
+                  body: input.body,
+                  collapseKey: input.collapseKey,
+                  ...(input.threadGroup !== undefined ? { threadGroup: input.threadGroup } : {}),
+                  ...(input.deepLink !== undefined ? { deepLink: input.deepLink } : {}),
+                  ...(input.category !== undefined ? { category: input.category } : {}),
+                }),
+              });
+              if (res.ok) {
+                sent += 1;
+              } else {
+                failed += 1;
+                yield* Effect.logWarning("Direct APNs system alert failed", {
+                  deviceId: device.deviceId,
+                  category: input.category,
+                  status: res.status,
+                  reason: res.reason,
+                });
+                if (isPermanentInvalidToken(res)) {
+                  invalidPushTokens.push({ deviceId: device.deviceId, token });
+                }
+              }
+            }),
+          { concurrency: "unbounded" },
+        );
+        yield* pruneInvalidTokens(invalidPushTokens, []);
+        return { sent, failed };
+      }),
+    );
+  });
+
   return DirectApnsService.of({
     isConfigured: config !== null && client !== null,
     registerDevice,
@@ -1002,6 +1076,7 @@ export const make = Effect.fn("DirectApnsService.make")(function* (
     getSnapshot,
     publishThreadState,
     dismissThreadNotifications,
+    sendSystemAlert,
   });
 });
 
