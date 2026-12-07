@@ -8,14 +8,18 @@ import {
   type ModelSelection,
   NodeId,
   type OrchestrationV2ConversationMessage,
+  type OrchestrationV2ProviderFailureClass,
   type OrchestrationV2Run,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2ThreadShell,
   type Project as ProjectRecord,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
   RunId,
   RuntimeRequestId,
+  type ServerProvider,
+  type ServerProviderUsageWindow,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -64,11 +68,14 @@ interface MockThreadState {
   id: ThreadId;
   projectId: ProjectId;
   title: string;
+  modelSelection: ModelSelection;
   tags: string[];
   background: boolean;
   settledOverride: "settled" | "active" | null;
   status: OrchestrationV2ThreadShell["status"];
   lastError: string | null;
+  lastErrorClass: OrchestrationV2ProviderFailureClass | null;
+  usageLimitResetAt: IsoDateTime | null;
   pendingRuntimeRequest: OrchestrationV2ThreadShell["pendingRuntimeRequest"];
   pendingGuestMessageCount: number;
   archivedAt: DateTime.Utc | null;
@@ -79,7 +86,52 @@ interface MockThreadState {
   runtimeRequests: OrchestrationV2RuntimeRequest[];
 }
 
-function makeBringEmailHarness(tmpDir: string) {
+function makeTestProvider(overrides: {
+  instanceId: string;
+  driver: string;
+  displayName?: string;
+  models: ReadonlyArray<{ slug: string; name: string; isDefault?: boolean }>;
+  windows?: ReadonlyArray<ServerProviderUsageWindow>;
+}): ServerProvider {
+  return {
+    instanceId: ProviderInstanceId.make(overrides.instanceId),
+    driver: ProviderDriverKind.make(overrides.driver),
+    ...(overrides.displayName ? { displayName: overrides.displayName } : {}),
+    enabled: true,
+    installed: true,
+    version: null,
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: NOW_ISO,
+    models: overrides.models.map((m) => ({
+      slug: m.slug,
+      name: m.name,
+      isCustom: false,
+      supportsReasoning: true,
+      capabilities: null,
+      ...(m.isDefault ? { isDefault: true } : {}),
+    })),
+    slashCommands: [],
+    skills: [],
+    ...(overrides.windows
+      ? {
+          usageLimits: {
+            checkedAt: NOW_ISO,
+            windows: [...overrides.windows],
+          },
+        }
+      : {}),
+  };
+}
+
+function makeBringEmailHarness(
+  tmpDir: string,
+  options?: {
+    providers?: ReadonlyArray<ServerProvider>;
+    defaultModelSelection?: ModelSelection | null;
+    browneSmartDialEnabled?: boolean;
+  },
+) {
   const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
   const dispatched: Array<{
     readonly type: string;
@@ -96,10 +148,13 @@ function makeBringEmailHarness(tmpDir: string) {
     makeProject(BBB532_ID, "MRTNS - BBB532", "/home/nico/.t3/projects/mrtns-bbb532"),
   ];
 
-  const defaultModel: ModelSelection = {
-    instanceId: ProviderInstanceId.make("claudeAgent"),
-    model: "claude-sonnet-5-5",
-  };
+  const defaultModel: ModelSelection | null =
+    options?.defaultModelSelection !== undefined
+      ? options.defaultModelSelection
+      : {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "claude-sonnet-5-5",
+        };
 
   const layer = BringEmailService.BringEmailService.layer.pipe(
     Layer.provide(
@@ -109,12 +164,25 @@ function makeBringEmailHarness(tmpDir: string) {
           getEnvironmentId: Effect.succeed(ENV_ID),
         }),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
-          getProviders: Effect.succeed([]),
+          getProviders: Effect.succeed([...(options?.providers ?? [])]),
           refreshWorkspaceSnapshot: () => Effect.succeed([]),
         }),
         ServerSettings.layerTest({
           defaultModelSelection: defaultModel,
           defaultRuntimeMode: "full-access",
+          ...(options?.providers
+            ? {
+                providerInstances: Object.fromEntries(
+                  options.providers.map((p) => [
+                    p.instanceId,
+                    { driver: p.driver, enabled: p.enabled },
+                  ]),
+                ),
+              }
+            : {}),
+          ...(options?.browneSmartDialEnabled !== undefined
+            ? { browneSmartDialEnabled: options.browneSmartDialEnabled }
+            : {}),
         }),
         Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
           ensureScratchProject: Effect.succeed({ projectId: SCRATCH_ID }),
@@ -155,11 +223,14 @@ function makeBringEmailHarness(tmpDir: string) {
               id: tid,
               projectId: launch.projectId,
               title: launch.title,
+              modelSelection: launch.modelSelection,
               tags: [],
               background: launch.background === true,
               settledOverride: null,
               status: "running",
               lastError: null,
+              lastErrorClass: null,
+              usageLimitResetAt: null,
               pendingRuntimeRequest: null,
               pendingGuestMessageCount: 0,
               archivedAt: null,
@@ -482,6 +553,273 @@ describe("BringEmailService", () => {
         assert.strictEqual(done.latestPrompt, "Put in calendar and inform Charlie");
         assert.strictEqual(done.latestReply, "Added Dec 9 19:00 to calendar and notified Charlie.");
         assert.strictEqual(done.exchanges?.length, 2);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "routes new email threads via Smart Dial daily even when claudeAgent Opus is first or exhausted",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bring-email-daily-" });
+        const providers: ServerProvider[] = [
+          makeTestProvider({
+            instanceId: "claudeAgent",
+            driver: "claudeAgent",
+            displayName: "Claude",
+            models: [{ slug: "claude-opus-5-5", name: "Claude Opus 5.5", isDefault: true }],
+            windows: [
+              {
+                id: "seven_day",
+                kind: "weekly",
+                label: "Weekly",
+                usedPercent: 100,
+                resetsAt: IsoDateTime.make("2099-01-01T00:00:00.000Z"),
+              },
+            ],
+          }),
+          makeTestProvider({
+            instanceId: "antigravity_max_antigravity",
+            driver: "antigravity",
+            displayName: "Max Antigravity",
+            models: [{ slug: "gemini-4-neon", name: "Gemini 4 Neon" }],
+            windows: [
+              {
+                id: "gemini-5h",
+                kind: "session",
+                label: "Gemini · 5-hour",
+                usedPercent: 15,
+                resetsAt: IsoDateTime.make("2099-01-01T00:00:00.000Z"),
+              },
+            ],
+          }),
+        ];
+
+        // Even when defaultModelSelection is null or points to Opus, Smart Dial daily wins.
+        for (const defaultModelSelection of [
+          null,
+          {
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            model: "claude-opus-5-5",
+          },
+        ]) {
+          const subDir = `${tmpDir}/${defaultModelSelection ? "opus" : "null"}`;
+          const harness = makeBringEmailHarness(subDir, {
+            providers,
+            defaultModelSelection,
+          });
+          const svc = yield* BringEmailService.BringEmailService.pipe(
+            Effect.provide(harness.layer),
+          );
+          yield* svc.bringEmail({
+            accountId: "1",
+            mailThreadId: defaultModelSelection ? "daily-2" : "daily-1",
+            subject: "Check contract",
+            messages: [
+              {
+                id: "101",
+                subject: "Check contract",
+                from: "Alice <alice@example.com>",
+                to: ["nicolas@mrtns.io"],
+                date: "2026-12-07T18:00:00Z",
+                text: "Please review.",
+              },
+            ],
+            prompt: "Summarize this email",
+            mode: "interactive",
+          });
+          assert.deepStrictEqual(harness.launched[0]?.modelSelection, {
+            instanceId: ProviderInstanceId.make("antigravity_max_antigravity"),
+            model: "gemini-4-neon",
+          });
+        }
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "respects defaultModelSelection and skips exhausted fallback when browneSmartDialEnabled is false",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bring-email-nodial-" });
+        const providers: ServerProvider[] = [
+          makeTestProvider({
+            instanceId: "claudeAgent",
+            driver: "claudeAgent",
+            displayName: "Claude",
+            models: [{ slug: "claude-opus-5-5", name: "Claude Opus 5.5", isDefault: true }],
+            windows: [
+              {
+                id: "seven_day",
+                kind: "weekly",
+                label: "Weekly",
+                usedPercent: 100,
+                resetsAt: IsoDateTime.make("2099-01-01T00:00:00.000Z"),
+              },
+            ],
+          }),
+          makeTestProvider({
+            instanceId: "antigravity_max_antigravity",
+            driver: "antigravity",
+            displayName: "Max Antigravity",
+            models: [{ slug: "gemini-4-neon", name: "Gemini 4 Neon", isDefault: true }],
+          }),
+          makeTestProvider({
+            instanceId: "grok",
+            driver: "grok",
+            displayName: "Grok Build",
+            models: [{ slug: "grok-4.7", name: "Grok 4.7", isDefault: true }],
+          }),
+        ];
+
+        // With explicit defaultModelSelection, uses that instead of Smart Dial daily.
+        const withDefault = makeBringEmailHarness(`${tmpDir}/with-default`, {
+          providers,
+          browneSmartDialEnabled: false,
+          defaultModelSelection: {
+            instanceId: ProviderInstanceId.make("grok"),
+            model: "grok-4.7",
+          },
+        });
+        const svcDefault = yield* BringEmailService.BringEmailService.pipe(
+          Effect.provide(withDefault.layer),
+        );
+        yield* svcDefault.bringEmail({
+          accountId: "1",
+          mailThreadId: "nodial-1",
+          subject: "Default check",
+          messages: [],
+          prompt: "Hi",
+          mode: "interactive",
+        });
+        assert.deepStrictEqual(withDefault.launched[0]?.modelSelection, {
+          instanceId: ProviderInstanceId.make("grok"),
+          model: "grok-4.7",
+        });
+
+        // With defaultModelSelection null, fallback skips exhausted claudeAgent Opus.
+        const noDefault = makeBringEmailHarness(`${tmpDir}/no-default`, {
+          providers,
+          browneSmartDialEnabled: false,
+          defaultModelSelection: null,
+        });
+        const svcNoDefault = yield* BringEmailService.BringEmailService.pipe(
+          Effect.provide(noDefault.layer),
+        );
+        yield* svcNoDefault.bringEmail({
+          accountId: "1",
+          mailThreadId: "nodial-2",
+          subject: "Fallback check",
+          messages: [],
+          prompt: "Hi",
+          mode: "interactive",
+        });
+        assert.deepStrictEqual(noDefault.launched[0]?.modelSelection, {
+          instanceId: ProviderInstanceId.make("antigravity_max_antigravity"),
+          model: "gemini-4-neon",
+        });
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect(
+    "switches a usage-limit-failed linked thread to Smart Dial daily on follow-up while leaving healthy threads unchanged",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bring-email-recover-" });
+        const providers: ServerProvider[] = [
+          makeTestProvider({
+            instanceId: "claudeAgent",
+            driver: "claudeAgent",
+            displayName: "Claude",
+            models: [{ slug: "claude-opus-5-5", name: "Claude Opus 5.5", isDefault: true }],
+            windows: [
+              {
+                id: "seven_day",
+                kind: "weekly",
+                label: "Weekly",
+                usedPercent: 100,
+                resetsAt: IsoDateTime.make("2099-01-01T00:00:00.000Z"),
+              },
+            ],
+          }),
+          makeTestProvider({
+            instanceId: "antigravity_max_antigravity",
+            driver: "antigravity",
+            displayName: "Max Antigravity",
+            models: [{ slug: "gemini-4-neon", name: "Gemini 4 Neon" }],
+            windows: [
+              {
+                id: "gemini-5h",
+                kind: "session",
+                label: "Gemini · 5-hour",
+                usedPercent: 20,
+                resetsAt: IsoDateTime.make("2099-01-01T00:00:00.000Z"),
+              },
+            ],
+          }),
+        ];
+
+        const harness = makeBringEmailHarness(tmpDir, {
+          providers,
+          defaultModelSelection: null,
+        });
+        const svc = yield* BringEmailService.BringEmailService.pipe(Effect.provide(harness.layer));
+
+        const created = yield* svc.bringEmail({
+          accountId: "1",
+          mailThreadId: "recover-1",
+          subject: "Geuzenstraat 21",
+          messages: [
+            {
+              id: "900",
+              subject: "Geuzenstraat 21",
+              from: "Syndicus <syndicus@example.be>",
+              to: ["nicolas@mrtns.io"],
+              date: "2026-12-07T18:00:00Z",
+              text: "Dakterras update",
+            },
+          ],
+          prompt: "Wat gaan we hier op reageren",
+          mode: "interactive",
+        });
+
+        const shell = harness.shells.get(created.threadId)!;
+        // First verify a completed/healthy thread keeps its existing model (omits modelSelection).
+        shell.status = "completed";
+        yield* svc.bringEmail({
+          accountId: "1",
+          mailThreadId: "recover-1",
+          subject: "Geuzenstraat 21",
+          messages: [],
+          prompt: "Kort antwoord graag",
+          mode: "interactive",
+        });
+        assert.strictEqual(harness.sent.length, 1);
+        assert.strictEqual(harness.sent[0]?.modelSelection, undefined);
+
+        // Now simulate a prior thread stuck on exhausted Claude Opus after a usage_limit failure.
+        shell.modelSelection = {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "claude-opus-5-5",
+        };
+        shell.status = "failed";
+        shell.lastErrorClass = "usage_limit";
+        shell.lastError = "You've hit your weekly limit";
+
+        yield* svc.bringEmail({
+          accountId: "1",
+          mailThreadId: "recover-1",
+          subject: "Geuzenstraat 21",
+          messages: [],
+          prompt: "Probeer opnieuw",
+          mode: "interactive",
+        });
+        assert.strictEqual(harness.sent.length, 2);
+        assert.deepStrictEqual(harness.sent[1]?.modelSelection, {
+          instanceId: ProviderInstanceId.make("antigravity_max_antigravity"),
+          model: "gemini-4-neon",
+        });
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

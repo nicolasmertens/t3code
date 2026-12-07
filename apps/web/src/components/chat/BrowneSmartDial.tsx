@@ -6,7 +6,7 @@ import {
   type SmartRouteResult,
 } from "@browne/core/smartRouter";
 import type { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
-import { collectProviderUsageLimits } from "@t3tools/shared/usageLimits";
+import { resolveSmartRouteModelQuota } from "@t3tools/shared/usageLimits";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, Var } from "gt-react";
 import { FlameIcon, LayersIcon, ShieldOffIcon, ZapIcon } from "lucide-react";
@@ -108,6 +108,7 @@ export const BrowneSmartDial = memo(function BrowneSmartDial(props: {
   const candidates: SmartRouteCandidate[] = [];
   for (const entry of props.instanceEntries) {
     if (!entry.enabled) continue;
+    const provider = providers.find((p) => p.instanceId === entry.instanceId);
     const models = props.modelOptionsByInstance.get(entry.instanceId) ?? [];
     for (const m of models) {
       if (m.isUnavailable) continue;
@@ -117,26 +118,16 @@ export const BrowneSmartDial = memo(function BrowneSmartDial(props: {
       // Usage limits carry no credit balance yet, so the API-credit pool stays unknown.
       const remainingCreditsUsd: number | null = null;
 
-      if (providers.length > 0) {
-        const report = collectProviderUsageLimits(
-          entry.instanceId,
+      if (provider) {
+        const quota = resolveSmartRouteModelQuota({
+          provider,
+          model: m.slug,
           providers,
           sources,
-          nowMs,
-          m.slug,
-        );
-        if (report && report.accounts.length > 0) {
-          // Usage windows report percent used; the tightest window decides what is left.
-          const windows = report.accounts.flatMap((a) => a.limits.windows);
-          if (windows.length > 0) {
-            const tightest = windows.reduce((best, cur) =>
-              cur.usedPercent > best.usedPercent ? cur : best,
-            );
-            remainingPct = Math.max(0, 100 - tightest.usedPercent);
-            resetsAtMs = tightest.resetsAt ? Date.parse(tightest.resetsAt) : null;
-            if (resetsAtMs !== null && !Number.isFinite(resetsAtMs)) resetsAtMs = null;
-          }
-        }
+          now: nowMs,
+        });
+        remainingPct = quota.remainingPct;
+        resetsAtMs = quota.resetsAtMs;
       }
 
       const lat = latencyMap.get(`${entry.instanceId}::${m.slug}`);
