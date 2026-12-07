@@ -23,6 +23,10 @@ import * as DateTime from "effect/DateTime";
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const IMMINENT_RESET_MS = 15 * MINUTE;
+const NOISE_DRY_MS = 30 * MINUTE;
 
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
@@ -500,6 +504,9 @@ export interface LimitPoolWindow {
   >;
   readonly remainingPercent: number;
   readonly usedPercent: number;
+  readonly exactUsedPercent: number;
+  readonly elapsedShare: number | null;
+  readonly windowDurationMs: number | null;
   readonly pace: LimitPace | null;
   readonly resets: ReadonlyArray<{
     readonly member: LimitPoolMember;
@@ -697,15 +704,26 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
     // Judge pace only for windows with reset clocks; others add spend without elapsed time.
     const timed = members.flatMap((m) => {
       const share = elapsedShare(m.window, now);
-      return share === null
+      return share === null || m.window.windowDurationMins === undefined
         ? []
-        : [{ used: m.window.usedPercent, elapsed: share, weight: weightOf.get(m)! }];
+        : [
+            {
+              used: m.window.usedPercent,
+              elapsed: share,
+              durationMs: m.window.windowDurationMins * MINUTE,
+              weight: weightOf.get(m)!,
+            },
+          ];
     });
     const timedWeight = timed.reduce((sum, t) => sum + t.weight, 0);
     const timedUsed = timed.reduce((sum, t) => sum + t.used * t.weight, 0) / timedWeight;
     const meanElapsed =
       timed.length > 0
         ? timed.reduce((sum, t) => sum + t.elapsed * t.weight, 0) / timedWeight
+        : null;
+    const meanDurationMs =
+      timed.length > 0
+        ? timed.reduce((sum, t) => sum + t.durationMs * t.weight, 0) / timedWeight
         : null;
     const resets = members
       .flatMap((member) => {
@@ -733,6 +751,9 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
       ),
       usedPercent: Math.round(usedPercent),
       remainingPercent: Math.round(100 - usedPercent),
+      exactUsedPercent: clampPercentValue(usedPercent),
+      elapsedShare: meanElapsed === null ? null : Math.max(0, Math.min(1, meanElapsed)),
+      windowDurationMs: meanDurationMs,
       pace: meanElapsed === null ? null : paceOfShares(timedUsed, meanElapsed),
       resets,
     };
@@ -750,8 +771,12 @@ function limitsNotice(limits: ServerProviderUsageLimits): string | null {
   return limits.windows.length === 0 ? "No limits reported." : null;
 }
 
+function clampPercentValue(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
+}
+
 export function remainingPercent(window: ServerProviderUsageWindow): number {
-  return Math.round(100 - Math.max(0, Math.min(100, window.usedPercent)));
+  return Math.round(100 - clampPercentValue(window.usedPercent));
 }
 
 function resetMillis(window: ServerProviderUsageWindow): number | null {
@@ -789,6 +814,317 @@ function paceOfShares(usedPercent: number, elapsed: number): LimitPace {
   if (gap > 5) return "ahead";
   if (gap < -5) return "under";
   return "on";
+}
+
+export type LimitForecastCategory =
+  | "short"
+  | "surplus"
+  | "on_pace"
+  | "resetting"
+  | "idle"
+  | "no_clock";
+
+export type LimitForecastConfidence = "normal" | "mild" | "early";
+
+export interface LimitBurnSample {
+  readonly elapsedPct: number;
+  readonly remainingPct: number;
+}
+
+export interface LimitWindowForecast {
+  readonly category: LimitForecastCategory;
+  readonly confidence: LimitForecastConfidence;
+  readonly usedPct: number;
+  readonly leftPct: number;
+  readonly elapsedPct: number | null;
+  readonly timeLeftPct: number | null;
+  readonly windowDurationMs: number | null;
+  readonly timeLeftMs: number | null;
+  readonly paceRatio: number | null;
+  readonly safeMultiplier: number | null;
+  readonly projectedEndLeftPct: number | null;
+  readonly emptyPct: number | null;
+  readonly timeToEmptyMs: number | null;
+  readonly dryMs: number | null;
+  readonly burnRatePerHourPct: number | null;
+  readonly safeRatePerDayPct: number | null;
+}
+
+function computeForecast(input: {
+  readonly exactUsedPercent: number;
+  readonly elapsedShare: number | null;
+  readonly windowDurationMs: number | null;
+}): LimitWindowForecast {
+  const usedPct = clampPercentValue(input.exactUsedPercent);
+  const leftPct = Math.max(0, Math.min(100, 100 - usedPct));
+
+  if (usedPct <= 0 && (input.elapsedShare === null || input.elapsedShare <= 0.001)) {
+    return {
+      category: "idle",
+      confidence: "normal",
+      usedPct: 0,
+      leftPct: 100,
+      elapsedPct: input.elapsedShare === null ? null : 0,
+      timeLeftPct: input.elapsedShare === null ? null : 100,
+      windowDurationMs: input.windowDurationMs,
+      timeLeftMs: input.windowDurationMs,
+      paceRatio: 0,
+      safeMultiplier: null,
+      projectedEndLeftPct: 100,
+      emptyPct: null,
+      timeToEmptyMs: null,
+      dryMs: null,
+      burnRatePerHourPct: 0,
+      safeRatePerDayPct:
+        input.windowDurationMs !== null && input.windowDurationMs > 0
+          ? 100 / (input.windowDurationMs / DAY)
+          : null,
+    };
+  }
+
+  if (
+    input.elapsedShare === null ||
+    input.windowDurationMs === null ||
+    input.windowDurationMs <= 0
+  ) {
+    return {
+      category: "no_clock",
+      confidence: "normal",
+      usedPct,
+      leftPct,
+      elapsedPct: null,
+      timeLeftPct: null,
+      windowDurationMs: null,
+      timeLeftMs: null,
+      paceRatio: null,
+      safeMultiplier: null,
+      projectedEndLeftPct: null,
+      emptyPct: null,
+      timeToEmptyMs: null,
+      dryMs: null,
+      burnRatePerHourPct: null,
+      safeRatePerDayPct: null,
+    };
+  }
+
+  const elapsedPct = Math.max(0, Math.min(100, input.elapsedShare * 100));
+  const timeLeftPct = Math.max(0, 100 - elapsedPct);
+  const windowDurationMs = input.windowDurationMs;
+  const timeLeftMs = Math.max(0, (timeLeftPct / 100) * windowDurationMs);
+  const paceRatio = elapsedPct > 0 ? usedPct / elapsedPct : null;
+  const safeMultiplier = timeLeftPct > 0 ? leftPct / timeLeftPct : null;
+  const elapsedHours = (elapsedPct / 100) * (windowDurationMs / HOUR);
+  const burnRatePerHourPct = elapsedHours > 0 ? usedPct / elapsedHours : null;
+  const timeLeftDays = timeLeftMs / DAY;
+  const safeRatePerDayPct = timeLeftDays > 0 ? leftPct / timeLeftDays : null;
+
+  if (leftPct <= 0.5 && (timeLeftMs <= IMMINENT_RESET_MS || elapsedPct >= 98)) {
+    return {
+      category: "resetting",
+      confidence: "normal",
+      usedPct,
+      leftPct,
+      elapsedPct,
+      timeLeftPct,
+      windowDurationMs,
+      timeLeftMs,
+      paceRatio,
+      safeMultiplier,
+      projectedEndLeftPct: 0,
+      emptyPct: elapsedPct,
+      timeToEmptyMs: 0,
+      dryMs: timeLeftMs,
+      burnRatePerHourPct,
+      safeRatePerDayPct,
+    };
+  }
+
+  if (elapsedPct < 5 && usedPct < 15) {
+    const projectedEndLeftPct =
+      paceRatio !== null ? clampPercentValue(100 - paceRatio * 100) : leftPct;
+    return {
+      category: "on_pace",
+      confidence: "early",
+      usedPct,
+      leftPct,
+      elapsedPct,
+      timeLeftPct,
+      windowDurationMs,
+      timeLeftMs,
+      paceRatio,
+      safeMultiplier,
+      projectedEndLeftPct,
+      emptyPct: null,
+      timeToEmptyMs: null,
+      dryMs: null,
+      burnRatePerHourPct,
+      safeRatePerDayPct,
+    };
+  }
+
+  if (usedPct >= 100 || leftPct <= 0) {
+    return {
+      category: "short",
+      confidence: "normal",
+      usedPct: 100,
+      leftPct: 0,
+      elapsedPct,
+      timeLeftPct,
+      windowDurationMs,
+      timeLeftMs,
+      paceRatio,
+      safeMultiplier: 0,
+      projectedEndLeftPct: 0,
+      emptyPct: elapsedPct,
+      timeToEmptyMs: 0,
+      dryMs: timeLeftMs,
+      burnRatePerHourPct,
+      safeRatePerDayPct: 0,
+    };
+  }
+
+  if (paceRatio !== null && paceRatio > 1) {
+    const emptyPct = Math.max(elapsedPct, Math.min(100, 100 / paceRatio));
+    const timeToEmptyMs = Math.max(0, ((emptyPct - elapsedPct) / 100) * windowDurationMs);
+    const dryMs = Math.max(0, ((100 - emptyPct) / 100) * windowDurationMs);
+    let category: LimitForecastCategory = "short";
+    if (
+      timeLeftMs <= IMMINENT_RESET_MS ||
+      (dryMs <= IMMINENT_RESET_MS && timeLeftMs <= NOISE_DRY_MS)
+    ) {
+      category = "resetting";
+    } else if (dryMs < NOISE_DRY_MS && 100 - emptyPct < 5) {
+      category = "on_pace";
+    }
+    return {
+      category,
+      confidence: elapsedPct < 15 ? "mild" : "normal",
+      usedPct,
+      leftPct,
+      elapsedPct,
+      timeLeftPct,
+      windowDurationMs,
+      timeLeftMs,
+      paceRatio,
+      safeMultiplier,
+      projectedEndLeftPct: 0,
+      emptyPct,
+      timeToEmptyMs,
+      dryMs,
+      burnRatePerHourPct,
+      safeRatePerDayPct,
+    };
+  }
+
+  const projectedEndLeftPct =
+    paceRatio !== null ? clampPercentValue(100 - paceRatio * 100) : leftPct;
+  const confidence: LimitForecastConfidence = elapsedPct < 15 ? "mild" : "normal";
+  const category: LimitForecastCategory =
+    projectedEndLeftPct < 8 && usedPct > 0 ? "on_pace" : "surplus";
+  return {
+    category,
+    confidence,
+    usedPct,
+    leftPct,
+    elapsedPct,
+    timeLeftPct,
+    windowDurationMs,
+    timeLeftMs,
+    paceRatio,
+    safeMultiplier,
+    projectedEndLeftPct,
+    emptyPct: null,
+    timeToEmptyMs: null,
+    dryMs: null,
+    burnRatePerHourPct,
+    safeRatePerDayPct,
+  };
+}
+
+export function forecastPoolWindow(pool: LimitPoolWindow, _now?: number): LimitWindowForecast {
+  return computeForecast({
+    exactUsedPercent: pool.exactUsedPercent,
+    elapsedShare: pool.elapsedShare,
+    windowDurationMs: pool.windowDurationMs,
+  });
+}
+
+export function forecastUsageWindow(
+  window: ServerProviderUsageWindow,
+  now: number,
+): LimitWindowForecast {
+  const share = elapsedShare(window, now);
+  const windowDurationMs =
+    window.windowDurationMins !== undefined && window.windowDurationMins > 0
+      ? window.windowDurationMins * MINUTE
+      : null;
+  return computeForecast({
+    exactUsedPercent: window.usedPercent,
+    elapsedShare: share,
+    windowDurationMs,
+  });
+}
+
+const FORECAST_SORT_RANK: Record<LimitForecastCategory, number> = {
+  short: 0,
+  surplus: 1,
+  on_pace: 2,
+  resetting: 3,
+  no_clock: 4,
+  idle: 5,
+};
+
+export function forecastSortRank(forecast: LimitWindowForecast): number {
+  return FORECAST_SORT_RANK[forecast.category];
+}
+
+export function buildBurnDownPoints(
+  forecast: LimitWindowForecast,
+  history?: readonly LimitBurnSample[],
+): readonly LimitBurnSample[] {
+  if (forecast.category === "no_clock") return [];
+  if (forecast.category === "idle") return [{ elapsedPct: 0, remainingPct: 100 }];
+  if (forecast.elapsedPct === null) return [];
+  const currentElapsed = forecast.elapsedPct;
+  const validHistory = (history ?? [])
+    .filter(
+      (sample) =>
+        Number.isFinite(sample.elapsedPct) &&
+        Number.isFinite(sample.remainingPct) &&
+        sample.elapsedPct > 0.5 &&
+        sample.elapsedPct < currentElapsed - 0.5,
+    )
+    .map((sample) => ({
+      elapsedPct: sample.elapsedPct,
+      remainingPct: clampPercentValue(sample.remainingPct),
+    }))
+    .sort((left, right) => left.elapsedPct - right.elapsedPct);
+  return [
+    { elapsedPct: 0, remainingPct: 100 },
+    ...validHistory,
+    { elapsedPct: currentElapsed, remainingPct: forecast.leftPct },
+  ];
+}
+
+export function burnDownFanRange(
+  forecast: LimitWindowForecast,
+): { readonly topLeftPct: number; readonly bottomLeftPct: number } | null {
+  if (forecast.confidence === "early") {
+    const mid = forecast.projectedEndLeftPct ?? 50;
+    return {
+      topLeftPct: Math.max(20, Math.min(95, mid + 40)),
+      bottomLeftPct: 0,
+    };
+  }
+  if (forecast.confidence === "mild") {
+    const mid = forecast.projectedEndLeftPct ?? 50;
+    const spread = Math.max(10, (15 - (forecast.elapsedPct ?? 10)) * 3.5);
+    return {
+      topLeftPct: clampPercentValue(mid + spread),
+      bottomLeftPct: clampPercentValue(mid - spread),
+    };
+  }
+  return null;
 }
 
 /** One redeemable reset as clients offer it; `input` already names the chosen credit. */

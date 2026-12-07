@@ -1,26 +1,47 @@
 import {
+  buildBurnDownPoints,
+  burnDownFanRange,
   CHATGPT_USAGE_URL,
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
+  forecastPoolWindow,
+  forecastSortRank,
   type LimitAccount,
+  type LimitForecastCategory,
   type LimitPool,
   type LimitPoolMember,
   type LimitPoolWindow,
+  type LimitWindowForecast,
   paceRemainingPercent,
   remainingPercent,
   type ResetCreditChoice,
 } from "@t3tools/shared/usageLimits";
-import { T, useGT, useMessages } from "gt-react";
+import {
+  collectExternalUsageLinks,
+  collectLimitNotices,
+  cursorUsageWindowDetails,
+  formatLimitForecastCopy,
+  formatResetsIn,
+  type LimitForecastCopy,
+  resetCreditChoices,
+} from "@t3tools/shared/usageLimitsCopy";
+import { T, useGT, useMessages, Var } from "gt-react";
 import type { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import { AlertTriangleIcon, ExternalLinkIcon, TicketIcon } from "lucide-react";
+import {
+  AlertTriangleIcon,
+  ExternalLinkIcon,
+  InfoIcon,
+  RotateCwIcon,
+  TicketIcon,
+} from "lucide-react";
 import {
   createContext,
-  Fragment,
   type ReactNode,
   type RefObject,
   use,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -33,18 +54,18 @@ import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
+import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
-import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
-import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
+import { ResetCreditDialog, barColor, useResetCredit } from "./UsageLimits";
 import {
-  collectExternalUsageLinks,
-  collectLimitNotices,
-  cursorUsageWindowDetails,
-  formatResetsIn,
-  resetCreditChoices,
-} from "@t3tools/shared/usageLimitsCopy";
+  burnDownCycleKey,
+  type BurnDownSampleInput,
+  readBurnDownHistory,
+  recordBurnDownSamples,
+} from "./usageLimitHistory";
 
 function accountInitials(email: string): string {
   const [local = "", domain = ""] = email.split("@");
@@ -237,11 +258,6 @@ function SegmentPopover({
   );
 }
 
-/**
- * Every segment on the page shares one popover, so hovering or clicking another
- * segment moves it instead of opening a second one. The payload is the segment
- * it currently describes.
- */
 type SegmentPayload = Omit<Parameters<typeof SegmentPopover>[0], "now" | "onRedeem">;
 const SegmentPopoverContext = createContext<ReturnType<
   typeof PopoverCreateHandle<SegmentPayload>
@@ -271,9 +287,7 @@ function ActiveSegmentPopover({
       ),
     ),
   );
-  // The trigger is gone, so the popup has nothing to anchor to: an exit transition would
-  // slide it to the viewport origin. Unmount it outright, which also clears Base UI's
-  // active-trigger bookkeeping so the segment can open again when it comes back.
+  // Close and unmount immediately when the trigger disappears so Base UI doesn't animate to (0,0).
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- closes the popover handle and unmounts the Base UI popup before paint when its trigger is gone
   useLayoutEffect(() => {
     if (available) return;
@@ -294,41 +308,58 @@ function ActiveSegmentPopover({
   );
 }
 
-/**
- * The confirm is a sibling of the popover, not a child: dialogs stack under
- * popovers, and the popover closes as the confirm opens.
- */
-function PoolSegment({
+function AccountTrigger({
   account,
-  ...props
+  window,
+  reset,
+  now,
+  color,
+  variant,
 }: {
   readonly account: LimitAccount;
   readonly window: LimitPoolMember["window"];
   readonly reset: LimitPoolWindow["resets"][number] | undefined;
-  readonly refillPercent: number;
-  readonly color: string;
   readonly now: number;
-  readonly index: number;
-  readonly showAccountName: boolean;
+  readonly color: string;
+  readonly variant: "icon" | "pill";
 }) {
-  return account.redeem ? (
-    <RedeemableSegment account={account} redeemAt={account.redeem} {...props} />
-  ) : (
-    <SegmentTriggers account={account} redeem={null} {...props} />
+  if (account.redeem) {
+    return (
+      <RedeemableAccountTrigger
+        account={account}
+        redeemAt={account.redeem}
+        window={window}
+        reset={reset}
+        now={now}
+        color={color}
+        variant={variant}
+      />
+    );
+  }
+  return (
+    <AccountPopoverTrigger
+      account={account}
+      window={window}
+      reset={reset}
+      redeem={null}
+      now={now}
+      color={color}
+      variant={variant}
+    />
   );
 }
 
-function RedeemableSegment({
+function RedeemableAccountTrigger({
   redeemAt,
   ...props
-}: Omit<Parameters<typeof SegmentTriggers>[0], "redeem"> & {
+}: Omit<Parameters<typeof AccountPopoverTrigger>[0], "redeem"> & {
   readonly redeemAt: NonNullable<LimitAccount["redeem"]>;
 }) {
   const redeem = useResetCredit(redeemAt.environmentId);
   const gt = useGT();
   return (
     <>
-      <SegmentTriggers redeem={redeem} {...props} />
+      <AccountPopoverTrigger redeem={redeem} {...props} />
       <ResetCreditDialog
         open={redeem.confirming}
         onOpenChange={redeem.setConfirming}
@@ -336,9 +367,8 @@ function RedeemableSegment({
         onConfirm={() => void redeem.redeem()}
         disabled={!redeem.canManageProviders}
       />
-      {/* The popover closed before the confirm, so progress and the outcome need a home outside it. */}
       {redeem.busy || redeem.status ? (
-        <span role="status" className="col-span-full text-xs text-muted-foreground">
+        <span role="status" className="w-full text-xs text-muted-foreground">
           <AccountName account={props.account} className="font-medium text-foreground" />{" "}
           {redeem.busy ? gt("Using reset credit…") : redeem.status}
         </span>
@@ -347,34 +377,28 @@ function RedeemableSegment({
   );
 }
 
-function SegmentTriggers({
+function AccountPopoverTrigger({
   account,
   window,
   reset,
   redeem,
-  refillPercent,
-  color,
   now,
-  index,
-  showAccountName,
+  color,
+  variant,
 }: SegmentPayload & {
-  readonly refillPercent: number;
-  readonly color: string;
   readonly now: number;
-  readonly index: number;
-  readonly showAccountName: boolean;
+  readonly color: string;
+  readonly variant: "icon" | "pill";
 }) {
   const popover = use(SegmentPopoverContext) ?? undefined;
   const payload: SegmentPayload = { account, window, reset, redeem };
   const remaining = remainingPercent(window);
   const timeLeft = paceRemainingPercent(window, now);
-  const [segmentRef, paceMark] = usePaceMark(timeLeft);
   const m = useMessages();
   const resetsIn = formatResetsIn(window, now, m);
-  const refillIn = formatResetsIn(window, now, m, "refill");
   const credits = account.limits.resetCredits?.availableCount ?? 0;
   const gt = useGT();
-  const segmentLabel = [
+  const triggerLabel = [
     gt("{name}: {remaining}% left", {
       name:
         account.displayName ?? (account.email ? accountInitials(account.email) : account.driver),
@@ -391,283 +415,741 @@ function SegmentTriggers({
   ]
     .filter(Boolean)
     .join(", ");
-  return (
-    <>
+
+  if (variant === "icon") {
+    return (
       <PopoverTrigger
         handle={popover}
         payload={payload}
         openOnHover
         render={
-          <button
-            ref={segmentRef}
-            type="button"
-            style={{ gridColumn: index, gridRow: 1, ...paceMark?.gappedTrack }}
-            aria-label={segmentLabel}
-            className="relative h-5 min-w-0 cursor-pointer rounded-md bg-muted text-start outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background data-[popup-open]:ring-1 data-[popup-open]:ring-inset data-[popup-open]:ring-border @2xl/pool:h-8"
+          <Button
+            size={credits > 0 ? "xs" : "icon-xs"}
+            variant="ghost"
+            aria-label={triggerLabel}
+            onClick={(event) => event.stopPropagation()}
           />
         }
       >
-        <div aria-hidden className="absolute inset-0 overflow-hidden rounded-md">
-          {/* Clipped inside the rounded clip so the bar's own corners keep their antialiasing. */}
-          <div className="absolute inset-0" style={paceMark?.gap}>
-            <div
-              aria-hidden
-              className="absolute inset-y-0 left-0 rounded-md opacity-35"
-              style={{ width: `${remaining}%`, backgroundColor: color }}
-            />
-            {remaining < 100 && reset && refillPercent > 0 ? (
-              <div
-                aria-hidden
-                className="absolute inset-y-0 right-0 opacity-20"
-                style={{
-                  width: `${Math.min(100 - remaining, refillPercent)}%`,
-                  // A bare 45° gradient repeats every 5√2px, so some stripes rasterize thinner; a whole-pixel tile doesn't.
-                  backgroundImage: `repeating-linear-gradient(135deg, transparent 0 1px, ${color} 1px 2px, transparent 2px 50%)`,
-                  backgroundSize: "7px 7px",
-                }}
-              />
-            ) : null}
-          </div>
-        </div>
-        {paceMark ? (
-          <span
-            aria-hidden
-            className="absolute inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-foreground"
-            style={paceMark.tick}
-          />
-        ) : null}
-        <span
-          aria-hidden
-          className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-md text-3xs leading-none font-semibold text-foreground/80 tabular-nums @2xl/pool:hidden"
-        >
-          {index}
-        </span>
-        <div className="relative hidden h-full min-w-0 items-center gap-1.5 overflow-hidden rounded-md px-2 text-xs @2xl/pool:flex">
-          {showAccountName ? (
-            <AccountName
-              account={account}
-              className="min-w-0 truncate font-medium text-foreground"
-            />
-          ) : null}
-          {/* A single-account bar repeats the headline percentage. */}
-          {showAccountName ? (
-            <span className="shrink-0 font-semibold text-foreground tabular-nums">
-              {remaining}%
-            </span>
-          ) : null}
-          {resetsIn || credits ? (
-            <span className="ms-auto flex min-w-0 items-center gap-1.5 overflow-hidden rounded-sm bg-background/85 px-1.5 py-0.5 text-2xs whitespace-nowrap text-foreground tabular-nums">
-              {refillIn ?? ""}
-              {credits ? (
-                <>
-                  {resetsIn ? (
-                    <span aria-hidden className="text-muted-foreground">
-                      ·
-                    </span>
-                  ) : null}
-                  <span aria-hidden className="inline-flex items-center gap-0.5 font-semibold">
-                    <TicketIcon className="size-3" aria-hidden />
-                    {credits}
-                  </span>
-                </>
-              ) : null}
-            </span>
-          ) : null}
-        </div>
+        {credits > 0 ? (
+          <>
+            <TicketIcon className="size-3" aria-hidden />
+            <span className="tabular-nums">{credits}</span>
+          </>
+        ) : (
+          <InfoIcon className="size-3.5 text-muted-foreground" aria-hidden />
+        )}
       </PopoverTrigger>
-      <LegendRow payload={payload} color={color} now={now} index={index} />
-    </>
-  );
-}
+    );
+  }
 
-function LegendRow({
-  payload,
-  color,
-  now,
-  index,
-}: {
-  readonly payload: SegmentPayload;
-  readonly color: string;
-  readonly now: number;
-  readonly index: number;
-}) {
-  const popover = use(SegmentPopoverContext) ?? undefined;
-  const { account, window } = payload;
-  const remaining = remainingPercent(window);
-  const m = useMessages();
-  const resetsIn = formatResetsIn(window, now, m, "refill");
-  const credits = account.limits.resetCredits?.availableCount ?? 0;
-  const gt = useGT();
   return (
     <PopoverTrigger
       handle={popover}
       payload={payload}
-      style={{ gridColumn: "1 / -1", gridRow: index + 1 }}
-      render={<Button variant="ghost" size="compact" />}
-      className="min-w-0 @2xl/pool:hidden"
-    >
-      <span className="relative inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-3xs leading-none font-semibold text-foreground/80 tabular-nums">
-        <span
-          aria-hidden
-          className="absolute inset-0 rounded-sm opacity-35"
-          style={{ backgroundColor: color }}
+      openOnHover
+      render={
+        <button
+          type="button"
+          aria-label={triggerLabel}
+          onClick={(event) => event.stopPropagation()}
+          className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md border border-border/70 bg-muted/40 px-2 py-0.5 text-xs text-foreground outline-none transition-colors hover:bg-muted/80 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[popup-open]:border-primary/50"
         />
-        <span className="sr-only">{`${gt("Segment")} `}</span>
-        <span className="relative">{index}</span>
-      </span>
-      <AccountName account={account} className="min-w-0 truncate font-medium text-foreground" />
-      <span className="shrink-0 font-semibold text-foreground tabular-nums">{remaining}%</span>
-      <span className="ms-auto flex shrink-0 items-center gap-1.5 text-2xs text-muted-foreground tabular-nums">
-        {resetsIn ?? ""}
-        {credits ? (
-          <>
-            {resetsIn ? <span aria-hidden>·</span> : null}
-            <span
-              aria-hidden
-              className="inline-flex items-center gap-0.5 font-semibold text-foreground"
-            >
-              <TicketIcon className="size-3" aria-hidden />
-              {credits}
-            </span>
-            <span className="sr-only">
-              {gt(
-                "{count, plural, one {{count} reset credit banked} other {{count} reset credits banked}}",
-                { count: credits },
-              )}
-            </span>
-          </>
-        ) : null}
-      </span>
+      }
+    >
+      <span
+        aria-hidden
+        className="size-1.5 shrink-0 rounded-full"
+        style={{ backgroundColor: color }}
+      />
+      <AccountName account={account} className="max-w-28 truncate font-medium" />
+      <span className="font-semibold tabular-nums">{remaining}%</span>
+      {credits > 0 ? (
+        <span className="inline-flex items-center gap-0.5 text-muted-foreground tabular-nums">
+          <TicketIcon className="size-3" aria-hidden />
+          {credits}
+        </span>
+      ) : null}
     </PopoverTrigger>
   );
 }
 
-function PoolBar({
-  pool,
-  color,
-  now,
+function verdictBadgeVariant(
+  category: LimitForecastCategory,
+): "error" | "success" | "info" | "secondary" {
+  switch (category) {
+    case "short":
+      return "error";
+    case "surplus":
+      return "success";
+    case "on_pace":
+    case "resetting":
+      return "info";
+    case "idle":
+    case "no_clock":
+      return "secondary";
+  }
+}
+
+function strokeTokenForCategory(category: LimitForecastCategory): string {
+  switch (category) {
+    case "short":
+      return "var(--destructive)";
+    case "surplus":
+      return "var(--success)";
+    case "on_pace":
+      return "var(--primary)";
+    case "resetting":
+      return "var(--info)";
+    case "idle":
+    case "no_clock":
+      return "var(--muted-foreground)";
+  }
+}
+
+const SVG_X0 = 8;
+const SVG_X_END = 272;
+const SVG_Y0 = 6;
+const SVG_Y_FLOOR = 56;
+
+function svgMapX(pct: number): number {
+  return SVG_X0 + (pct / 100) * (SVG_X_END - SVG_X0);
+}
+
+function svgMapY(leftPct: number): number {
+  return SVG_Y_FLOOR - (leftPct / 100) * (SVG_Y_FLOOR - SVG_Y0);
+}
+
+function BurnDownSvg({
+  forecast,
+  copy,
+  points,
+  ariaLabel,
 }: {
-  readonly pool: LimitPoolWindow;
-  readonly color: string;
-  readonly now: number;
+  readonly forecast: LimitWindowForecast;
+  readonly copy: LimitForecastCopy;
+  readonly points: readonly { readonly elapsedPct: number; readonly remainingPct: number }[];
+  readonly ariaLabel: string;
 }) {
-  const restores = new Map(pool.resets.map((reset) => [reset.member.account.key, reset]));
-  const gt = useGT();
-  return (
-    <div className="@container/pool min-w-0">
-      <div
-        className="grid gap-x-1 gap-y-1"
-        style={{ gridTemplateColumns: `repeat(${pool.columns.length}, minmax(0, 1fr))` }}
+  const stroke = strokeTokenForCategory(forecast.category);
+  const fan = burnDownFanRange(forecast);
+  const yMid = svgMapY(50);
+
+  if (forecast.category === "idle") {
+    return (
+      <svg
+        viewBox="0 0 280 64"
+        className="block h-16 w-full overflow-visible"
+        role="img"
+        aria-label={ariaLabel}
       >
-        {pool.columns.map((member, position) =>
-          member.window ? (
-            <PoolSegment
-              key={member.account.key}
-              account={member.account}
-              window={member.window}
-              reset={restores.get(member.account.key)}
-              refillPercent={member.refillPercent}
-              color={normalizeProviderAccentColor(member.account.accentColor) ?? color}
-              now={now}
-              index={position + 1}
-              showAccountName={pool.columns.length > 1}
-            />
-          ) : pool.kind === "monthly" && member.account.limits.zeroSpendCap ? (
-            <div
-              key={member.account.key}
-              style={{ gridColumn: position + 1, gridRow: 1 }}
-              className="flex h-5 min-w-0 items-center justify-center gap-1.5 overflow-hidden rounded-md border border-dashed border-border text-3xs whitespace-nowrap text-muted-foreground @2xl/pool:h-8 @2xl/pool:justify-start @2xl/pool:px-2 @2xl/pool:text-xs"
-            >
-              <AccountName
-                account={member.account}
-                className="hidden min-w-0 truncate @2xl/pool:inline-flex"
-              />
-              {gt("$0 cap")}
-            </div>
-          ) : null,
-        )}
-      </div>
-    </div>
-  );
-}
-
-function PoolWindowCard({
-  pool,
-  color,
-  now,
-  label,
-  description,
-}: {
-  readonly pool: LimitPoolWindow;
-  readonly color: string;
-  readonly now: number;
-  readonly label?: string | null | undefined;
-  readonly description?: string | undefined;
-}) {
-  const nextRefill = pool.resets.find((reset) => reset.restoresPercent > 0);
-  return (
-    <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        {label !== null ? (
-          <span className="text-sm font-medium text-foreground">{label ?? pool.label}</span>
-        ) : null}
-        <span className="flex items-baseline gap-2">
-          <span className="text-3xl font-semibold text-foreground tabular-nums">
-            {pool.remainingPercent}%
-          </span>
-          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-            <span>
-              <T context="remaining usage percentage">left</T>
-            </span>
-            {pool.pace ? <PaceIcon pace={pool.pace} /> : null}
-          </span>
-        </span>
-        {nextRefill && pool.columns.length > 1 ? (
-          <span className="text-xs font-medium text-foreground tabular-nums">
-            ↻ +{nextRefill.restoresPercent}%
-          </span>
-        ) : null}
-      </div>
-      <PoolBar pool={pool} color={color} now={now} />
-      {description ? (
-        <p className="text-xs text-muted-foreground md:col-span-2">{description}</p>
-      ) : null}
-    </div>
-  );
-}
-
-function PoolSection({ pool, now }: { readonly pool: LimitPool; readonly now: number }) {
-  const color = barColor(pool.driver);
-  const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
-  const windows = displayLimitWindows(pool);
-  const m = useMessages();
-  return (
-    <section className="flex flex-col gap-3">
-      <h2 className="flex items-center gap-2 text-sm font-medium text-foreground">
-        <ProviderInstanceIcon
-          driverKind={pool.driver}
-          displayName={label}
-          indicatorBackground="var(--background)"
-          className="size-5"
-          iconClassName="size-4 text-foreground/80"
+        <line
+          x1={SVG_X0}
+          y1={yMid}
+          x2={SVG_X_END}
+          y2={yMid}
+          stroke="var(--border)"
+          strokeWidth={0.8}
+          strokeDasharray="2 3"
         />
-        {label}
-      </h2>
-      {windows.map((window) => {
-        const details =
-          pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
-        return (
-          <PoolWindowCard
-            key={`${window.kind}:${window.id}`}
-            pool={window}
-            color={color}
-            now={now}
-            label={details?.label}
-            description={details?.description}
+        <line
+          x1={SVG_X0}
+          y1={SVG_Y_FLOOR}
+          x2={SVG_X_END}
+          y2={SVG_Y_FLOOR}
+          stroke="var(--border)"
+          strokeWidth={1}
+        />
+        <line
+          x1={SVG_X0}
+          y1={SVG_Y0}
+          x2={SVG_X_END}
+          y2={SVG_Y_FLOOR}
+          stroke="var(--muted-foreground)"
+          strokeOpacity={0.45}
+          strokeWidth={1.1}
+          strokeDasharray="3 3"
+        />
+        <line
+          x1={SVG_X0}
+          y1={SVG_Y0}
+          x2={SVG_X_END}
+          y2={SVG_Y0}
+          stroke="var(--muted-foreground)"
+          strokeWidth={1.5}
+          strokeDasharray="3 3"
+        />
+        <circle
+          cx={SVG_X0}
+          cy={SVG_Y0}
+          r={3}
+          fill="var(--card)"
+          stroke="var(--muted-foreground)"
+          strokeWidth={1.5}
+        />
+        {copy.chartAnnotation ? (
+          <text
+            x={140}
+            y={34}
+            textAnchor="middle"
+            fontSize={9.5}
+            fill="var(--muted-foreground)"
+            paintOrder="stroke"
+            stroke="var(--card)"
+            strokeWidth={3.5}
+            strokeLinejoin="round"
+          >
+            {copy.chartAnnotation}
+          </text>
+        ) : null}
+      </svg>
+    );
+  }
+
+  if (forecast.category === "no_clock" || forecast.elapsedPct === null) {
+    const levelY = svgMapY(forecast.leftPct);
+    const labelY = forecast.leftPct > 60 ? 44 : 20;
+    return (
+      <svg
+        viewBox="0 0 280 64"
+        className="block h-16 w-full overflow-visible"
+        role="img"
+        aria-label={ariaLabel}
+      >
+        <line
+          x1={SVG_X0}
+          y1={yMid}
+          x2={SVG_X_END}
+          y2={yMid}
+          stroke="var(--border)"
+          strokeWidth={0.8}
+          strokeDasharray="2 3"
+        />
+        <line
+          x1={SVG_X0}
+          y1={SVG_Y_FLOOR}
+          x2={SVG_X_END}
+          y2={SVG_Y_FLOOR}
+          stroke="var(--border)"
+          strokeWidth={1}
+        />
+        <line
+          x1={SVG_X0}
+          y1={levelY}
+          x2={SVG_X_END}
+          y2={levelY}
+          stroke="var(--muted-foreground)"
+          strokeWidth={1.8}
+          strokeDasharray="3 3"
+        />
+        <circle
+          cx={140}
+          cy={levelY}
+          r={3.2}
+          fill="var(--muted-foreground)"
+          stroke="var(--card)"
+          strokeWidth={1.2}
+        />
+        {copy.chartAnnotation ? (
+          <text
+            x={140}
+            y={labelY}
+            textAnchor="middle"
+            fontSize={9.5}
+            fill="var(--muted-foreground)"
+            paintOrder="stroke"
+            stroke="var(--card)"
+            strokeWidth={3.5}
+            strokeLinejoin="round"
+          >
+            {copy.chartAnnotation}
+          </text>
+        ) : null}
+      </svg>
+    );
+  }
+
+  const nowX = svgMapX(forecast.elapsedPct);
+  const nowY = svgMapY(forecast.leftPct);
+  const idealAtNowY = svgMapY(100 - forecast.elapsedPct);
+  const polylinePoints = points
+    .map(
+      (point) =>
+        `${svgMapX(point.elapsedPct).toFixed(1)},${svgMapY(point.remainingPct).toFixed(1)}`,
+    )
+    .join(" ");
+  const deltaPolyPoints = `${polylinePoints} ${nowX.toFixed(1)},${idealAtNowY.toFixed(1)} ${SVG_X0.toFixed(1)},${SVG_Y0.toFixed(1)}`;
+  const emptyX = svgMapX(forecast.emptyPct ?? forecast.elapsedPct);
+  const projY = svgMapY(forecast.projectedEndLeftPct ?? forecast.leftPct);
+  const shortLabelX = Math.max(44, Math.min(234, (emptyX + SVG_X_END) / 2));
+  const surplusLabelY = (forecast.projectedEndLeftPct ?? forecast.leftPct) > 75 ? 28 : 18;
+
+  return (
+    <svg
+      viewBox="0 0 280 64"
+      className="block h-16 w-full overflow-visible"
+      role="img"
+      aria-label={ariaLabel}
+    >
+      <line
+        x1={SVG_X0}
+        y1={yMid}
+        x2={SVG_X_END}
+        y2={yMid}
+        stroke="var(--border)"
+        strokeWidth={0.8}
+        strokeDasharray="2 3"
+      />
+      <line
+        x1={SVG_X0}
+        y1={SVG_Y_FLOOR}
+        x2={SVG_X_END}
+        y2={SVG_Y_FLOOR}
+        stroke="var(--border)"
+        strokeWidth={1}
+      />
+      <line
+        x1={SVG_X0}
+        y1={SVG_Y0}
+        x2={SVG_X_END}
+        y2={SVG_Y_FLOOR}
+        stroke="var(--muted-foreground)"
+        strokeOpacity={0.45}
+        strokeWidth={1.1}
+        strokeDasharray="3 3"
+      />
+
+      {forecast.category === "short" || forecast.category === "surplus" ? (
+        <polygon points={deltaPolyPoints} fill={stroke} fillOpacity={0.14} />
+      ) : null}
+
+      <line
+        x1={nowX.toFixed(1)}
+        y1={4}
+        x2={nowX.toFixed(1)}
+        y2={SVG_Y_FLOOR}
+        stroke="var(--foreground)"
+        strokeOpacity={0.22}
+        strokeWidth={1}
+      />
+
+      {forecast.category === "short" ? (
+        <>
+          {emptyX > nowX + 0.5 ? (
+            <line
+              x1={nowX.toFixed(1)}
+              y1={nowY.toFixed(1)}
+              x2={emptyX.toFixed(1)}
+              y2={SVG_Y_FLOOR}
+              stroke={stroke}
+              strokeWidth={1.6}
+              strokeDasharray="2.5 2.5"
+            />
+          ) : null}
+          <rect
+            x={emptyX.toFixed(1)}
+            y={SVG_Y_FLOOR - 4}
+            width={Math.max(2, SVG_X_END - emptyX).toFixed(1)}
+            height={6}
+            rx={2}
+            fill="var(--destructive)"
+            fillOpacity={0.24}
+            stroke="var(--destructive)"
+            strokeOpacity={0.55}
+            strokeWidth={0.8}
           />
-        );
-      })}
+          <circle cx={emptyX.toFixed(1)} cy={SVG_Y_FLOOR} r={2.8} fill="var(--destructive)" />
+          {copy.chartAnnotation ? (
+            <text
+              x={shortLabelX.toFixed(1)}
+              y={46}
+              textAnchor="middle"
+              fontSize={9.5}
+              fontWeight={700}
+              fill="var(--destructive)"
+              paintOrder="stroke"
+              stroke="var(--card)"
+              strokeWidth={3.5}
+              strokeLinejoin="round"
+            >
+              {copy.chartAnnotation}
+            </text>
+          ) : null}
+        </>
+      ) : null}
+
+      {forecast.category === "resetting" && copy.chartAnnotation ? (
+        <text
+          x={264}
+          y={34}
+          textAnchor="end"
+          fontSize={9.5}
+          fontWeight={700}
+          fill="var(--info)"
+          paintOrder="stroke"
+          stroke="var(--card)"
+          strokeWidth={3.5}
+          strokeLinejoin="round"
+        >
+          {copy.chartAnnotation}
+        </text>
+      ) : null}
+
+      {forecast.category === "on_pace" ? (
+        <>
+          {fan ? (
+            <polygon
+              points={`${nowX.toFixed(1)},${nowY.toFixed(1)} ${SVG_X_END},${svgMapY(fan.topLeftPct).toFixed(1)} ${SVG_X_END},${svgMapY(fan.bottomLeftPct).toFixed(1)}`}
+              fill={stroke}
+              fillOpacity={0.11}
+            />
+          ) : null}
+          <line
+            x1={nowX.toFixed(1)}
+            y1={nowY.toFixed(1)}
+            x2={SVG_X_END}
+            y2={projY.toFixed(1)}
+            stroke={stroke}
+            strokeWidth={1.2}
+            strokeDasharray="2 3"
+            strokeOpacity={0.8}
+          />
+          {copy.chartAnnotation ? (
+            <text
+              x={264}
+              y={18}
+              textAnchor="end"
+              fontSize={9.5}
+              fontWeight={600}
+              fill="var(--primary)"
+              paintOrder="stroke"
+              stroke="var(--card)"
+              strokeWidth={3.5}
+              strokeLinejoin="round"
+            >
+              {copy.chartAnnotation}
+            </text>
+          ) : null}
+        </>
+      ) : null}
+
+      {forecast.category === "surplus" ? (
+        <>
+          {fan ? (
+            <polygon
+              points={`${nowX.toFixed(1)},${nowY.toFixed(1)} ${SVG_X_END},${svgMapY(fan.topLeftPct).toFixed(1)} ${SVG_X_END},${svgMapY(fan.bottomLeftPct).toFixed(1)}`}
+              fill={stroke}
+              fillOpacity={0.1}
+            />
+          ) : null}
+          <line
+            x1={nowX.toFixed(1)}
+            y1={nowY.toFixed(1)}
+            x2={SVG_X_END}
+            y2={projY.toFixed(1)}
+            stroke={stroke}
+            strokeWidth={1.4}
+            strokeDasharray="3 3"
+          />
+          <line
+            x1={SVG_X_END}
+            y1={projY.toFixed(1)}
+            x2={SVG_X_END}
+            y2={SVG_Y_FLOOR}
+            stroke={stroke}
+            strokeWidth={3}
+            strokeLinecap="round"
+          />
+          {copy.chartAnnotation ? (
+            <text
+              x={SVG_X_END - 7}
+              y={surplusLabelY}
+              textAnchor="end"
+              fontSize={9.5}
+              fontWeight={700}
+              fill="var(--success)"
+              paintOrder="stroke"
+              stroke="var(--card)"
+              strokeWidth={3.5}
+              strokeLinejoin="round"
+            >
+              {copy.chartAnnotation}
+            </text>
+          ) : null}
+        </>
+      ) : null}
+
+      {polylinePoints ? (
+        <polyline
+          points={polylinePoints}
+          fill="none"
+          stroke={stroke}
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ) : null}
+      <circle
+        cx={nowX.toFixed(1)}
+        cy={nowY.toFixed(1)}
+        r={3.2}
+        fill={stroke}
+        stroke="var(--card)"
+        strokeWidth={1.2}
+      />
+    </svg>
+  );
+}
+
+interface BurnDownCardEntry {
+  readonly id: string;
+  readonly pool: LimitPool;
+  readonly window: LimitPoolWindow;
+  readonly title: string;
+  readonly providerLabel: string;
+  readonly color: string;
+  readonly description: string | undefined;
+  readonly forecast: LimitWindowForecast;
+  readonly copy: LimitForecastCopy;
+  readonly points: readonly { readonly elapsedPct: number; readonly remainingPct: number }[];
+}
+
+function formatCardTitle(providerLabel: string, windowLabel: string | null): string {
+  if (windowLabel === null) return providerLabel;
+  if (windowLabel.toLowerCase().startsWith(providerLabel.toLowerCase())) {
+    return windowLabel;
+  }
+  return `${providerLabel} · ${windowLabel}`;
+}
+
+function nextResetLabel(
+  window: LimitPoolWindow,
+  forecast: LimitWindowForecast,
+  now: number,
+  m: ReturnType<typeof useMessages>,
+  gt: ReturnType<typeof useGT>,
+): string {
+  if (forecast.category === "idle") return gt("Untouched");
+  const earliest = window.resets[0];
+  if (!earliest) return gt("No reset clock");
+  return formatResetsIn(earliest.member.window, now, m, "refill") ?? gt("Resets soon");
+}
+
+function BurnDownCard({
+  entry,
+  now,
+  isSelected,
+  onSelect,
+}: {
+  readonly entry: BurnDownCardEntry;
+  readonly now: number;
+  readonly isSelected: boolean;
+  readonly onSelect: (id: string) => void;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const { window, forecast, copy, points, color, description } = entry;
+  const isMultiAccount = window.columns.length > 1;
+  const singleMember = !isMultiAccount ? window.columns[0] : undefined;
+  const restores = new Map(window.resets.map((reset) => [reset.member.account.key, reset]));
+  const nextRefill = window.resets.find((reset) => reset.restoresPercent > 0);
+  const resetText = nextResetLabel(window, forecast, now, m, gt);
+  const chartLabel = gt("{title}: {remaining}% left, {verdict}", {
+    title: entry.title,
+    remaining: window.remainingPercent,
+    verdict: copy.verdict,
+  });
+
+  return (
+    <article
+      onMouseEnter={() => onSelect(entry.id)}
+      onClick={() => onSelect(entry.id)}
+      className={cn(
+        "flex flex-col gap-2 rounded-lg border bg-card p-3.5 transition-colors",
+        isSelected ? "border-primary/60 bg-primary/4" : "border-border/70 hover:border-border",
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => onSelect(entry.id)}
+          onFocus={() => onSelect(entry.id)}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-start outline-none focus-visible:underline"
+        >
+          <ProviderInstanceIcon
+            driverKind={entry.pool.driver}
+            displayName={entry.providerLabel}
+            indicatorBackground="var(--card)"
+            className="size-4 shrink-0"
+            iconClassName="size-3.5 text-foreground/80"
+          />
+          <span className="truncate text-xs font-semibold text-foreground">{entry.title}</span>
+        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="font-mono text-sm font-bold text-foreground tabular-nums">
+            {window.remainingPercent}%
+          </span>
+          <Badge size="sm" variant={verdictBadgeVariant(forecast.category)}>
+            {copy.verdict}
+          </Badge>
+          {singleMember && singleMember.window ? (
+            <AccountTrigger
+              account={singleMember.account}
+              window={singleMember.window}
+              reset={restores.get(singleMember.account.key)}
+              now={now}
+              color={normalizeProviderAccentColor(singleMember.account.accentColor) ?? color}
+              variant="icon"
+            />
+          ) : null}
+        </div>
+      </div>
+
+      <BurnDownSvg forecast={forecast} copy={copy} points={points} ariaLabel={chartLabel} />
+
+      {isMultiAccount ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {window.columns.map((member) => {
+            if (member.window) {
+              return (
+                <AccountTrigger
+                  key={member.account.key}
+                  account={member.account}
+                  window={member.window}
+                  reset={restores.get(member.account.key)}
+                  now={now}
+                  color={normalizeProviderAccentColor(member.account.accentColor) ?? color}
+                  variant="pill"
+                />
+              );
+            }
+            if (window.kind === "monthly" && member.account.limits.zeroSpendCap) {
+              return (
+                <span
+                  key={member.account.key}
+                  className="inline-flex items-center gap-1 rounded-md border border-dashed border-border px-2 py-0.5 text-xs text-muted-foreground"
+                >
+                  <AccountName account={member.account} className="max-w-24 truncate" />
+                  <span>{gt("$0 cap")}</span>
+                </span>
+              );
+            }
+            return null;
+          })}
+        </div>
+      ) : null}
+
+      <div className="flex items-center justify-between gap-2 text-2xs text-muted-foreground">
+        <span className="inline-flex min-w-0 items-center gap-1 truncate tabular-nums">
+          {forecast.category !== "idle" && window.resets.length > 0 ? (
+            <RotateCwIcon className="size-2.5 shrink-0" aria-hidden />
+          ) : null}
+          <span className="truncate">{resetText}</span>
+          {nextRefill && isMultiAccount ? (
+            <span className="font-medium text-foreground">· +{nextRefill.restoresPercent}%</span>
+          ) : null}
+        </span>
+        <span className="shrink-0 font-mono tabular-nums">
+          {copy.safeChip ? `${copy.paceText} · ${copy.safeChip}` : copy.paceText}
+        </span>
+      </div>
+
+      {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
+    </article>
+  );
+}
+
+function ForecastInspectorStrip({ entry }: { readonly entry: BurnDownCardEntry }) {
+  const gt = useGT();
+  const { forecast, copy } = entry;
+  return (
+    <section
+      aria-label={gt("Selected quota forecast")}
+      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-lg border border-border/70 bg-card px-4 py-2.5 text-xs"
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="text-2xs font-bold tracking-wide text-muted-foreground uppercase">
+          {gt("Forecast")}
+        </span>
+        <ProviderInstanceIcon
+          driverKind={entry.pool.driver}
+          displayName={entry.providerLabel}
+          indicatorBackground="var(--card)"
+          className="size-4 shrink-0"
+          iconClassName="size-3.5 text-foreground/80"
+        />
+        <span className="truncate font-semibold text-foreground">{entry.title}</span>
+        <Badge size="sm" variant={verdictBadgeVariant(forecast.category)}>
+          {copy.verdict}
+        </Badge>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground tabular-nums">
+        <span>{copy.burnSummary}</span>
+        <span>
+          <T>
+            Pace:{" "}
+            <strong className="font-mono font-semibold text-foreground">
+              <Var>{copy.paceText}</Var>
+            </strong>
+          </T>
+        </span>
+        <span>
+          <T>
+            Safe left:{" "}
+            <strong className="font-mono font-semibold text-foreground">
+              <Var>{copy.safeDetail}</Var>
+            </strong>
+          </T>
+        </span>
+        <span className="text-foreground">{copy.outcomeSummary}</span>
+      </div>
     </section>
+  );
+}
+
+function noticeSubject(notice: string): string {
+  const idx = notice.indexOf(":");
+  return idx > 0 ? notice.slice(0, idx).trim() : notice.trim();
+}
+
+function LimitNotices({ notices }: { readonly notices: readonly string[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const gt = useGT();
+
+  if (notices.length === 0) return null;
+  if (notices.length === 1) {
+    return (
+      <Alert variant="warning" controlAlignment="first-line">
+        <AlertTriangleIcon />
+        <AlertTitle className="break-words">{notices[0]}</AlertTitle>
+      </Alert>
+    );
+  }
+
+  const subjects = notices.map(noticeSubject).join(" · ");
+  return (
+    <Alert variant="warning" controlAlignment="first-line">
+      <AlertTriangleIcon />
+      <AlertTitle className="break-words">
+        {gt("{count} provider notices: {subjects}", { count: notices.length, subjects })}
+      </AlertTitle>
+      <AlertAction>
+        <Button size="xs" variant="outline" onClick={() => setExpanded((current) => !current)}>
+          {expanded ? gt("Hide details") : gt("Details")}
+        </Button>
+      </AlertAction>
+      {expanded ? (
+        <AlertDescription>
+          <ul className="flex flex-col gap-1 text-xs">
+            {notices.map((notice) => (
+              <li key={notice} className="break-words">
+                {notice}
+              </li>
+            ))}
+          </ul>
+        </AlertDescription>
+      ) : null}
+    </Alert>
   );
 }
 
@@ -682,23 +1164,139 @@ export function UsageLimitsPooled({
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
+  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
+  const [showIdle, setShowIdle] = useState(false);
+
   const pools = collectLimitPools(collectLimitAccounts(presentations), now);
   const notices = collectLimitNotices(presentations, m);
   const externalLinks = collectExternalUsageLinks(presentations, m);
+
+  const sampleInputs: BurnDownSampleInput[] = [];
+  const entries: BurnDownCardEntry[] = [];
+
+  for (const pool of pools) {
+    const color = barColor(pool.driver);
+    const providerLabel = providerClients.get(pool.driver)?.label ?? String(pool.driver);
+    for (const window of displayLimitWindows(pool)) {
+      const details =
+        pool.driver === "cursor" ? cursorUsageWindowDetails(window.id, pool, m) : undefined;
+      const forecast = forecastPoolWindow(window, now);
+      const copy = formatLimitForecastCopy(forecast, m);
+      const earliestResetAt = window.resets[0]?.at ?? null;
+      const cycleKey =
+        earliestResetAt !== null ? burnDownCycleKey(pool.driver, window.id, earliestResetAt) : null;
+      const history = cycleKey !== null ? readBurnDownHistory(cycleKey, earliestResetAt) : [];
+      const points = buildBurnDownPoints(forecast, history);
+
+      if (
+        cycleKey !== null &&
+        earliestResetAt !== null &&
+        forecast.category !== "idle" &&
+        forecast.category !== "no_clock" &&
+        forecast.elapsedPct !== null
+      ) {
+        sampleInputs.push({
+          cycleKey,
+          resetsAtMs: earliestResetAt,
+          elapsedPct: forecast.elapsedPct,
+          remainingPct: forecast.leftPct,
+        });
+      }
+
+      entries.push({
+        id: `${pool.driver}:${window.kind}:${window.id}`,
+        pool,
+        window,
+        title: formatCardTitle(providerLabel, details ? details.label : window.label),
+        providerLabel,
+        color,
+        description: details?.description,
+        forecast,
+        copy,
+        points,
+      });
+    }
+  }
+
+  // Persist observed cycle points outside render so historical curve shapes stay intact on reopen.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes observed usage-limit snapshots to localStorage outside render
+  useEffect(() => {
+    if (sampleInputs.length > 0) {
+      recordBurnDownSamples(sampleInputs, now);
+    }
+  }, [sampleInputs, now]);
+
+  const activeEntries = entries
+    .filter((entry) => entry.forecast.category !== "idle")
+    .toSorted((left, right) => {
+      const rankDiff = forecastSortRank(left.forecast) - forecastSortRank(right.forecast);
+      if (rankDiff !== 0) return rankDiff;
+      if (left.forecast.category === "short" && right.forecast.category === "short") {
+        return (right.forecast.dryMs ?? 0) - (left.forecast.dryMs ?? 0);
+      }
+      return right.forecast.usedPct - left.forecast.usedPct;
+    });
+  const idleEntries = entries.filter((entry) => entry.forecast.category === "idle");
+
+  // If every quota is untouched, show them directly rather than hiding the whole view in a strip.
+  const hasActiveEntries = activeEntries.length > 0;
+  const visibleEntries =
+    !hasActiveEntries || showIdle ? [...activeEntries, ...idleEntries] : activeEntries;
+  const selectedEntry =
+    entries.find((entry) => entry.id === selectedCardId) ?? activeEntries[0] ?? entries[0];
+
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-3">
       {pools.length === 0 && notices.length === 0 && externalLinks.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           <T>No provider on the selected environments reports subscription limits.</T>
         </p>
       ) : null}
-      <SegmentPopoverContext value={segmentPopover}>
-        {pools.map((pool) => (
-          <Fragment key={pool.driver}>
-            <PoolSection pool={pool} now={now} />
-          </Fragment>
-        ))}
-      </SegmentPopoverContext>
+
+      {entries.length > 0 ? (
+        <SegmentPopoverContext value={segmentPopover}>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {visibleEntries.map((entry) => (
+              <BurnDownCard
+                key={entry.id}
+                entry={entry}
+                now={now}
+                isSelected={selectedEntry?.id === entry.id}
+                onSelect={setSelectedCardId}
+              />
+            ))}
+
+            {hasActiveEntries && idleEntries.length > 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border/80 bg-muted/35 px-3.5 py-2 text-xs text-muted-foreground sm:col-span-2">
+                {showIdle ? (
+                  <span>
+                    <T>Showing untouched quotas with full budgets</T>
+                  </span>
+                ) : (
+                  <span className="min-w-0 truncate">
+                    <strong className="font-semibold text-foreground">
+                      <T>Ready (100% left):</T>
+                    </strong>{" "}
+                    {idleEntries.map((entry) => entry.title).join(" · ")}
+                  </span>
+                )}
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => setShowIdle((current) => !current)}
+                >
+                  {showIdle
+                    ? gt("Hide idle ({count})", { count: idleEntries.length })
+                    : gt("Show idle ({count})", { count: idleEntries.length })}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        </SegmentPopoverContext>
+      ) : null}
+
+      {selectedEntry ? <ForecastInspectorStrip entry={selectedEntry} /> : null}
+
       <Popover handle={segmentPopover} actionsRef={segmentPopoverActions}>
         {({ payload }) =>
           payload ? (
@@ -712,6 +1310,7 @@ export function UsageLimitsPooled({
           ) : null
         }
       </Popover>
+
       {externalLinks.map((link) => (
         <section
           key={link.url}
@@ -745,21 +1344,8 @@ export function UsageLimitsPooled({
           </Button>
         </section>
       ))}
+
       <LimitNotices notices={notices} />
     </div>
-  );
-}
-
-function LimitNotices({ notices }: { readonly notices: readonly string[] }) {
-  if (notices.length === 0) return null;
-  return (
-    <Alert variant="warning" controlAlignment="first-line">
-      <AlertTriangleIcon />
-      {notices.map((notice) => (
-        <AlertTitle key={notice} className="break-words">
-          {notice}
-        </AlertTitle>
-      ))}
-    </Alert>
   );
 }

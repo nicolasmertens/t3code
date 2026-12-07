@@ -8,6 +8,7 @@ import {
   UsageLimitSourceId,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
+import * as DateTime from "effect/DateTime";
 
 import {
   type LimitAccount,
@@ -25,8 +26,17 @@ import {
   paceRemainingPercent,
   usesChatGptSharing,
   resolveNewThreadModelSelection,
+  forecastUsageWindow,
+  forecastPoolWindow,
+  forecastSortRank,
+  buildBurnDownPoints,
+  burnDownFanRange,
 } from "./usageLimits.ts";
-import { collectLimitNotices } from "./usageLimitsCopy.ts";
+import {
+  collectLimitNotices,
+  formatLimitForecastCopy,
+  formatPaceMultiplier,
+} from "./usageLimitsCopy.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
 
@@ -2009,5 +2019,174 @@ describe("ChatGPT sharing presentation", () => {
         auth: { status: "unauthenticated", subscriptionSharing: true },
       }),
     ).toBe(false);
+  });
+});
+
+describe("usage window burn-down forecast", () => {
+  const baseNow = Date.parse("2026-09-03T12:00:00.000Z");
+  const windowFrom = (
+    usedPercent: number,
+    windowDurationMins: number,
+    elapsedPct: number,
+  ): ServerProvider["usageLimits"] extends infer L
+    ? L extends { windows: ReadonlyArray<infer W> }
+      ? W
+      : never
+    : never => ({
+    id: "test_window",
+    kind: windowDurationMins >= 1440 ? "weekly" : "session",
+    label: windowDurationMins >= 1440 ? "Weekly" : "Session",
+    usedPercent,
+    windowDurationMins,
+    resetsAt: DateTime.formatIso(
+      DateTime.makeUnsafe(baseNow + ((100 - elapsedPct) / 100) * windowDurationMins * 60_000),
+    ),
+  });
+
+  it("classifies imminent reset, over-pace shortage, surplus, early-window, and idle states", () => {
+    const claudeSession = forecastUsageWindow(windowFrom(100, 300, 99.7), baseNow);
+    expect(claudeSession.category).toBe("resetting");
+    expect(formatLimitForecastCopy(claudeSession)).toMatchObject({
+      verdict: "Back in <1m",
+      paceText: "1.00x (depleted)",
+    });
+
+    const claudeWeekly = forecastUsageWindow(windowFrom(99, 7 * 24 * 60, 68.5), baseNow);
+    expect(claudeWeekly.category).toBe("short");
+    expect(claudeWeekly.paceRatio).toBeCloseTo(1.445, 2);
+    expect(claudeWeekly.emptyPct).toBeCloseTo(69.19, 1);
+    expect(claudeWeekly.safeMultiplier).toBeCloseTo(0.032, 2);
+    expect(formatLimitForecastCopy(claudeWeekly)).toMatchObject({
+      verdict: "Short ~2d 3h",
+      chartAnnotation: "2d 3h dry",
+      paceText: "1.45x",
+      safeChip: "0.03x safe",
+      burnSummary: "Burned 99% in 68.5% of 7d window",
+    });
+
+    const claudeFable = forecastUsageWindow(windowFrom(3, 7 * 24 * 60, 68.5), baseNow);
+    expect(claudeFable.category).toBe("surplus");
+    expect(claudeFable.projectedEndLeftPct).toBeCloseTo(95.6, 1);
+    expect(formatLimitForecastCopy(claudeFable)).toMatchObject({
+      verdict: "~96% spare",
+      safeChip: "3.1x free",
+    });
+
+    const grokWeekly = forecastUsageWindow(windowFrom(63, 7 * 24 * 60, 91.9), baseNow);
+    expect(grokWeekly.category).toBe("surplus");
+    expect(grokWeekly.projectedEndLeftPct).toBeCloseTo(31.4, 1);
+    expect(formatLimitForecastCopy(grokWeekly)).toMatchObject({
+      verdict: "~31% spare",
+      paceText: "0.69x",
+      safeChip: "4.6x free",
+    });
+
+    const gemini5h = forecastUsageWindow(windowFrom(2, 300, 2.3), baseNow);
+    expect(gemini5h.category).toBe("on_pace");
+    expect(gemini5h.confidence).toBe("early");
+    expect(burnDownFanRange(gemini5h)).toEqual({ topLeftPct: 53.04347826086956, bottomLeftPct: 0 });
+    expect(formatLimitForecastCopy(gemini5h)).toMatchObject({
+      verdict: "On pace",
+      chartAnnotation: "early · ~13% est.",
+      paceText: "0.87x (early)",
+    });
+
+    const geminiWeekly = forecastUsageWindow(windowFrom(7, 7 * 24 * 60, 9.5), baseNow);
+    expect(geminiWeekly.category).toBe("surplus");
+    expect(geminiWeekly.confidence).toBe("mild");
+    expect(burnDownFanRange(geminiWeekly)).not.toBeNull();
+    expect(formatLimitForecastCopy(geminiWeekly)).toMatchObject({
+      verdict: "~26% spare",
+      paceText: "0.74x",
+      safeChip: "1.03x even",
+    });
+
+    const untouched = forecastUsageWindow(
+      { id: "shared", kind: "weekly", label: "Weekly", usedPercent: 0 },
+      baseNow,
+    );
+    expect(untouched.category).toBe("idle");
+    expect(formatLimitForecastCopy(untouched)).toMatchObject({
+      verdict: "Ready",
+      chartAnnotation: "Timer not started",
+      paceText: "0.00x (idle)",
+    });
+  });
+
+  it("handles exhausted windows, surplus 0% mid-cycle, missing clocks, and expired resets", () => {
+    const depletedEarly = forecastUsageWindow(windowFrom(100, 7 * 24 * 60, 50), baseNow);
+    expect(depletedEarly.category).toBe("short");
+    expect(formatLimitForecastCopy(depletedEarly)).toMatchObject({
+      verdict: "Out · 3d 12h",
+      safeChip: "Out",
+    });
+
+    const zeroUsedMidCycle = forecastUsageWindow(windowFrom(0, 7 * 24 * 60, 50), baseNow);
+    expect(zeroUsedMidCycle.category).toBe("surplus");
+    expect(zeroUsedMidCycle.projectedEndLeftPct).toBe(100);
+
+    const noClock = forecastUsageWindow(
+      { id: "monthly", kind: "monthly", label: "Monthly", usedPercent: 40 },
+      baseNow,
+    );
+    expect(noClock.category).toBe("no_clock");
+    expect(formatLimitForecastCopy(noClock)).toMatchObject({
+      verdict: "No clock",
+      burnSummary: "40% used · no reset clock",
+    });
+
+    const resetNow = forecastUsageWindow(
+      {
+        id: "five_hour",
+        kind: "session",
+        label: "Session",
+        usedPercent: 100,
+        windowDurationMins: 300,
+        resetsAt: DateTime.formatIso(DateTime.makeUnsafe(baseNow - 60_000)),
+      },
+      baseNow,
+    );
+    expect(resetNow.category).toBe("resetting");
+    expect(formatLimitForecastCopy(resetNow).verdict).toBe("Resets now");
+  });
+
+  it("builds sorted burn-down points and urgency sort ranks from pooled windows", () => {
+    const input = new Map([
+      [
+        EnvironmentId.make("env-a"),
+        {
+          entry: { target: { label: "Desk" } },
+          serverConfig: {
+            providers: [
+              provider({
+                driver: ProviderDriverKind.make("claudeAgent"),
+                usageLimits: {
+                  checkedAt: "2026-09-03T11:55:00.000Z",
+                  windows: [windowFrom(99, 7 * 24 * 60, 68.5), windowFrom(100, 300, 99.7)],
+                },
+              }),
+            ],
+          },
+        },
+      ],
+    ]);
+    const [pool] = collectLimitPools(collectLimitAccounts(input), baseNow);
+    const forecasts = pool!.windows.map((w) => forecastPoolWindow(w, baseNow));
+    expect(forecasts.map((f) => forecastSortRank(f))).toEqual([3, 0]);
+    const points = buildBurnDownPoints(forecasts[1]!, [
+      { elapsedPct: 44, remainingPct: 38 },
+      { elapsedPct: 14, remainingPct: 82 },
+      { elapsedPct: 90, remainingPct: 0 },
+      { elapsedPct: 0.2, remainingPct: 99 },
+    ]);
+    expect(points).toEqual([
+      { elapsedPct: 0, remainingPct: 100 },
+      { elapsedPct: 14, remainingPct: 82 },
+      { elapsedPct: 44, remainingPct: 38 },
+      { elapsedPct: 68.5, remainingPct: 1 },
+    ]);
+    expect(formatPaceMultiplier(12)).toBe("10x+");
+    expect(formatPaceMultiplier(3.14)).toBe("3.1x");
+    expect(formatPaceMultiplier(1.445)).toBe("1.45x");
   });
 });

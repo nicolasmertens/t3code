@@ -12,6 +12,7 @@ import {
   cursorUsageWindowDetails as cursorUsageWindowDetailsBase,
   type LimitPool,
   type LimitPresentations,
+  type LimitWindowForecast,
   providersWithLimits,
   type ResetCreditChoice,
   resetCountdown,
@@ -228,4 +229,243 @@ export function formatResetsIn(
   }
   if (style === "refill") return resolve(msg("↻ {duration}", { duration }));
   return resolve(msg("resets in {duration}", { duration }));
+}
+
+function formatRatePercent(rate: number): string {
+  if (!Number.isFinite(rate) || rate <= 0) return "0";
+  if (rate >= 10) return String(Math.round(rate));
+  if (rate >= 1) return rate.toFixed(1);
+  return rate.toFixed(2);
+}
+
+function formatWindowSpan(windowDurationMs: number | null, resolve: MFunctionType): string {
+  if (windowDurationMs === null || windowDurationMs <= 0) return "";
+  if (windowDurationMs >= DAY) {
+    return resolve(msg("{days}d", { days: Math.round(windowDurationMs / DAY) }));
+  }
+  if (windowDurationMs >= HOUR) {
+    return resolve(msg("{hours}h", { hours: Math.round(windowDurationMs / HOUR) }));
+  }
+  return resolve(
+    msg("{minutes}m", { minutes: Math.max(1, Math.round(windowDurationMs / MINUTE)) }),
+  );
+}
+
+/** @public */
+export function formatPaceMultiplier(ratio: number): string {
+  if (!Number.isFinite(ratio) || ratio <= 0) return "0.00x";
+  if (ratio >= 10) return "10x+";
+  if (ratio >= 2) return `${ratio.toFixed(1)}x`;
+  return `${ratio.toFixed(2)}x`;
+}
+
+/** @public */
+export interface LimitForecastCopy {
+  readonly verdict: string;
+  readonly chartAnnotation: string | null;
+  readonly paceText: string;
+  readonly safeChip: string;
+  readonly safeDetail: string;
+  readonly burnSummary: string;
+  readonly outcomeSummary: string;
+}
+
+/** @public */
+export function formatLimitForecastCopy(
+  forecast: LimitWindowForecast,
+  resolve: MFunctionType = mFallback,
+): LimitForecastCopy {
+  const usedRounded = Math.round(forecast.usedPct);
+  const leftRounded = Math.round(forecast.leftPct);
+
+  if (forecast.category === "idle") {
+    const ready = resolve(msg("Ready", { $context: "quota window is untouched and ready" }));
+    return {
+      verdict: ready,
+      chartAnnotation: resolve(msg("Timer not started")),
+      paceText: resolve(msg("0.00x (idle)")),
+      safeChip: ready,
+      safeDetail: resolve(msg("Full budget")),
+      burnSummary: resolve(msg("Untouched (timer starts on first call)")),
+      outcomeSummary: resolve(msg("Full budget ready")),
+    };
+  }
+
+  if (forecast.category === "no_clock") {
+    return {
+      verdict:
+        leftRounded <= 0
+          ? resolve(msg("Depleted", { $context: "quota has 0% left" }))
+          : resolve(msg("No clock")),
+      chartAnnotation: resolve(msg("No reset clock")),
+      paceText: resolve(msg("No clock")),
+      safeChip: "",
+      safeDetail: resolve(msg("Unavailable")),
+      burnSummary: resolve(msg("{used}% used · no reset clock", { used: usedRounded })),
+      outcomeSummary:
+        leftRounded <= 0
+          ? resolve(msg("Quota depleted · reset time unknown"))
+          : resolve(msg("{left}% left · reset time unknown", { left: leftRounded })),
+    };
+  }
+
+  const elapsedFormatted = (forecast.elapsedPct ?? 0).toFixed(1);
+  const windowSpan = formatWindowSpan(forecast.windowDurationMs, resolve);
+  const burnSummary = windowSpan
+    ? resolve(
+        msg("Burned {used}% in {elapsed}% of {window} window", {
+          used: usedRounded,
+          elapsed: elapsedFormatted,
+          window: windowSpan,
+        }),
+      )
+    : resolve(
+        msg("Burned {used}% in {elapsed}% of window", {
+          used: usedRounded,
+          elapsed: elapsedFormatted,
+        }),
+      );
+
+  if (forecast.category === "resetting") {
+    const ms = forecast.timeLeftMs ?? 0;
+    const duration = ms >= MINUTE ? formatDuration(ms, resolve) : null;
+    const verdict =
+      ms <= 0
+        ? resolve(msg("Resets now"))
+        : duration
+          ? resolve(msg("Back in {duration}", { duration }))
+          : resolve(msg("Back in <1m"));
+    const safeWait =
+      ms <= 0
+        ? resolve(msg("Resetting"))
+        : duration
+          ? resolve(msg("Wait {duration}", { duration }))
+          : resolve(msg("Wait <1m"));
+    const outcomeSummary =
+      ms <= 0
+        ? resolve(msg("Resets now (cycles clean)"))
+        : duration
+          ? resolve(msg("Resets in {duration} (cycles clean)", { duration }))
+          : resolve(msg("Resets in <1m (cycles clean)"));
+    return {
+      verdict,
+      chartAnnotation: verdict,
+      paceText: resolve(
+        msg("{pace} (depleted)", { pace: formatPaceMultiplier(forecast.paceRatio ?? 1) }),
+      ),
+      safeChip: safeWait,
+      safeDetail: safeWait,
+      burnSummary,
+      outcomeSummary,
+    };
+  }
+
+  if (forecast.category === "short") {
+    const dryMs = forecast.dryMs ?? forecast.timeLeftMs ?? 0;
+    const dryLabel = dryMs >= MINUTE ? formatDuration(dryMs, resolve) : resolve(msg("<1m"));
+    const verdict =
+      leftRounded <= 0
+        ? resolve(msg("Out · {duration}", { duration: dryLabel }))
+        : resolve(msg("Short ~{duration}", { duration: dryLabel }));
+    const paceText =
+      forecast.paceRatio !== null
+        ? formatPaceMultiplier(forecast.paceRatio)
+        : resolve(msg("Depleted", { $context: "quota has 0% left" }));
+    const safeChip =
+      forecast.safeMultiplier !== null && forecast.safeMultiplier > 0 && leftRounded > 0
+        ? resolve(msg("{rate} safe", { rate: formatPaceMultiplier(forecast.safeMultiplier) }))
+        : resolve(msg("Out", { $context: "quota exhausted before reset" }));
+    const safeDetail =
+      forecast.safeMultiplier !== null &&
+      forecast.safeMultiplier > 0 &&
+      leftRounded > 0 &&
+      forecast.safeRatePerDayPct !== null
+        ? resolve(
+            msg("{rate} ({perDay}%/day)", {
+              rate: formatPaceMultiplier(forecast.safeMultiplier),
+              perDay: formatRatePercent(forecast.safeRatePerDayPct),
+            }),
+          )
+        : resolve(msg("0% left until reset"));
+    const emptyMs = forecast.timeToEmptyMs;
+    const outcomeSummary =
+      leftRounded <= 0
+        ? resolve(msg("Empty now, short {duration} until reset", { duration: dryLabel }))
+        : emptyMs !== null && emptyMs >= MINUTE
+          ? resolve(
+              msg("Empty in ~{emptyIn}, short ~{dry}", {
+                emptyIn: formatDuration(emptyMs, resolve),
+                dry: dryLabel,
+              }),
+            )
+          : resolve(msg("Empty within 1m, short ~{dry}", { dry: dryLabel }));
+
+    return {
+      verdict,
+      chartAnnotation: resolve(msg("{duration} dry", { duration: dryLabel })),
+      paceText,
+      safeChip,
+      safeDetail,
+      burnSummary,
+      outcomeSummary,
+    };
+  }
+
+  if (forecast.category === "on_pace") {
+    const estSpare = Math.round(forecast.projectedEndLeftPct ?? forecast.leftPct);
+    const early = forecast.confidence === "early";
+    const safeRate =
+      forecast.safeMultiplier !== null ? formatPaceMultiplier(forecast.safeMultiplier) : null;
+    return {
+      verdict: resolve(msg("On pace")),
+      chartAnnotation: early
+        ? resolve(msg("early · ~{pct}% est.", { pct: estSpare }))
+        : resolve(msg("~{pct}% est.", { pct: estSpare })),
+      paceText:
+        early && forecast.paceRatio !== null
+          ? resolve(msg("{pace} (early)", { pace: formatPaceMultiplier(forecast.paceRatio) }))
+          : formatPaceMultiplier(forecast.paceRatio ?? 1),
+      safeChip: safeRate ? resolve(msg("{rate} even", { rate: safeRate })) : "",
+      safeDetail: safeRate
+        ? resolve(msg("{rate} (even)", { rate: safeRate }))
+        : resolve(msg("Even pace")),
+      burnSummary,
+      outcomeSummary: early
+        ? resolve(msg("Early window · ~{pct}% est. spare", { pct: estSpare }))
+        : resolve(msg("On pace · ~{pct}% est. at reset", { pct: estSpare })),
+    };
+  }
+
+  const spare = Math.round(forecast.projectedEndLeftPct ?? forecast.leftPct);
+  const verdict = resolve(msg("~{pct}% spare", { pct: spare }));
+  const safeRate =
+    forecast.safeMultiplier !== null ? formatPaceMultiplier(forecast.safeMultiplier) : null;
+  const highHeadroom = forecast.safeMultiplier !== null && forecast.safeMultiplier >= 1.5;
+
+  return {
+    verdict,
+    chartAnnotation: verdict,
+    paceText: formatPaceMultiplier(forecast.paceRatio ?? 0),
+    safeChip: safeRate
+      ? highHeadroom
+        ? resolve(msg("{rate} free", { rate: safeRate }))
+        : resolve(msg("{rate} even", { rate: safeRate }))
+      : "",
+    safeDetail:
+      safeRate && forecast.safeRatePerDayPct !== null
+        ? highHeadroom
+          ? resolve(
+              msg("{rate} ({perDay}%/day)", {
+                rate: safeRate,
+                perDay: formatRatePercent(forecast.safeRatePerDayPct),
+              }),
+            )
+          : resolve(msg("{rate} (even)", { rate: safeRate }))
+        : resolve(msg("Room to spare")),
+    burnSummary,
+    outcomeSummary:
+      forecast.confidence === "mild"
+        ? resolve(msg("Projected ~{pct}% spare (early-cycle est.)", { pct: spare }))
+        : resolve(msg("Projected ~{pct}% spare at reset", { pct: spare })),
+  };
 }
