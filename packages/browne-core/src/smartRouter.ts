@@ -143,13 +143,29 @@ const UNFILTERED_RULES: readonly IntentRule[] = [
   {
     rank: 100,
     effort: null,
-    defaultEtaSec: 35,
-    defaultSecPerItem: 4.0,
-    match: (c) =>
-      c.instanceId === "opencode_refuseless" && c.model.toLowerCase().includes("deepseek"),
+    defaultEtaSec: 25,
+    defaultSecPerItem: 3.5,
+    match: (c) => {
+      const m = c.model.toLowerCase();
+      return (
+        c.instanceId === "opencode_refuseless" && m.includes("qwen") && m.includes("abliterat")
+      );
+    },
   },
   {
-    rank: 96,
+    rank: 94,
+    effort: null,
+    defaultEtaSec: 35,
+    defaultSecPerItem: 4.0,
+    match: (c) => {
+      const m = c.model.toLowerCase();
+      return (
+        c.instanceId === "opencode_refuseless" && m.includes("deepseek") && m.includes("abliterat")
+      );
+    },
+  },
+  {
+    rank: 88,
     effort: null,
     defaultEtaSec: 35,
     defaultSecPerItem: 4.0,
@@ -157,7 +173,7 @@ const UNFILTERED_RULES: readonly IntentRule[] = [
       c.instanceId === "opencode_venice" && c.model.toLowerCase().includes("uncensored"),
   },
   {
-    rank: 88,
+    rank: 82,
     effort: null,
     defaultEtaSec: 45,
     defaultSecPerItem: 5.0,
