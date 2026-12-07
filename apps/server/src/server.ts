@@ -54,6 +54,7 @@ import * as ProcessLauncher from "./process/ProcessLauncher.ts";
 import * as SpawnWorker from "./process/SpawnWorker.ts";
 import * as NodePtyAdapter from "./terminal/NodePtyAdapter.ts";
 import * as BringEmailService from "./fleet/BringEmailService.ts";
+import * as BringResearchService from "./fleet/BringResearchService.ts";
 import * as DiscussEmailsService from "./fleet/DiscussEmailsService.ts";
 import * as FleetPanelHttp from "./fleet/FleetPanelHttp.ts";
 import * as FleetPanelService from "./fleet/FleetPanelService.ts";
@@ -76,7 +77,7 @@ import { speechStreamRouteLayer } from "./speech/stream.ts";
 import { PhonicProviderLayer } from "./voice/PhonicProvider.ts";
 import { TalkToFleetService } from "./voice/TalkToFleetService.ts";
 import { VoiceContextCache } from "./voice/VoiceContextCache.ts";
-import { talkToFleetRouteLayer } from "./voice/talkToFleetRoute.ts";
+import { talkToFleetHttpApiLayer, talkToFleetRouteLayer } from "./voice/talkToFleetRoute.ts";
 import * as SpeechSynthesisStreams from "./speech/synthesisStreams.ts";
 import * as PullRequestProviderRegistry from "./pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
@@ -957,6 +958,7 @@ const layerMakeRoutes = Layer.mergeAll(
               ),
               DiscussEmailsService.DiscussEmailsService.layer,
               BringEmailService.BringEmailService.layer,
+              BringResearchService.BringResearchService.layer,
               FleetProvidersService.FleetProvidersService.layer,
             ),
           ),
@@ -972,6 +974,7 @@ const layerMakeRoutes = Layer.mergeAll(
         ),
       ),
       Layer.provide(speechHttpApiLayer),
+      Layer.provide(talkToFleetHttpApiLayer),
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
       Layer.provide(WebhookRoute.layer.pipe(Layer.provide(RelayDeliveryProof.layer))),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),

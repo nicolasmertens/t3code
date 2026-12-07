@@ -396,6 +396,7 @@ describe("thread outbox recovery rollback", () => {
         modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6-sol" },
         creation: {
           projectId: ProjectId.make("project-1"),
+          tags: ["research", "x"],
           workspaceMode: "local",
           branch: null,
           worktreePath: null,
@@ -410,6 +411,7 @@ describe("thread outbox recovery rollback", () => {
       ).toMatchObject({
         text: message.text,
         attachments: message.attachments,
+        tags: ["research", "x"],
         modelSelection: message.modelSelection,
         project: {
           environmentId: message.environmentId,

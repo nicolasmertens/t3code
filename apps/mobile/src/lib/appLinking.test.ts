@@ -188,19 +188,19 @@ describe("draft deep links", () => {
     });
   });
 
-  it.each([["environment", "NewTaskEnvironment"]])(
-    "restores a draft beneath its %s screen",
-    (path, name) => {
-      const params = { environmentId: "env-1", projectId: "project-1" };
-      const target = { name, params };
-      expect(
-        restoreDraftLinkState({ routes: [{ name: "Home" }, target] }, `/new/draft/${path}`),
-      ).toEqual({
-        index: 2,
-        routes: [{ name: "Home" }, { name: "Thread", params: { draft: params } }, target],
-      });
-    },
-  );
+  it.each([
+    ["environment", "NewTaskEnvironment"],
+    ["tags", "NewTaskTags"],
+  ])("restores a draft beneath its %s screen", (path, name) => {
+    const params = { environmentId: "env-1", projectId: "project-1" };
+    const target = { name, params };
+    expect(
+      restoreDraftLinkState({ routes: [{ name: "Home" }, target] }, `/new/draft/${path}`),
+    ).toEqual({
+      index: 2,
+      routes: [{ name: "Home" }, { name: "Thread", params: { draft: params } }, target],
+    });
+  });
 
   it.each(["/new/draft"])("drops the checkout a %s link names", (path) => {
     const project = { environmentId: "env-1", projectId: "project-1" };

@@ -567,6 +567,7 @@ describe("thread outbox", () => {
       },
       creation: {
         projectId: ProjectId.make("project-1"),
+        tags: ["research", "x"],
         workspaceMode: "worktree",
         branch: "fork/feature",
         worktreePath: null,

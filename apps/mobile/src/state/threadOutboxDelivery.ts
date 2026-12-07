@@ -23,6 +23,7 @@ import {
   DEFAULT_RUNTIME_MODE,
   MessageId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
+  ThreadTag,
   type EnvironmentId,
 } from "@t3tools/contracts";
 import { buildTemporaryWorktreeBranchName } from "@t3tools/shared/git";
@@ -32,6 +33,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Latch from "effect/Latch";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { msg, select } from "gt-react-native";
@@ -109,6 +111,7 @@ import { clearThreadComposerError, setThreadComposerError } from "./thread-compo
 import { workspaceConnections } from "./workspace";
 
 const threadOutboxDebug = createDebugLogger("thread-outbox");
+const decodeThreadTag = Schema.decodeUnknownOption(ThreadTag);
 
 function isRpcClientDecodeDefect(error: unknown): boolean {
   if (
@@ -557,6 +560,9 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
         ...(queuedMessage.freshContext ? { freshContext: true } : {}),
         ...(queuedMessage.creation
           ? {
+              ...(queuedMessage.creation.tags && queuedMessage.creation.tags.length > 0
+                ? { tags: queuedMessage.creation.tags }
+                : {}),
               workspaceSelection: {
                 mode: queuedMessage.creation.workspaceMode,
                 branch: queuedMessage.creation.branch,
@@ -1240,6 +1246,33 @@ export function createThreadOutboxDelivery(): {
     }
     if (failure?.action === "restore") {
       return yield* restoreQueuedMessage(persistedMessage, failure.message);
+    }
+    const seenTagsLower = new Set<string>();
+    for (const rawTag of creation.tags ?? []) {
+      const decodedTag = decodeThreadTag(rawTag);
+      if (Option.isNone(decodedTag)) continue;
+      const tag = decodedTag.value;
+      const key = tag.toLowerCase();
+      if (seenTagsLower.has(key)) continue;
+      seenTagsLower.add(key);
+      if (!hasAccess()) break;
+      const tagResult = yield* deliveryCommand(threadEnvironment.setTag, {
+        environmentId: queuedMessage.environmentId,
+        input: {
+          commandId: settingsCommandId(queuedMessage, `tag:${key}`),
+          threadId: queuedMessage.threadId,
+          tag,
+          tagged: true,
+        },
+      });
+      if (AsyncResult.isFailure(tagResult)) {
+        yield* Effect.logWarning("[thread-outbox] failed to apply creation tag", {
+          environmentId: queuedMessage.environmentId,
+          threadId: queuedMessage.threadId,
+          tag,
+          cause: tagResult.cause,
+        });
+      }
     }
     recordPendingThreadCreationOutcome({ kind: "delivered", message: persistedMessage });
     const outcome = yield* completeQueuedMessageDelivery(

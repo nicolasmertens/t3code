@@ -95,6 +95,7 @@ import {
   NewTaskBranchPickerRouteScreen,
   NewTaskEnvironmentPickerRouteScreen,
   NewTaskRepositoriesPickerRouteScreen,
+  NewTaskTagsPickerRouteScreen,
 } from "./features/threads/NewTaskContextPickerScreens";
 import {
   ExistingThreadSettingsRouteScreen,
@@ -219,6 +220,7 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   NewTaskEnvironment: msg("Environment"),
   NewTaskBranch: msg("Branch"),
   NewTaskRepositories: msg("Repositories"),
+  NewTaskTags: msg("Tags"),
   AddProject: msg("Add project"),
   ThreadFiles: msg("Files"),
   WorkflowRun: msg({ context: "noun, page title for one workflow run" })`Run`,
@@ -692,6 +694,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
     NewTaskRepositories: createNativeStackScreen({
       linking: "new/draft/repositories",
       screen: NewTaskRepositoriesPickerRouteScreen,
+      options: pageRoute(),
+    }),
+    NewTaskTags: createNativeStackScreen({
+      linking: "new/draft/tags",
+      screen: NewTaskTagsPickerRouteScreen,
       options: pageRoute(),
     }),
     AddProject: createNativeStackScreen({

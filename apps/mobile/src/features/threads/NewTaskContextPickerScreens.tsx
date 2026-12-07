@@ -3,6 +3,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { Chip } from "../../components/ui/Chip";
 import { SelectionRow } from "../../components/ui/SelectionRow";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { shouldCheckoutNewTaskBranch } from "./new-task-context-presentation";
@@ -19,7 +20,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import * as Haptics from "expo-haptics";
 import { useNavigation } from "@react-navigation/native";
-import { T, useGT, useMessages, Var } from "gt-react-native";
+import { T, useGT, useMessages, Var, part, plural } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import { useRef, useState, type ReactNode } from "react";
 import { sanitizeNewRefName } from "@t3tools/shared/git";
@@ -33,6 +34,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { cn } from "../../lib/cn";
+import { useServerConfigs, useThreadShells } from "../../state/entities";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { vcsEnvironment } from "../../state/vcs";
@@ -40,6 +42,12 @@ import { useRefreshBranchesOnFocus } from "./use-refresh-branches-on-focus";
 import { useSearchToolbarInset } from "../../components/ui/useBarInset";
 import type { AppBarSearch } from "../../components/ui/AppBar";
 import { branchBadgeLabel, useNewTaskFlow } from "./new-task-flow-provider";
+import {
+  collectKnownMobileTags,
+  creatableMobileTag,
+  filterKnownMobileTags,
+  toggleMobileTag,
+} from "./draft-tags";
 import { checkoutNewTaskBranch } from "./checkout-new-task-branch";
 import { filterNewTaskBranches } from "./new-task-context-presentation";
 import { useDebouncedValue, usePaginatedBranches } from "../../state/queries";
@@ -482,6 +490,191 @@ export function NewTaskRepositoriesPickerRouteScreen() {
                     : undefined
                 }
                 title={item.name}
+              />
+            )}
+            showsVerticalScrollIndicator={false}
+          />
+        )}
+      </ScreenContent>
+    </View>
+  );
+}
+
+export function NewTaskTagsPickerRouteScreen() {
+  const gt = useGT();
+  const flow = useNewTaskFlow();
+  const serverConfigs = useServerConfigs();
+  const threads = useThreadShells();
+  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+  const [query, setQuery] = useState("");
+
+  const knownEntries = collectKnownMobileTags({
+    serverConfigs: serverConfigs.values(),
+    threads,
+    selectedTags: flow.tags,
+  });
+  const knownNames = knownEntries.map((entry) => entry.tag);
+  const filteredEntries = filterKnownMobileTags(knownEntries, query);
+  const creatableTag = creatableMobileTag(query, knownEntries, flow.tags);
+  const selectedLower = new Set(flow.tags.map((tag) => tag.toLowerCase()));
+
+  const search: AppBarSearch = {
+    value: query,
+    onChangeText: setQuery,
+    placeholder: gt`Search or create tag`,
+    clearAccessibilityLabel: gt`Clear tag search`,
+    mode: "inline",
+    compactToolbar: true,
+  };
+  const searchToolbarInset = useSearchToolbarInset(search);
+
+  const handleToggle = (tag: string) => {
+    void Haptics.selectionAsync();
+    flow.setTags(toggleMobileTag(flow.tags, tag, knownNames));
+  };
+
+  const handleCreate = () => {
+    if (!creatableTag) return;
+    void Haptics.selectionAsync();
+    flow.setTags(toggleMobileTag(flow.tags, creatableTag, knownNames));
+    setQuery("");
+  };
+
+  const header =
+    flow.tags.length === 0 && creatableTag === null ? null : (
+      <View className="gap-3 pb-3">
+        {flow.tags.length > 0 ? (
+          <View className="flex-row flex-wrap items-center gap-2">
+            {flow.tags.map((tag) => (
+              <Chip
+                key={tag}
+                selected
+                icon="tag"
+                trailingIcon="xmark"
+                label={tag}
+                accessibilityLabel={gt`Remove tag ${{ tag }}`}
+                onPress={() => handleToggle(tag)}
+              />
+            ))}
+            <Button
+              label={gt`Clear all`}
+              size="compact"
+              onPress={() => {
+                void Haptics.selectionAsync();
+                flow.setTags([]);
+              }}
+            />
+          </View>
+        ) : null}
+        {creatableTag !== null ? (
+          <View
+            className={cn(
+              "overflow-hidden",
+              Platform.OS === "android" ? "rounded-[28px]" : "rounded-2xl",
+            )}
+          >
+            <Pressable
+              accessibilityLabel={gt`Create "${{ tag: creatableTag }}"`}
+              accessibilityRole="button"
+              onPress={handleCreate}
+              className="min-h-14 flex-row items-center gap-3 bg-grouped-card px-4 py-3 active:bg-subtle"
+            >
+              <SymbolView
+                name="plus"
+                size={17}
+                tintColorClassName="accent-icon"
+                type="monochrome"
+              />
+              <Text className="min-w-0 flex-1 text-base font-t3-medium text-foreground">
+                {gt`Create "${{ tag: creatableTag }}"`}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+    );
+
+  const listContentStyle = {
+    paddingBottom: searchToolbarInset
+      ? searchToolbarInset + 16
+      : Platform.OS === "ios"
+        ? 16
+        : Math.max(insets.bottom, 16) + 16,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+  };
+
+  const emptyContent = (
+    <ScrollView
+      className="flex-1 bg-sheet android:bg-sheet-solid"
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 16, paddingTop: 16 }}
+      scrollEnabled={false}
+      showsVerticalScrollIndicator={false}
+    >
+      {header}
+      {creatableTag === null ? (
+        <View
+          className="flex-1 items-center justify-center gap-2 px-4"
+          style={{ marginBottom: searchToolbarInset }}
+        >
+          <Text className="text-center text-sm text-foreground-muted">
+            {query.trim() ? gt`No matching tags` : gt`Type above to create a tag`}
+          </Text>
+        </View>
+      ) : null}
+    </ScrollView>
+  );
+
+  return (
+    <View className="flex-1 bg-sheet" collapsable={false}>
+      <AppBar
+        title={gt`Tags`}
+        hideBottomBorder
+        onBack={() => navigation.goBack()}
+        search={search}
+      />
+      <ScreenContent>
+        {filteredEntries.length === 0 ? (
+          emptyContent
+        ) : (
+          <LegendList
+            renderScrollComponent={NativeScrollView}
+            alwaysBounceVertical={false}
+            automaticallyAdjustsScrollIndicatorInsets
+            automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+            className="flex-1 bg-sheet android:bg-sheet-solid"
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerStyle={listContentStyle}
+            data={[...filteredEntries]}
+            extraData={flow.tags}
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+            keyboardShouldPersistTaps="handled"
+            keyExtractor={(entry) => entry.tag.toLowerCase()}
+            ListHeaderComponent={header}
+            renderItem={({ item, index }) => (
+              <SelectionRow
+                icon="tag"
+                role="checkbox"
+                isFirst={index === 0}
+                isLast={index === filteredEntries.length - 1}
+                onPress={() => handleToggle(item.tag)}
+                selected={selectedLower.has(item.tag.toLowerCase())}
+                subtitle={
+                  item.threadCount > 0
+                    ? gt`${plural(
+                        { count: item.threadCount },
+                        {
+                          one: part`${{ count: item.threadCount }} thread`,
+                          other: part`${{ count: item.threadCount }} threads`,
+                        },
+                      )}`
+                    : item.fromProjects
+                      ? gt`Project tag`
+                      : undefined
+                }
+                title={item.tag}
               />
             )}
             showsVerticalScrollIndicator={false}

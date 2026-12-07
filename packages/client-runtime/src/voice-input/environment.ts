@@ -19,6 +19,7 @@ import type {
   SpeechModelUnloadTimeout,
   SpeechTranscriptionOptions,
   SpeechPostProcessingOptions,
+  TalkToFleetOfflineNoteRequest,
 } from "@t3tools/contracts";
 
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
@@ -34,14 +35,14 @@ import { VoiceTranscriptionError } from "./transcription.ts";
 const INFERENCE_OR_DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
 const isCloudSpeechError = Schema.is(CloudSpeechError);
 const isSpeechSynthesisError = Schema.is(SpeechSynthesisError);
-type EnvironmentApiClient<G extends "voice" | "auth"> = Effect.Success<
+type EnvironmentApiClient<G extends "voice" | "auth" | "talkToFleet"> = Effect.Success<
   ReturnType<typeof makeEnvironmentHttpApiGroupClient<G>>
 >;
 
 const request = Effect.fn("clientRuntime.voiceInput.environmentRequest")(function* <
   A,
   E,
-  G extends "voice" | "auth",
+  G extends "voice" | "auth" | "talkToFleet",
 >(input: {
   readonly group: G;
   readonly prepared: PreparedConnection;
@@ -260,6 +261,18 @@ export const getEnvironmentTalkToFleetStreamUrl = (
     }),
   );
 };
+
+export const sendEnvironmentTalkToFleetOfflineNote = (
+  prepared: PreparedConnection,
+  payload: TalkToFleetOfflineNoteRequest,
+) =>
+  request({
+    group: "talkToFleet",
+    prepared,
+    method: "POST",
+    path: (urls) => urls.captureOfflineNote(),
+    run: ({ client, headers }) => client.captureOfflineNote({ headers, payload }),
+  });
 
 export const getEnvironmentSpeechModels = (
   prepared: PreparedConnection,

@@ -172,6 +172,14 @@ public final class T3NativeControlsModule: Module {
         }
       }
     }
+
+    Function("syncResearchExtensionTargets") { (targets: [[String: String]]) -> Bool in
+      T3ResearchExtensionStore.saveTargets(targets)
+    }
+
+    Function("clearResearchExtensionTargets") { () -> Bool in
+      T3ResearchExtensionStore.clearTargets()
+    }
   }
 
   // UIKit presenters are main-actor isolated rather than run on the JS thread

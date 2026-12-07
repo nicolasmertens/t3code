@@ -108,6 +108,7 @@ import {
   EmailThreadStatusQuery,
   EmailThreadStatusResult,
 } from "./bringEmail.ts";
+import { BringResearchInput, BringResearchResult } from "./bringResearch.ts";
 import {
   ConditionWatchCreateInput,
   ConditionWatchListResult,
@@ -121,6 +122,7 @@ import {
   FleetPanelContextResult,
 } from "./fleetPanel.ts";
 import { FleetProvidersInput, FleetProvidersResult } from "./fleetProviders.ts";
+import { TalkToFleetOfflineNoteRequest, TalkToFleetOfflineNoteResult } from "./talkToFleet.ts";
 import {
   PullRequestDiffInput,
   PullRequestDiffResult,
@@ -1299,6 +1301,14 @@ class EnvironmentFleetPanelHttpApi extends HttpApiGroup.make("fleetPanel")
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(
+    HttpApiEndpoint.post("bringResearch", "/api/fleet/bring-research", {
+      headers: OptionalBearerHeaders,
+      payload: BringResearchInput,
+      success: BringResearchResult,
+      error: [...EnvironmentScopedOperationErrors, EnvironmentRequestInvalidError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
     HttpApiEndpoint.get("emailThread", "/api/fleet/email-thread", {
       headers: OptionalBearerHeaders,
       query: EmailThreadStatusQuery,
@@ -1348,6 +1358,15 @@ class EnvironmentConditionWatchHttpApi extends HttpApiGroup.make("conditionWatch
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 
+class EnvironmentTalkToFleetHttpApi extends HttpApiGroup.make("talkToFleet").add(
+  HttpApiEndpoint.post("captureOfflineNote", "/api/talk-to-fleet/offline-note", {
+    headers: OptionalBearerHeaders,
+    payload: TalkToFleetOfflineNoteRequest,
+    success: TalkToFleetOfflineNoteResult,
+    error: EnvironmentScopedOperationErrors,
+  }).middleware(EnvironmentAuthenticatedAuth),
+) {}
+
 export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
@@ -1356,6 +1375,7 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentPullRequestsHttpApi)
   .add(EnvironmentProjectsHttpApi)
   .add(EnvironmentVoiceHttpApi)
+  .add(EnvironmentTalkToFleetHttpApi)
   .add(EnvironmentConnectHttpApi)
   .add(EnvironmentWebhooksHttpApi)
   .add(EnvironmentPeerLinkHttpApi)

@@ -9,6 +9,7 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@t3tools/contracts";
+import { cleanSharedUrl, cleanUrlsInText } from "@t3tools/shared/researchUrl";
 import * as Schema from "effect/Schema";
 import type { ResolvedSharePayload, SharePayload } from "expo-sharing";
 import { msg, plural, part } from "gt-react-native";
@@ -19,6 +20,7 @@ import { DraftComposerAttachmentSchema } from "../../lib/composer-image-schema";
 import { fitComposerImage } from "../../lib/composerImageFit";
 import type { DraftComposerAttachment } from "../../lib/composerImages";
 import { estimateBase64ByteSize } from "../../lib/base64";
+import { applyIncomingXShareDefaults } from "./incoming-share-presets";
 
 export interface IncomingShareDraft {
   readonly schemaVersion: 1;
@@ -26,6 +28,7 @@ export interface IncomingShareDraft {
   readonly createdAt: string;
   readonly destination?: IncomingShareDestination;
   readonly text: string;
+  readonly tags?: ReadonlyArray<string>;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly warnings: ReadonlyArray<string>;
 }
@@ -46,6 +49,7 @@ export const IncomingShareDraftSchema = Schema.Struct({
   createdAt: Schema.String,
   destination: Schema.optional(IncomingShareDestinationSchema),
   text: Schema.String,
+  tags: Schema.optional(Schema.Array(Schema.String)),
   attachments: Schema.Array(DraftComposerAttachmentSchema),
   warnings: Schema.Array(Schema.String),
 });
@@ -200,7 +204,12 @@ function sharedText(payloads: ReadonlyArray<SharePayload>): string {
     if (payload.shareType !== "text" && payload.shareType !== "url") {
       continue;
     }
-    const value = payload.value.trim();
+    const rawValue = payload.value.trim();
+    if (!rawValue) {
+      continue;
+    }
+    const value =
+      payload.shareType === "url" ? cleanSharedUrl(rawValue) : cleanUrlsInText(rawValue);
     if (!value || seen.has(value)) {
       continue;
     }
@@ -501,11 +510,14 @@ export async function buildIncomingShareDraft(input: {
     }
   }
 
+  const xDefaults = applyIncomingXShareDefaults({ text: sharedText(input.payloads) });
+
   return {
     schemaVersion: 1,
     id: input.id,
     createdAt: input.createdAt,
-    text: sharedText(input.payloads),
+    text: xDefaults.text,
+    ...(xDefaults.tags && xDefaults.tags.length > 0 ? { tags: xDefaults.tags } : {}),
     attachments,
     warnings,
   };

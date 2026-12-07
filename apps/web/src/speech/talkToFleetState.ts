@@ -155,6 +155,12 @@ export function reduceTalkToFleetWebEvent(
         statusDetail: null,
       };
     }
+    case "briefing_snapshot":
+    case "offline_note_ack":
+      return {
+        ...state,
+        lastEventSeq,
+      };
     case "phase":
       return {
         ...state,

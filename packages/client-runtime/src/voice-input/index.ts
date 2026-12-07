@@ -26,6 +26,7 @@ export {
   getEnvironmentSpeechStatus,
   getEnvironmentSpeechStreamUrl,
   getEnvironmentTalkToFleetStreamUrl,
+  sendEnvironmentTalkToFleetOfflineNote,
   getSpeechModelDownloadOutcome,
   installEnvironmentSpeechModel,
   linkEnvironmentSpeechModels,

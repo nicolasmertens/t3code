@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   createInitialTalkToFleetState,
+  dismissOfflineNoteState,
+  enqueueOfflineNoteState,
   isTalkToFleetActivePhase,
   reduceTalkToFleetEvent,
+  retargetQueuedNotesForBackgroundCapture,
+  updateOfflineNoteState,
 } from "./talkToFleetState";
 
 describe("talkToFleetState", () => {
@@ -98,7 +102,9 @@ describe("talkToFleetState", () => {
       model: "phonic-1",
       contextBuiltAt: "2026-11-26T10:00:00.000Z",
       degradedSources: ["maxbook"],
+      resumed: "reseeded",
     });
+    expect(state.lastResumedMode).toBe("reseeded");
     state = reduceTalkToFleetEvent(state, {
       type: "phase",
       seq: 5,
@@ -136,5 +142,77 @@ describe("talkToFleetState", () => {
     expect(state.sessionId).toBeNull();
     expect(state.scopedThreadTitle).toBeNull();
     expect(isTalkToFleetActivePhase(state.phase)).toBe(false);
+  });
+
+  it("handles briefing_snapshot, offline_note_ack, and offline note queue transitions", () => {
+    let state = createInitialTalkToFleetState();
+    state = reduceTalkToFleetEvent(state, {
+      type: "briefing_snapshot",
+      seq: 1,
+      builtAt: "2026-12-05T21:00:00.000Z",
+      degradedSources: ["journal"],
+      text: "Focus: Check Mike",
+    });
+    expect(state.cachedBriefing).toMatchObject({
+      builtAt: "2026-12-05T21:00:00.000Z",
+      degradedSources: ["journal"],
+      text: "Focus: Check Mike",
+    });
+
+    state = enqueueOfflineNoteState(state, {
+      id: "n-1",
+      text: "Check Mike Meukens mail",
+      createdAt: "2026-12-05T21:02:00.000Z",
+      environmentId: "env-1",
+      scopedThreadId: null,
+      deliveryTarget: "resume_call",
+      status: "queued",
+    });
+    state = enqueueOfflineNoteState(state, {
+      id: "n-2",
+      text: "Call notary tomorrow",
+      createdAt: "2026-12-05T21:03:00.000Z",
+      environmentId: "env-1",
+      scopedThreadId: null,
+      deliveryTarget: "resume_call",
+      status: "queued",
+    });
+    expect(state.offlineNotes).toHaveLength(2);
+
+    state = updateOfflineNoteState(state, "n-1", { status: "sending" });
+    state = reduceTalkToFleetEvent(state, {
+      type: "offline_note_ack",
+      seq: 2,
+      noteId: "n-1",
+      status: "injected",
+    });
+    expect(state.offlineNotes[0]?.status).toBe("sent");
+
+    state = reduceTalkToFleetEvent(state, {
+      type: "offline_note_ack",
+      seq: 3,
+      noteId: "n-2",
+      status: "failed",
+      detail: "MaxBook offline",
+    });
+    expect(state.offlineNotes[1]).toMatchObject({ status: "failed", detail: "MaxBook offline" });
+
+    const retargeted = retargetQueuedNotesForBackgroundCapture([
+      {
+        id: "n-3",
+        text: "Remind me",
+        createdAt: "2026-12-05T21:04:00.000Z",
+        environmentId: "env-1",
+        scopedThreadId: null,
+        deliveryTarget: "resume_call",
+        status: "queued",
+      },
+      state.offlineNotes[0]!,
+    ]);
+    expect(retargeted[0]?.deliveryTarget).toBe("capture");
+    expect(retargeted[1]?.deliveryTarget).toBe("resume_call");
+
+    state = dismissOfflineNoteState(state, "n-1");
+    expect(state.offlineNotes.map((n) => n.id)).toEqual(["n-2"]);
   });
 });

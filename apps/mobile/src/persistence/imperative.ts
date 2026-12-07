@@ -1,6 +1,9 @@
+import type { EnvironmentId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 
 import { runtime } from "../lib/runtime";
+import * as MobileDatabase from "./mobile-database";
 import * as MobilePreferences from "./mobile-preferences";
 import * as MobileStorage from "./mobile-storage";
 
@@ -17,6 +20,10 @@ export { MobileSecureStorageError } from "./mobile-secure-storage";
 const runStorage = <A, E>(
   use: (storage: MobileStorage.MobileStorage["Service"]) => Effect.Effect<A, E>,
 ) => runtime.runPromise(MobileStorage.MobileStorage.pipe(Effect.flatMap(use)));
+
+const runDatabase = <A, E>(
+  use: (database: MobileDatabase.MobileDatabase["Service"]) => Effect.Effect<A, E>,
+) => runtime.runPromise(MobileDatabase.MobileDatabase.pipe(Effect.flatMap(use)));
 
 const runPreferences = <A, E>(
   use: (store: MobilePreferences.MobilePreferencesStore["Service"]) => Effect.Effect<A, E>,
@@ -46,3 +53,17 @@ export const loadRecentThreadShortcuts = () =>
 export const saveRecentThreadShortcuts = (
   threads: ReadonlyArray<MobileStorage.RecentThreadShortcut>,
 ) => runStorage((storage) => storage.saveRecentThreadShortcuts(threads));
+
+export const loadTalkToFleetCache = (environmentId: EnvironmentId, cacheKey: string) =>
+  runDatabase((database) =>
+    database.loadCache(environmentId, "talk-to-fleet", cacheKey).pipe(Effect.map(Option.getOrNull)),
+  );
+
+export const saveTalkToFleetCache = (
+  environmentId: EnvironmentId,
+  cacheKey: string,
+  payload: string,
+) =>
+  runDatabase((database) =>
+    database.saveCache(environmentId, "talk-to-fleet", cacheKey, 1, payload),
+  );

@@ -137,6 +137,39 @@ describe("resolveDraftProjectSelection", () => {
       }),
     ).toEqual({ kind: "preserve" });
   });
+
+  it("routes incoming shares to No project scratchProject instead of hijacking lastProject", () => {
+    const scratchProject = {
+      ...makeProject("scratch"),
+      title: "No project" as EnvironmentProject["title"],
+      isScratch: true as const,
+    };
+    const scopes = [makeScope([projects[0]!]), makeScope([projects[1]!])];
+    const shareDraft = {
+      incomingShareId: "share",
+      pickerClosed: false,
+      useLastProject: true,
+      lastProject: { environmentId: "environment", projectId: "t3code-2" },
+      scratchProject,
+    };
+    expect(
+      resolveDraftProjectSelection(null, [...projects, scratchProject], scopes, shareDraft),
+    ).toEqual({
+      kind: "select",
+      project: scratchProject,
+    });
+    expect(
+      resolveDraftProjectSelection(null, projects, scopes, {
+        ...shareDraft,
+        scratchProject: undefined,
+      }),
+    ).toEqual({ kind: "pick" });
+    expect(
+      resolveDraftProjectSelection("environment:t3code-2", [...projects, scratchProject], scopes, {
+        ...shareDraft,
+      }),
+    ).toEqual({ kind: "preserve" });
+  });
 });
 
 describe("newTaskDestination", () => {
