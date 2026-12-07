@@ -59,7 +59,7 @@ export function AngledThreadTagStack(props: AngledThreadTagStackProps) {
               </button>
               <button
                 type="button"
-                aria-label={gt("Remove tag {tag}", { tag })}
+                aria-label={gt`Remove tag ${{ tag }}`}
                 onPointerDown={stopPointerPropagation}
                 onClick={(event) => {
                   event.stopPropagation();

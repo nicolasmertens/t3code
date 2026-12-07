@@ -55,7 +55,7 @@ export function TalkToFleetCards(props: {
                   </Text>
                 ) : card.sourceAge ? (
                   <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-                    {gt("Checked {age}", { age: card.sourceAge })}
+                    {gt`Checked ${{ age: card.sourceAge }}`}
                   </Text>
                 ) : null}
               </View>
@@ -106,7 +106,7 @@ export function TalkToFleetCards(props: {
               ) : null}
               {canOpen ? (
                 <Text className="mt-1.5 text-xs font-medium text-primary-text">
-                  {gt("Open thread")}
+                  {gt`Open thread`}
                 </Text>
               ) : null}
             </Pressable>
@@ -140,19 +140,19 @@ export function TalkToFleetCards(props: {
                   className="flex-1 items-center rounded-xl bg-primary py-2 active:opacity-80"
                 >
                   <Text className="text-xs font-semibold text-primary-foreground">
-                    {gt("Approve")}
+                    {gt`Approve`}
                   </Text>
                 </Pressable>
                 <Pressable
                   onPress={() => props.onRespondApproval(card.threadId, card.requestId, "decline")}
                   className="flex-1 items-center rounded-xl border border-border bg-secondary py-2 active:opacity-80"
                 >
-                  <Text className="text-xs font-semibold text-foreground">{gt("Decline")}</Text>
+                  <Text className="text-xs font-semibold text-foreground">{gt`Decline`}</Text>
                 </Pressable>
               </View>
             ) : (
               <Text className="mt-1.5 text-xs font-medium text-foreground-muted">
-                {card.status === "approved" ? gt("Approved") : gt("Declined")}
+                {card.status === "approved" ? gt`Approved` : gt`Declined`}
               </Text>
             )}
           </View>

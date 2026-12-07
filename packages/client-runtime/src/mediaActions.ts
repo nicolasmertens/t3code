@@ -12,5 +12,5 @@ export type MediaActionId =
   | "open-file"
   | "reveal-in-file-manager"
   | "save"
-  | "save-image"
+  | "save-to-library"
   | "copy-image";

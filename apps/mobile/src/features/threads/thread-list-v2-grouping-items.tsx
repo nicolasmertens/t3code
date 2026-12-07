@@ -17,7 +17,7 @@ import { canSnooze, canWaitOn } from "@t3tools/client-runtime/state/thread-settl
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
-import { msg, useGT, useMessages } from "gt-react-native";
+import { msg, useGT, useMessages, type Msg } from "gt-react-native";
 import { memo, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 
@@ -63,37 +63,37 @@ function resolvePinnedRowBadge(
   const status = resolveThreadListV2RowStatus(thread);
   if (status === "failed") {
     return {
-      label: resolve(msg("Failed", { $context: "thread status" })),
+      label: resolve(msg({ context: "thread status" })`Failed`),
       className: "text-danger-foreground",
     };
   }
   if (wokeAt !== null) {
     return {
-      label: resolve(msg("Woke", { $context: "thread came back from snooze" })),
+      label: resolve(msg({ context: "thread came back from snooze" })`Woke`),
       className: "text-warning-foreground",
     };
   }
   if (status === "limited") {
     return {
-      label: resolve(msg("Limited", { $context: "thread status, usage limit reached" })),
+      label: resolve(msg({ context: "thread status, usage limit reached" })`Limited`),
       className: "text-warning-foreground",
     };
   }
   if (status === "approval" || status === "input" || status === "request") {
     return {
-      label: resolve(msg("Needs you", { $context: "compact pinned thread status" })),
+      label: resolve(msg({ context: "compact pinned thread status" })`Needs you`),
       className: "text-warning-foreground",
     };
   }
   if (status === "working" || status === "waiting") {
     return {
-      label: resolve(msg("Working", { $context: "thread status" })),
+      label: resolve(msg({ context: "thread status" })`Working`),
       className: "text-adaptive-sky-600-400",
     };
   }
   if (status === "ready" && threadHasUnseenCompletion(thread)) {
     return {
-      label: resolve(msg("Done", { $context: "thread status, turn finished" })),
+      label: resolve(msg({ context: "thread status, turn finished" })`Done`),
       className: "text-adaptive-emerald-700-300",
     };
   }
@@ -165,7 +165,7 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
         title: preset.label,
         subtitle: preset.whenLabel,
       })),
-      { id: "snooze:custom", title: gt("Custom…", { $context: "custom snooze time" }) },
+      { id: "snooze:custom", title: gt({ context: "custom snooze time" })`Custom…` },
     ],
     [gt, snoozePresets],
   );
@@ -176,7 +176,7 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
         ? [
             {
               id: "unpin",
-              title: gt("Unpin", { $context: "verb, thread action" }),
+              title: gt({ context: "verb, thread action" })`Unpin`,
               image: "pin.slash",
             } satisfies MenuAction,
           ]
@@ -185,7 +185,7 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
         ? [
             {
               id: "settle",
-              title: gt("Settle", { $context: "verb, thread action" }),
+              title: gt({ context: "verb, thread action" })`Settle`,
               image: "checkmark",
             } satisfies MenuAction,
           ]
@@ -194,7 +194,7 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
         ? [
             {
               id: "wait-on",
-              title: gt("Waiting On"),
+              title: gt`Waiting On`,
               image: "hourglass",
             } satisfies MenuAction,
           ]
@@ -203,7 +203,7 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
         ? [
             {
               id: "snooze",
-              title: gt("Snooze", { $context: "verb, thread action" }),
+              title: gt({ context: "verb, thread action" })`Snooze`,
               image: "clock",
               subactions: snoozePresetActions,
             } satisfies MenuAction,
@@ -213,7 +213,7 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
         ? [
             {
               id: "turn-into-project",
-              title: gt("Turn into project"),
+              title: gt`Turn into project`,
               image: "folder.badge.plus",
             } satisfies MenuAction,
           ]
@@ -222,7 +222,7 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
         ? [
             {
               id: "move-to-project",
-              title: gt("Move to project"),
+              title: gt`Move to project`,
               image: "folder",
               subactions: moveProjectTargets.map((project) => ({
                 id: `move-to-project:${project.id}`,
@@ -233,26 +233,26 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
         : []),
       {
         id: "rename",
-        title: gt("Rename", { $context: "verb, thread action" }),
+        title: gt({ context: "verb, thread action" })`Rename`,
         image: "square.and.pencil",
       },
-      { id: "copy-thread", title: gt("Copy thread"), image: "text.bubble" },
-      { id: "copy-thread-id", title: gt("Copy thread ID"), image: "doc.on.doc" },
+      { id: "copy-thread", title: gt`Copy thread`, image: "text.bubble" },
+      { id: "copy-thread-id", title: gt`Copy thread ID`, image: "doc.on.doc" },
       ...(canShareWithGuest
         ? [
             {
               id: "share-guest",
-              title: gt("Share with guest"),
+              title: gt`Share with guest`,
               image: "person.badge.plus",
             } satisfies MenuAction,
           ]
         : []),
       ...(thread.latestRun?.completedAt != null && threadCanArchive(thread.runtime)
-        ? [{ id: "mark-unread", title: gt("Mark unread"), image: "envelope.badge" }]
+        ? [{ id: "mark-unread", title: gt`Mark unread`, image: "envelope.badge" }]
         : []),
       {
         id: "delete",
-        title: gt("Delete", { $context: "verb, thread action" }),
+        title: gt({ context: "verb, thread action" })`Delete`,
         image: "trash",
         attributes: { destructive: true },
       },
@@ -303,7 +303,7 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
         m,
       );
       void copyThreadReference(target).then((didCopy) => {
-        if (!didCopy) Dialog.alert(target.failureTitle, gt("Try copying this thread again."));
+        if (!didCopy) Dialog.alert(target.failureTitle, gt`Try copying this thread again.`);
       });
     }
     if (nativeEvent.event === "copy-thread-id") {
@@ -329,8 +329,8 @@ const PinnedStripRow = memo(function PinnedStripRow(props: {
       props.onSnoozeThread(thread, snoozeSelection.preset.snoozedUntil);
     } else if (snoozeSelection._tag === "expired") {
       Dialog.alert(
-        gt("Could not snooze thread"),
-        gt("That snooze time has passed. Choose another time."),
+        gt`Could not snooze thread`,
+        gt`That snooze time has passed. Choose another time.`,
       );
     }
   };
@@ -484,7 +484,7 @@ export const ThreadListV2PinnedStrip = memo(function ThreadListV2PinnedStrip(pro
               sidebarPane ? "text-drawer-foreground-muted" : "text-foreground-tertiary",
             )}
           >
-            {gt("Pinned")}
+            {gt`Pinned`}
           </Text>
         </View>
         <Text
@@ -558,7 +558,7 @@ function ProjectFolderSnoozeAction(props: {
         title: preset.label,
         subtitle: preset.whenLabel,
       })),
-      { id: "snooze:custom", title: gt("Custom…", { $context: "custom snooze time" }) },
+      { id: "snooze:custom", title: gt({ context: "custom snooze time" })`Custom…` },
     ],
     [displayedPresets, gt],
   );
@@ -582,8 +582,8 @@ function ProjectFolderSnoozeAction(props: {
       props.onSnoozeThreads(props.snoozeableThreads, selection.preset.snoozedUntil);
     } else if (selection._tag === "expired") {
       Dialog.alert(
-        gt("Could not snooze thread"),
-        gt("That snooze time has passed. Choose another time."),
+        gt`Could not snooze thread`,
+        gt`That snooze time has passed. Choose another time.`,
       );
     }
   };
@@ -597,13 +597,13 @@ function ProjectFolderSnoozeAction(props: {
         />
       ) : null}
       <Menu
-        title={gt("Snooze {project}", { project: props.projectTitle })}
+        title={gt`Snooze ${{ project: props.projectTitle }}`}
         actions={snoozeMenuActions}
         onPressAction={handlePressAction}
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Snooze {project}", { project: props.projectTitle })}
+          accessibilityLabel={gt`Snooze ${{ project: props.projectTitle }}`}
           hitSlop={6}
           className="size-7 items-center justify-center rounded-full active:opacity-60"
         >
@@ -659,10 +659,7 @@ export const ThreadListV2ProjectFolderHeader = memo(
         <Pressable
           accessibilityRole="button"
           accessibilityState={{ expanded: !item.collapsed }}
-          accessibilityLabel={gt("{title} project folder, {count} threads", {
-            title: item.title,
-            count: item.totalCount,
-          })}
+          accessibilityLabel={gt`${{ title: item.title }} project folder, ${{ count: item.totalCount }} threads`}
           className="min-w-0 flex-1 flex-row items-center gap-2 py-1 active:opacity-60"
           onPress={() => props.onToggle(item.projectKey, item.doneOnly, item.collapsed)}
         >
@@ -726,13 +723,13 @@ export const ThreadListV2ProjectFolderHeader = memo(
         props.onOrganize ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("Organize No project threads")}
+            accessibilityLabel={gt`Organize No project threads`}
             hitSlop={4}
             className="rounded-full bg-subtle px-2.5 py-1 active:opacity-70"
             onPress={props.onOrganize}
           >
             <Text className="text-xs font-t3-medium text-primary-text">
-              {gt("Organize", { $context: "verb, organize ungrouped threads" })}
+              {gt({ context: "verb, organize ungrouped threads" })`Organize`}
             </Text>
           </Pressable>
         ) : null}
@@ -749,7 +746,7 @@ export const ThreadListV2ProjectFolderHeader = memo(
         {props.onNewThreadInProject ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("New thread in {project}", { project: item.title })}
+            accessibilityLabel={gt`New thread in ${{ project: item.title }}`}
             hitSlop={6}
             className="size-7 items-center justify-center rounded-full active:opacity-60"
             onPress={() => props.onNewThreadInProject?.(item.representative)}
@@ -765,23 +762,23 @@ export const ThreadListV2ProjectFolderHeader = memo(
 const STATUS_BUCKET_META: Record<
   SidebarStatusBucketKey,
   {
-    readonly label: string;
+    readonly label: string | Msg;
     readonly icon: AppSymbolName;
     readonly iconTintClassName: string;
   }
 > = {
   attention: {
-    label: msg("Needs Attention", { $context: "thread queue status group heading" }),
+    label: msg({ context: "thread queue status group heading" })`Needs Attention`,
     icon: "exclamationmark.circle",
     iconTintClassName: "accent-warning-foreground",
   },
   active: {
-    label: msg("Active", { $context: "thread queue status group heading" }),
+    label: msg({ context: "thread queue status group heading" })`Active`,
     icon: "bolt.circle",
     iconTintClassName: "accent-adaptive-sky-600-400",
   },
   done: {
-    label: msg("Done", { $context: "thread queue status group heading" }),
+    label: msg({ context: "thread queue status group heading" })`Done`,
     icon: "checkmark.circle",
     iconTintClassName: "accent-adaptive-emerald-700-300",
   },
@@ -924,7 +921,7 @@ export const ThreadListV2ShelfProjectHeader = memo(function ThreadListV2ShelfPro
       {showWake ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Wake {project}", { project: item.title })}
+          accessibilityLabel={gt`Wake ${{ project: item.title }}`}
           hitSlop={6}
           className="size-7 items-center justify-center rounded-full active:opacity-60"
           onPress={() => props.onWakeThreads?.(wakeable)}
@@ -945,7 +942,7 @@ export const ThreadListV2ShelfProjectHeader = memo(function ThreadListV2ShelfPro
       {props.onNewThreadInProject ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("New thread in {project}", { project: item.title })}
+          accessibilityLabel={gt`New thread in ${{ project: item.title }}`}
           hitSlop={6}
           className="size-7 items-center justify-center rounded-full active:opacity-60"
           onPress={() => props.onNewThreadInProject?.(item.representative)}
@@ -966,10 +963,10 @@ export const ThreadListV2TriageEmptyRow = memo(function ThreadListV2TriageEmptyR
   const sidebarPane = props.pane === "sidebar";
   const subtitle =
     props.item.filter === "attention"
-      ? gt("No threads need attention right now.")
+      ? gt`No threads need attention right now.`
       : props.item.filter === "done"
-        ? gt("No unseen completed threads right now.")
-        : gt("No ungrouped threads right now.");
+        ? gt`No unseen completed threads right now.`
+        : gt`No ungrouped threads right now.`;
   return (
     <View
       className={cn(
@@ -987,7 +984,7 @@ export const ThreadListV2TriageEmptyRow = memo(function ThreadListV2TriageEmptyR
       >
         {subtitle}
       </Text>
-      <Chip label={gt("Show all")} size="small" onPress={props.onResetFilter} />
+      <Chip label={gt`Show all`} size="small" onPress={props.onResetFilter} />
     </View>
   );
 });

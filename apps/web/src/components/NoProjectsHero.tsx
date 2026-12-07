@@ -18,7 +18,7 @@ import { WorkspacePageHeader } from "./WorkspacePageHeader";
 export function NoProjectsHero() {
   const gt = useGT();
   const navigate = useNavigate();
-  const contentArea = workspaceAreaProps("home", 1, gt("Home"));
+  const contentArea = workspaceAreaProps("home", 1, gt`Home`);
   const { environments, isReady } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { scratchEnvironmentId, startScratchThread } = useScratchProject();
@@ -61,10 +61,8 @@ export function NoProjectsHero() {
                   </EmptyTitle>
                   <EmptyDescription>
                     {canStartLocalServer
-                      ? gt(
-                          "Connect to a remote server or start the local server on this computer to get started.",
-                        )
-                      : gt("Connect to a server to start your first thread.")}
+                      ? gt`Connect to a remote server or start the local server on this computer to get started.`
+                      : gt`Connect to a server to start your first thread.`}
                   </EmptyDescription>
                   <div className="mt-6 flex justify-center gap-2">
                     <Button
@@ -100,8 +98,8 @@ export function NoProjectsHero() {
                   </EmptyTitle>
                   <EmptyDescription>
                     {scratchTargetEnvironmentId === null
-                      ? gt("Add a project to start your first thread.")
-                      : gt("Add a project, or start without one.")}
+                      ? gt`Add a project to start your first thread.`
+                      : gt`Add a project, or start without one.`}
                   </EmptyDescription>
                   <div className="mt-6 flex justify-center gap-2">
                     <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>

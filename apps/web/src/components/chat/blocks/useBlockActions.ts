@@ -167,11 +167,11 @@ export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions 
   const canCreateFreshThread = activeProjectRef !== null && isServerThread && canOperateThread;
 
   const forkBaseDisabledReason = embedded
-    ? gt("Open in the main view to fork this thread.")
+    ? gt`Open in the main view to fork this thread.`
     : !canOperateThread
-      ? gt("Agent access is required in this environment.")
+      ? gt`Agent access is required in this environment.`
       : !isServerThread
-        ? gt("Save or start the thread before branching from it.")
+        ? gt`Save or start the thread before branching from it.`
         : null;
 
   const onCopy = useStableCallback(async (captured: CapturedBlockCitation) => {
@@ -307,7 +307,7 @@ export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions 
       toastManager.add(
         stackedThreadToast({
           type: "info",
-          title: gt("Started in background"),
+          title: gt`Started in background`,
           description: titleSeed,
         }),
       );
@@ -337,7 +337,7 @@ export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions 
       toastManager.add(
         stackedThreadToast({
           type: "info",
-          title: gt("Started in background"),
+          title: gt`Started in background`,
           description: titleOverride,
         }),
       );
@@ -347,9 +347,9 @@ export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions 
 
   const fallbackForkRunAvailable = resolveLatestStableForkRunId(runs) !== null;
   const freshDisabledReason = !canOperateThread
-    ? gt("Agent access is required in this environment.")
+    ? gt`Agent access is required in this environment.`
     : !isServerThread || activeProjectRef === null
-      ? gt("Save or start the thread before branching from it.")
+      ? gt`Save or start the thread before branching from it.`
       : null;
 
   const availability: BlockHoverActionAvailability = {
@@ -359,7 +359,7 @@ export function useBlockActions(input: UseBlockActionsInput): BlockHoverActions 
       fallbackRunAvailable: fallbackForkRunAvailable,
       disabledReason:
         forkBaseDisabledReason ??
-        (!fallbackForkRunAvailable ? gt("No completed turn is available to fork yet.") : null),
+        (!fallbackForkRunAvailable ? gt`No completed turn is available to fork yet.` : null),
     },
     reply: {
       available: onReplyCitation !== undefined,

@@ -20,7 +20,7 @@ export const DraftModelPillStrip = memo(function DraftModelPillStrip(props: {
   return (
     <div
       role="group"
-      aria-label={gt("Favorite models")}
+      aria-label={gt`Favorite models`}
       data-draft-model-pill-strip="true"
       className="flex min-w-0 flex-wrap items-center justify-center gap-x-1.5 gap-y-1 px-1"
     >

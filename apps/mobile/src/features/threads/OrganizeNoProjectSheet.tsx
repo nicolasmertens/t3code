@@ -2,7 +2,7 @@ import { LegendList } from "@legendapp/list/react-native";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { AuthOrchestrationOperateScope, ProjectId } from "@t3tools/contracts";
 import type { MenuAction } from "@react-native-menu/menu";
-import { useGT, useMessages } from "gt-react-native";
+import { part, plural, useGT, useMessages } from "gt-react-native";
 import { memo, useCallback, useMemo } from "react";
 import { Modal, Pressable, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -34,7 +34,7 @@ const OrganizeNoProjectRow = memo(function OrganizeNoProjectRow(props: {
     if (canTurnIntoProject) {
       items.push({
         id: "turn-into-project",
-        title: gt("Turn into project"),
+        title: gt`Turn into project`,
         image: "folder.badge.plus",
       });
     }
@@ -85,19 +85,19 @@ const OrganizeNoProjectRow = memo(function OrganizeNoProjectRow(props: {
         {disabled ? (
           <View className="rounded-full bg-subtle px-3 py-1.5 opacity-45">
             <Text className="text-xs font-t3-medium text-foreground-muted">
-              {gt("Move", { $context: "verb, move thread to project" })}
+              {gt({ context: "verb, move thread to project" })`Move`}
             </Text>
           </View>
         ) : (
-          <Menu title={gt("Move thread to project")} actions={actions} onPressAction={handleAction}>
+          <Menu title={gt`Move thread to project`} actions={actions} onPressAction={handleAction}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Move {title} to a project", { title: thread.title })}
+              accessibilityLabel={gt`Move ${{ title: thread.title }} to a project`}
               hitSlop={4}
               className="flex-row items-center gap-1 rounded-full bg-subtle px-3 py-1.5 active:opacity-70"
             >
               <Text className="text-xs font-t3-medium text-primary-text">
-                {gt("Move", { $context: "verb, move thread to project" })}
+                {gt({ context: "verb, move thread to project" })`Move`}
               </Text>
               <SymbolView
                 name="chevron.down"
@@ -134,15 +134,16 @@ export function OrganizeNoProjectSheet(props: {
             <SafeAreaView style={{ flex: 1 }}>
               <SheetHeader
                 presentation="inline"
-                title={gt("Organize No project")}
-                subtitle={gt(
-                  "{count, plural, one {{count} ungrouped thread} other {{count} ungrouped threads}}",
+                title={gt`Organize No project`}
+                subtitle={gt`${plural(
+                  { count: props.threads.length },
                   {
-                    count: props.threads.length,
+                    one: part`${{ count: props.threads.length }} ungrouped thread`,
+                    other: part`${{ count: props.threads.length }} ungrouped threads`,
                   },
-                )}
+                )}`}
                 onClose={props.onClose}
-                accessibilityLabel={gt("Close organize No project")}
+                accessibilityLabel={gt`Close organize No project`}
               />
               {props.threads.length === 0 ? (
                 <View className="flex-1 items-center justify-center gap-4 px-8">
@@ -154,16 +155,16 @@ export function OrganizeNoProjectSheet(props: {
                   />
                   <View className="items-center gap-1">
                     <Text className="text-base font-t3-semibold text-foreground">
-                      {gt("All caught up")}
+                      {gt`All caught up`}
                     </Text>
                     <Text className="text-center text-sm text-foreground-muted">
-                      {gt("No active threads remain in No project.")}
+                      {gt`No active threads remain in No project.`}
                     </Text>
                   </View>
                   <Button
                     tone="primary"
                     size="compact"
-                    label={gt("Done", { $context: "dismiss organize sheet" })}
+                    label={gt({ context: "dismiss organize sheet" })`Done`}
                     onPress={props.onClose}
                   />
                 </View>

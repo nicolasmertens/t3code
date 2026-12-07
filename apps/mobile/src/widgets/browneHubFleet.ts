@@ -150,9 +150,9 @@ export function summarizeFleetPanelContexts(
         degradedHostCount += 1;
         pushUnique({
           id: `host-down:${host.alias}`,
-          title: resolve(msg("{host} offline", { host: host.alias })),
+          title: resolve(msg`${{ host: host.alias }} offline`),
           subtitle: host.detail?.trim() || host.role,
-          badge: resolve(msg("Host", { $context: "short fleet host status badge" })),
+          badge: resolve(msg({ context: "short fleet host status badge" })`Host`),
           severity: "alert",
           deepLink: "browne://new/scratch",
         });
@@ -165,7 +165,7 @@ export function summarizeFleetPanelContexts(
         id: `sensor:${sensor.host}:${sensor.name}`,
         title: `${sensor.host}: ${sensor.name}`,
         subtitle: sensor.detail,
-        badge: resolve(msg("Alert", { $context: "short degraded sensor badge" })),
+        badge: resolve(msg({ context: "short degraded sensor badge" })`Alert`),
         severity: "alert",
         deepLink: "browne://new/scratch",
       });
@@ -177,7 +177,7 @@ export function summarizeFleetPanelContexts(
         id: `tray:${trayItem.id}`,
         title: trayItem.title,
         subtitle: trayItem.detail,
-        badge: resolve(msg("Tray", { $context: "short fleet tray badge" })),
+        badge: resolve(msg({ context: "short fleet tray badge" })`Tray`),
         severity: "alert",
         deepLink: "browne://talk-to-fleet",
       });
@@ -199,7 +199,7 @@ export function summarizeFleetPanelContexts(
         id: `plan:${task.id}`,
         title: task.title,
         subtitle: task.deadline ? `${task.source} · ${task.deadline}` : task.source,
-        badge: resolve(msg("Plan", { $context: "short fleet plan badge" })),
+        badge: resolve(msg({ context: "short fleet plan badge" })`Plan`),
         severity: "plan",
         deepLink: "browne://talk-to-fleet",
       });

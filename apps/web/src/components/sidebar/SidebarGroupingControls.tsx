@@ -1,4 +1,4 @@
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, type Msg, T, useGT, useMessages } from "gt-react";
 import {
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
@@ -30,10 +30,10 @@ import {
 import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
 import type { SidebarTriageFilter } from "./sidebarGrouping.logic";
 
-const GROUP_MODE_LABELS: Record<SidebarQueueGroupMode, string> = {
-  project: msg("By project", { $context: "sidebar queue grouping mode" }),
-  status: msg("By status", { $context: "sidebar queue grouping mode" }),
-  flat: msg("Flat", { $context: "sidebar queue grouping mode" }),
+const GROUP_MODE_LABELS: Record<SidebarQueueGroupMode, string | Msg> = {
+  project: msg({ context: "sidebar queue grouping mode" })`By project`,
+  status: msg({ context: "sidebar queue grouping mode" })`By status`,
+  flat: msg({ context: "sidebar queue grouping mode" })`Flat`,
 };
 
 export function SidebarGroupModeMenu(props: {
@@ -65,7 +65,7 @@ export function SidebarGroupModeMenu(props: {
       checked={props.oldestFirst}
       onCheckedChange={(checked) => props.onOldestFirstChange(Boolean(checked))}
     >
-      {gt("Oldest first")}
+      {gt`Oldest first`}
     </MenuCheckboxItem>
   );
   const workingShelfSwitch = (
@@ -85,13 +85,13 @@ export function SidebarGroupModeMenu(props: {
           <SidebarHeaderIconButton
             data-testid="sidebar-group-mode-trigger"
             data-active={isActive ? "true" : undefined}
-            label={gt("Group queue: {mode}", { mode: m(GROUP_MODE_LABELS[props.mode]) })}
+            label={gt`Group queue: ${{ mode: m(GROUP_MODE_LABELS[props.mode]) }}`}
             tooltip={
               <span className="flex flex-col gap-0.5">
-                <span>{gt("Group queue: {mode}", { mode: m(GROUP_MODE_LABELS[props.mode]) })}</span>
-                {props.oldestFirst ? <span>{gt("Oldest first")}</span> : null}
+                <span>{gt`Group queue: ${{ mode: m(GROUP_MODE_LABELS[props.mode]) }}`}</span>
+                {props.oldestFirst ? <span>{gt`Oldest first`}</span> : null}
                 <span className="text-muted-foreground">
-                  {gt("Press {shortcut} to toggle", { shortcut: "g p" })}
+                  {gt`Press ${{ shortcut: "g p" }} to toggle`}
                 </span>
               </span>
             }
@@ -232,14 +232,14 @@ export function SidebarTriageFilterBar(props: {
   }> = [
     {
       id: "all",
-      label: gt("All", { $context: "sidebar triage filter chip" }),
+      label: gt({ context: "sidebar triage filter chip" })`All`,
       count: props.counts.all,
     },
     ...(showTriageChips && (props.counts.attention > 0 || props.filter === "attention")
       ? [
           {
             id: "attention" as const,
-            label: gt("Attention", { $context: "sidebar triage filter chip" }),
+            label: gt({ context: "sidebar triage filter chip" })`Attention`,
             count: props.counts.attention,
             tone: "warning" as const,
           },
@@ -249,7 +249,7 @@ export function SidebarTriageFilterBar(props: {
       ? [
           {
             id: "done" as const,
-            label: gt("Done", { $context: "sidebar triage filter chip" }),
+            label: gt({ context: "sidebar triage filter chip" })`Done`,
             count: props.counts.done,
             tone: "success" as const,
           },
@@ -259,7 +259,7 @@ export function SidebarTriageFilterBar(props: {
       ? [
           {
             id: "no-project" as const,
-            label: gt("No project", { $context: "sidebar triage filter chip" }),
+            label: gt({ context: "sidebar triage filter chip" })`No project`,
             count: props.counts.noProject,
           },
         ]
@@ -274,7 +274,7 @@ export function SidebarTriageFilterBar(props: {
     <div
       data-testid="sidebar-triage-filters"
       role="group"
-      aria-label={gt("Filter queue")}
+      aria-label={gt`Filter queue`}
       className="mt-1.5 flex flex-wrap items-center gap-1"
     >
       {showTriageRow
@@ -322,7 +322,7 @@ export function SidebarTriageFilterBar(props: {
           type="button"
           data-testid="sidebar-triage-chip-tag"
           aria-pressed
-          aria-label={gt("Clear tag filter {tag}", { tag: activeTagFilter })}
+          aria-label={gt`Clear tag filter ${{ tag: activeTagFilter }}`}
           onClick={() => props.onClearTagFilter?.()}
           className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border border-sidebar-foreground bg-sidebar-foreground px-2 py-0.5 text-2xs font-medium text-sidebar transition-colors outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >
@@ -336,7 +336,7 @@ export function SidebarTriageFilterBar(props: {
           type="button"
           data-testid="sidebar-triage-chip-excluded-tags"
           aria-pressed
-          aria-label={gt("Clear excluded tag filter: {label}", { label: excludedTagScopeLabel })}
+          aria-label={gt`Clear excluded tag filter: ${{ label: excludedTagScopeLabel }}`}
           onClick={() => props.onClearExcludedTagScope?.()}
           className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border border-sidebar-foreground bg-sidebar-foreground px-2 py-0.5 text-2xs font-medium text-sidebar transition-colors outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
         >

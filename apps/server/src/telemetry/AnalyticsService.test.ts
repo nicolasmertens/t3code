@@ -29,18 +29,24 @@ it.effect(
         Layer.provide(Layer.succeed(HttpClient.HttpClient, client)),
       );
 
-      const recorded = yield* Effect.gen(function* () {
+      const [recorded, recordedAnonymous] = yield* Effect.gen(function* () {
         const analytics = yield* AnalyticsService.AnalyticsService;
         const accepted = yield* analytics.record("server.boot.heartbeat", {
           threadCount: 1,
           projectCount: 1,
         });
+        const acceptedAnonymous = yield* analytics.record(
+          "server.boot.anonymous",
+          {},
+          { anonymous: true },
+        );
         yield* analytics.recordOwners([{ source: "connect", ownerId: "a".repeat(64) }], "server");
         yield* analytics.flush;
-        return accepted;
+        return [accepted, acceptedAnonymous] as const;
       }).pipe(Effect.provide(runtimeLayer));
 
       assert.isFalse(recorded);
+      assert.isFalse(recordedAnonymous);
       assert.equal(requestCount, 0);
     }),
 );

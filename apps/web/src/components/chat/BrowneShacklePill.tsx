@@ -98,11 +98,8 @@ export const BrowneShacklePill = memo(function BrowneShacklePill({
               <Link2Icon className="size-3" />
               <span className="ml-1 font-mono">
                 {saved > 0
-                  ? gt("Shackle #{count} · {saved} saved", {
-                      count: chain.shackleCount,
-                      saved: savedLabel,
-                    })
-                  : gt("Shackle #{count}", { count: chain.shackleCount })}
+                  ? gt`Shackle #${{ count: chain.shackleCount }} · ${{ saved: savedLabel }} saved`
+                  : gt`Shackle #${{ count: chain.shackleCount }}`}
               </span>
             </Badge>
           </button>
@@ -113,31 +110,27 @@ export const BrowneShacklePill = memo(function BrowneShacklePill({
           <div className="mb-2 flex items-center justify-between border-b border-border pb-1.5">
             <span className="font-medium text-foreground">
               {chain.rolloverCount === 1
-                ? gt("Browne Shackles (1 rollover)")
-                : gt("Browne Shackles ({count} rollovers)", { count: chain.rolloverCount })}
+                ? gt`Browne Shackles (1 rollover)`
+                : gt`Browne Shackles (${{ count: chain.rolloverCount }} rollovers)`}
             </span>
             {saved > 0 ? (
               <span className="font-mono text-muted-foreground">
-                {gt("~{saved} tokens saved", { saved: savedLabel })}
+                {gt`~${{ saved: savedLabel }} tokens saved`}
               </span>
             ) : null}
           </div>
           <div className="mb-2 space-y-1">
             {chain.providerThreads.map((pt) => {
-              const runLabel =
-                pt.runCount === 1 ? gt("1 run") : gt("{count} runs", { count: pt.runCount });
+              const runLabel = pt.runCount === 1 ? gt`1 run` : gt`${{ count: pt.runCount }} runs`;
               const usageTokens = pt.contextUsage?.usedTokens ?? 0;
               return (
                 <div key={pt.id} className="flex items-center justify-between font-mono text-2xs">
                   <span className="text-foreground">
-                    {gt("Shackle #{num}", { num: pt.shackleNumber })}
+                    {gt`Shackle #${{ num: pt.shackleNumber }}`}
                   </span>
                   <span className="text-muted-foreground">
                     {usageTokens > 0
-                      ? gt("{runs} · {tokens} tok", {
-                          runs: runLabel,
-                          tokens: formatCompactTokens(usageTokens),
-                        })
+                      ? gt`${{ runs: runLabel }} · ${{ tokens: formatCompactTokens(usageTokens) }} tok`
                       : runLabel}
                   </span>
                 </div>

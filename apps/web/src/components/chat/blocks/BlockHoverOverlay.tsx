@@ -538,25 +538,25 @@ export function BlockHoverOverlay({
     availability.fork.available &&
     (target.runId !== null || availability.fork.fallbackRunAvailable !== false);
   const forkLabel = forkAvailable
-    ? gt("Fork from turn")
-    : (availability.fork.disabledReason ?? gt("Fork from turn"));
+    ? gt`Fork from turn`
+    : (availability.fork.disabledReason ?? gt`Fork from turn`);
   const runInBackgroundLabel = isStarted
-    ? gt("Started in background")
+    ? gt`Started in background`
     : availability.runInBackground.available
-      ? gt("Run in background")
-      : (availability.runInBackground.disabledReason ?? gt("Run in background"));
+      ? gt`Run in background`
+      : (availability.runInBackground.disabledReason ?? gt`Run in background`);
   const freshLabel = availability.freshThread.available
-    ? gt("Fresh thread")
-    : (availability.freshThread.disabledReason ?? gt("Fresh thread"));
+    ? gt`Fresh thread`
+    : (availability.freshThread.disabledReason ?? gt`Fresh thread`);
   const sideChatLabel = availability.sideChat.available
-    ? gt("Side chat (S)")
-    : (availability.sideChat.disabledReason ?? gt("Side chat (S)"));
+    ? gt`Side chat (S)`
+    : (availability.sideChat.disabledReason ?? gt`Side chat (S)`);
   const xResearchLabel = availability.xResearch.available
-    ? gt("X research (X)")
-    : (availability.xResearch.disabledReason ?? gt("X research (X)"));
+    ? gt`X research (X)`
+    : (availability.xResearch.disabledReason ?? gt`X research (X)`);
   const voiceLabel = availability.voice.available
-    ? gt("Voice (V)")
-    : (availability.voice.disabledReason ?? gt("Voice (V)"));
+    ? gt`Voice (V)`
+    : (availability.voice.disabledReason ?? gt`Voice (V)`);
 
   const singleRowSide: "top" | "bottom" = placement.layout === "under" ? "bottom" : "top";
   const group1Side: "top" | "bottom" = placement.layout === "medium" ? "top" : singleRowSide;
@@ -566,7 +566,7 @@ export function BlockHoverOverlay({
     <>
       <OverlayIconButton
         testId="block-action-copy"
-        label={isCopied ? gt("Copied") : gt("Copy block")}
+        label={isCopied ? gt`Copied` : gt`Copy block`}
         available={availability.copy.available}
         tooltipSide={group1Side}
         onClick={() => handleAction("copy")}
@@ -588,7 +588,7 @@ export function BlockHoverOverlay({
       </OverlayIconButton>
       <OverlayIconButton
         testId="block-action-reply"
-        label={gt("Reply")}
+        label={gt`Reply`}
         available={availability.reply.available}
         tooltipSide={group1Side}
         onClick={() => handleAction("reply")}
@@ -657,7 +657,7 @@ export function BlockHoverOverlay({
       <div
         ref={overlayRef}
         role="toolbar"
-        aria-label={gt("Block actions")}
+        aria-label={gt`Block actions`}
         data-testid="block-hover-overlay"
         data-layout={placement.layout}
         data-block-tag={target.block.tagName.toLowerCase()}

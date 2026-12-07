@@ -40,6 +40,9 @@ vi.mock("../../connection/catalog", () => ({
 
 vi.mock("../../state/shell", () => ({
   environmentShell: { stateValueAtom: vi.fn(() => Symbol("shellStateAtom")) },
+}));
+
+vi.mock("../../state/workspace", () => ({
   environmentShellSummaryAtom: Symbol("environmentShellSummaryAtom"),
 }));
 

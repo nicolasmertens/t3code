@@ -6,7 +6,9 @@ import {
 import {
   getBrowseParentPath,
   hasTrailingPathSeparator,
+  resolveProjectPathForDispatch,
 } from "@t3tools/client-runtime/state/projects";
+import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import {
   fileBasename,
   isAbsolutePath,
@@ -33,6 +35,7 @@ export function resolveTrackedFolderInput(input: {
   readonly query: string;
   readonly listedDirectoryPath: string | null;
   readonly exactEntryPath: string | null;
+  readonly platform: string;
 }): ProjectTrackedFolder | null {
   const query = input.query.trim();
   if (query.length === 0) return null;
@@ -44,12 +47,28 @@ export function resolveTrackedFolderInput(input: {
         ? query
         : null);
   if (rawPath === null) return null;
-  return trackedFolderAt(rawPath);
+  const path = resolveProjectPathForDispatch(rawPath, null, input.platform);
+  // `ProjectTrackedFolder.name` takes at most 128 characters.
+  const basename = fileBasename(path).trimStart();
+  const name = basename
+    .slice(
+      0,
+      splitsSurrogatePair(basename, TRACKED_FOLDER_NAME_MAX) ? 127 : TRACKED_FOLDER_NAME_MAX,
+    )
+    .trimEnd();
+  if (path.length === 0 || name.length === 0) return null;
+  return { path, name };
 }
 
 function trackedFolderAt(rawPath: string): ProjectTrackedFolder | null {
   const path = normalizeProjectPathForDispatch(rawPath);
-  const name = fileBasename(path).slice(0, TRACKED_FOLDER_NAME_MAX).trim();
+  const basename = fileBasename(path).trimStart();
+  const name = basename
+    .slice(
+      0,
+      splitsSurrogatePair(basename, TRACKED_FOLDER_NAME_MAX) ? 127 : TRACKED_FOLDER_NAME_MAX,
+    )
+    .trimEnd();
   if (path.length === 0 || name.length === 0) return null;
   return { path, name };
 }

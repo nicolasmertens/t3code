@@ -57,7 +57,7 @@ function UptimeStrip({ entry }: { entry: FleetProviderEntry }) {
     <div
       className="flex h-4 items-end gap-px"
       role="img"
-      aria-label={gt("Last 24 hours of health checks")}
+      aria-label={gt`Last 24 hours of health checks`}
     >
       {entry.hourly.map((bucket) => (
         <span
@@ -114,11 +114,11 @@ function Metric({
 function ProviderRow({ entry }: { entry: FleetProviderEntry }) {
   const gt = useGT();
   const statusLabel: Record<FleetProviderStatus, string> = {
-    up: gt("Up"),
-    degraded: gt("Degraded"),
-    down: gt("Down"),
-    no_key: gt("No key"),
-    unknown: gt("Not checked yet"),
+    up: gt`Up`,
+    degraded: gt`Degraded`,
+    down: gt`Down`,
+    no_key: gt`No key`,
+    unknown: gt`Not checked yet`,
   };
   const passive = entry.passive;
   const subscription = entry.kind === "subscription";
@@ -171,40 +171,38 @@ function ProviderRow({ entry }: { entry: FleetProviderEntry }) {
           </p>
           {passive && passive.turns24h > 0 ? (
             <p className="text-2xs text-muted-foreground/80">
-              {gt("{turns} Browne turns today, median {seconds} s, {failed} failed", {
-                turns: passive.turns24h,
+              {gt`${{ turns: passive.turns24h }} Browne turns today, median ${{
                 seconds: Math.round(passive.medianTurnSeconds ?? 0),
-                failed: passive.failed24h,
-              })}
+              }} s, ${{ failed: passive.failed24h }} failed`}
             </p>
           ) : null}
         </div>
       </div>
-      <Metric label={gt("Uptime 24h")} value={formatPercent(entry.uptime24h)} />
+      <Metric label={gt`Uptime 24h`} value={formatPercent(entry.uptime24h)} />
       <Metric
-        label={gt("Response")}
+        label={gt`Response`}
         value={formatMs(entry.latencyP50Ms)}
-        hint={gt("Median health check round trip, last 24 hours")}
+        hint={gt`Median health check round trip, last 24 hours`}
       />
       {entry.group === "models" ? (
         <>
           <Metric
-            label={gt("First token")}
+            label={gt`First token`}
             value={firstToken}
             hint={
               subscription
-                ? gt("Subscriptions are never test-called")
-                : gt("Median time to first token of the hourly test call")
+                ? gt`Subscriptions are never test-called`
+                : gt`Median time to first token of the hourly test call`
             }
           />
           <Metric
-            label={gt("tok/s")}
+            label={gt`tok/s`}
             value={tps}
             approximate={subscription && tps !== null}
             hint={
               subscription
-                ? gt("Output tokens over whole Browne turns, tools included. Not raw model speed.")
-                : gt("Median output speed of the hourly test call")
+                ? gt`Output tokens over whole Browne turns, tools included. Not raw model speed.`
+                : gt`Median output speed of the hourly test call`
             }
           />
         </>
@@ -235,11 +233,11 @@ export function FleetProvidersView({
 }) {
   const gt = useGT();
   const groupLabel: Record<FleetProviderGroup, string> = {
-    models: gt("Models"),
-    voice: gt("Voice"),
-    gpu: gt("GPU"),
-    servers: gt("Servers"),
-    services: gt("Fleet services"),
+    models: gt`Models`,
+    voice: gt`Voice`,
+    gpu: gt`GPU`,
+    servers: gt`Servers`,
+    services: gt`Fleet services`,
   };
 
   const allEntries = data?.entries ?? [];
@@ -257,23 +255,23 @@ export function FleetProvidersView({
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex min-h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2">
-        <h1 className="text-sm font-medium">{gt("Fleet providers")}</h1>
+        <h1 className="text-sm font-medium">{gt`Fleet providers`}</h1>
         {data ? (
           <div className="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
             <span className="flex items-center gap-1.5">
               <span className="size-1.5 rounded-full bg-success" />
-              {gt("{count} up", { count: counts.up })}
+              {gt`${{ count: counts.up }} up`}
             </span>
             {counts.degraded > 0 ? (
               <span className="flex items-center gap-1.5">
                 <span className="size-1.5 rounded-full bg-warning" />
-                {gt("{count} degraded", { count: counts.degraded })}
+                {gt`${{ count: counts.degraded }} degraded`}
               </span>
             ) : null}
             {counts.down > 0 ? (
               <span className="flex items-center gap-1.5">
                 <span className="size-1.5 rounded-full bg-destructive" />
-                {gt("{count} down", { count: counts.down })}
+                {gt`${{ count: counts.down }} down`}
               </span>
             ) : null}
           </div>
@@ -281,7 +279,7 @@ export function FleetProvidersView({
         <div className="ms-auto flex items-center gap-1">
           <Button
             onClick={onRefresh}
-            aria-label={gt("Check now")}
+            aria-label={gt`Check now`}
             aria-busy={pending}
             disabled={pending || !canRefresh}
             size="icon-sm"
@@ -297,7 +295,7 @@ export function FleetProvidersView({
         <WorkspacePageContainer width="wide">
           {!data ? (
             <p className="py-12 text-center text-sm text-muted-foreground">
-              {error ?? gt("Loading fleet providers...")}
+              {error ?? gt`Loading fleet providers...`}
             </p>
           ) : (
             <div className="space-y-6">
@@ -310,15 +308,15 @@ export function FleetProvidersView({
                     >
                       {groupLabel[section.group]}
                     </h2>
-                    <span className="hidden text-end sm:block">{gt("Uptime 24h")}</span>
-                    <span className="hidden text-end sm:block">{gt("Response")}</span>
+                    <span className="hidden text-end sm:block">{gt`Uptime 24h`}</span>
+                    <span className="hidden text-end sm:block">{gt`Response`}</span>
                     <span className="hidden text-end sm:block">
-                      {section.group === "models" ? gt("First token") : ""}
+                      {section.group === "models" ? gt`First token` : ""}
                     </span>
                     <span className="hidden text-end sm:block">
-                      {section.group === "models" ? gt("tok/s") : ""}
+                      {section.group === "models" ? gt`tok/s` : ""}
                     </span>
-                    <span className="hidden text-end sm:block">{gt("Last 24h")}</span>
+                    <span className="hidden text-end sm:block">{gt`Last 24h`}</span>
                   </div>
                   <ul className="divide-y divide-border/60 overflow-hidden rounded-lg border bg-card">
                     {section.entries.map((entry) => (
@@ -328,10 +326,7 @@ export function FleetProvidersView({
                 </section>
               ))}
               <p className="px-1 pb-4 text-2xs text-muted-foreground">
-                {gt(
-                  "Health checks run every {health} minutes for everything. Paid APIs get one small test call per hour for first token and tok/s. Subscriptions are never test-called: their numbers come from real Browne turns.",
-                  { health: Math.round(data.healthIntervalSeconds / 60) },
-                )}
+                {gt`Health checks run every ${{ health: Math.round(data.healthIntervalSeconds / 60) }} minutes for everything. Paid APIs get one small test call per hour for first token and tok/s. Subscriptions are never test-called: their numbers come from real Browne turns.`}
               </p>
             </div>
           )}
@@ -357,7 +352,7 @@ export function FleetProvidersPage() {
   };
 
   return (
-    <AppRouteModal label={gt("Fleet providers")}>
+    <AppRouteModal label={gt`Fleet providers`}>
       <FleetProvidersView
         data={query.data}
         error={query.error}

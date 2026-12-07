@@ -138,11 +138,11 @@ export function BundleStylePopover({
     >
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="truncate text-xs font-semibold text-foreground">
-          {gt("Style: {tag}", { tag })}
+          {gt`Style: ${{ tag }}`}
         </span>
         <button
           type="button"
-          aria-label={gt("Close style editor")}
+          aria-label={gt`Close style editor`}
           className="inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
           onClick={onClose}
         >
@@ -150,7 +150,7 @@ export function BundleStylePopover({
         </button>
       </div>
 
-      <div className="mb-1 text-2xs font-medium text-muted-foreground">{gt("Color")}</div>
+      <div className="mb-1 text-2xs font-medium text-muted-foreground">{gt`Color`}</div>
       <div className="mb-2.5 grid grid-cols-6 gap-1.5">
         {PROJECT_ICON_COLORS.map((option) => {
           const isSelected = activeColor === option.value;
@@ -158,7 +158,7 @@ export function BundleStylePopover({
             <button
               key={option.value}
               type="button"
-              aria-label={gt("Set bundle color {color}", { color: option.value })}
+              aria-label={gt`Set bundle color ${{ color: option.value }}`}
               aria-pressed={isSelected}
               className={cn(
                 "flex h-6 items-center justify-center rounded-md border transition-colors",
@@ -177,11 +177,11 @@ export function BundleStylePopover({
         })}
       </div>
 
-      <div className="mb-1 text-2xs font-medium text-muted-foreground">{gt("Marker")}</div>
+      <div className="mb-1 text-2xs font-medium text-muted-foreground">{gt`Marker`}</div>
       <div className="grid grid-cols-4 gap-1">
         <button
           type="button"
-          aria-label={gt("Use color dot marker")}
+          aria-label={gt`Use color dot marker`}
           aria-pressed={!activeIcon}
           className={cn(
             "flex h-7 items-center justify-center gap-1 rounded-md border text-2xs font-medium",
@@ -197,7 +197,7 @@ export function BundleStylePopover({
               projectIconColorOption(activeColor).swatchClassName,
             )}
           />
-          <span>{gt("Dot")}</span>
+          <span>{gt`Dot`}</span>
         </button>
         {BUNDLE_MARKER_ICONS.map((entry) => {
           const isSelected = activeIcon === entry.id;
@@ -205,7 +205,7 @@ export function BundleStylePopover({
             <button
               key={entry.id}
               type="button"
-              aria-label={gt("Use {marker} marker", { marker: m(entry.label) })}
+              aria-label={gt`Use ${{ marker: m(entry.label) }} marker`}
               aria-pressed={isSelected}
               className={cn(
                 "flex h-7 items-center justify-center rounded-md border",
@@ -223,6 +223,8 @@ export function BundleStylePopover({
     </div>
   );
 }
+
+const loadLucideIconByName = () => import("../../lib/lucideIconByName");
 
 export function ProjectStyleAndBundlesPopover({
   group,
@@ -246,6 +248,7 @@ export function ProjectStyleAndBundlesPopover({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const automatic = deriveProjectIdentity(group.displayName);
   const currentIcon = group.projectIcon ?? null;
   const [tab, setTab] = useState<ProjectIconOverride["kind"]>(currentIcon?.kind ?? "monogram");
@@ -269,7 +272,7 @@ export function ProjectStyleAndBundlesPopover({
   useEffect(() => {
     if (tab !== "lucide" || lucideMod !== null || lucideLoadingRef.current) return;
     lucideLoadingRef.current = true;
-    void import("../../lib/lucideIconByName").then((mod) => {
+    void loadLucideIconByName().then((mod) => {
       setLucideMod(mod);
     });
   }, [tab, lucideMod]);
@@ -306,7 +309,7 @@ export function ProjectStyleAndBundlesPopover({
         <span className="truncate text-xs font-semibold text-foreground">{group.displayName}</span>
         <button
           type="button"
-          aria-label={gt("Close project editor")}
+          aria-label={gt`Close project editor`}
           className="inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
           onClick={onClose}
         >
@@ -316,7 +319,7 @@ export function ProjectStyleAndBundlesPopover({
 
       {!group.isScratch ? (
         <div className="mb-2.5">
-          <div className="mb-1 text-2xs font-medium text-muted-foreground">{gt("Bundles")}</div>
+          <div className="mb-1 text-2xs font-medium text-muted-foreground">{gt`Bundles`}</div>
           <div className="flex flex-wrap gap-1">
             {allKnownTags.map((tag) => {
               const isMember = currentTagLowerSet.has(tag.toLowerCase());
@@ -346,8 +349,8 @@ export function ProjectStyleAndBundlesPopover({
             <Input
               size="sm"
               value={newBundleDraft}
-              placeholder={gt("Add to new bundle...")}
-              aria-label={gt("Add project to new bundle")}
+              placeholder={gt`Add to new bundle...`}
+              aria-label={gt`Add project to new bundle`}
               className="h-7"
               onChange={(event) => setNewBundleDraft(event.target.value)}
               onKeyDown={(event) => {
@@ -366,7 +369,7 @@ export function ProjectStyleAndBundlesPopover({
               variant="outline"
               type="button"
               disabled={!normalizedBundleDraft}
-              aria-label={gt("Add bundle tag")}
+              aria-label={gt`Add bundle tag`}
               onClick={commitNewBundle}
             >
               <PlusIcon className="size-3.5" />
@@ -381,9 +384,9 @@ export function ProjectStyleAndBundlesPopover({
             <div className="inline-flex rounded-md border border-border bg-secondary/50 p-0.5">
               {(
                 [
-                  { id: "monogram", label: gt("Letters") },
-                  { id: "lucide", label: gt("Icon") },
-                  { id: "emoji", label: gt("Emoji") },
+                  { id: "monogram", label: gt`Letters` },
+                  { id: "lucide", label: gt`Icon` },
+                  { id: "emoji", label: gt`Emoji` },
                 ] as const
               ).map((entry) => (
                 <button
@@ -407,7 +410,7 @@ export function ProjectStyleAndBundlesPopover({
                 className="text-2xs text-muted-foreground hover:text-foreground"
                 onClick={() => onSelectIcon(null)}
               >
-                {gt("Reset")}
+                {gt`Reset`}
               </button>
             ) : null}
           </div>
@@ -418,7 +421,7 @@ export function ProjectStyleAndBundlesPopover({
                 <button
                   key={option.value}
                   type="button"
-                  aria-label={gt("Set icon color {color}", { color: option.value })}
+                  aria-label={gt`Set icon color ${{ color: option.value }}`}
                   className={cn(
                     "flex size-5 items-center justify-center rounded border",
                     color === option.value ? "border-foreground bg-accent" : "border-transparent",
@@ -449,7 +452,7 @@ export function ProjectStyleAndBundlesPopover({
                 size="sm"
                 maxLength={2}
                 value={letters}
-                aria-label={gt("Monogram letters")}
+                aria-label={gt`Monogram letters`}
                 className="h-7 flex-1"
                 onChange={(event) => {
                   const next = event.target.value;
@@ -468,8 +471,8 @@ export function ProjectStyleAndBundlesPopover({
               <Input
                 size="sm"
                 value={iconQuery}
-                placeholder={gt("Filter icons...")}
-                aria-label={gt("Filter project icons")}
+                placeholder={gt`Filter icons...`}
+                aria-label={gt`Filter project icons`}
                 className="h-7"
                 onChange={(event) => setIconQuery(event.target.value)}
               />
@@ -504,7 +507,7 @@ export function ProjectStyleAndBundlesPopover({
                 </div>
               ) : (
                 <div className="py-2 text-center text-2xs text-muted-foreground">
-                  {gt("Loading icons...")}
+                  {gt`Loading icons...`}
                 </div>
               )}
             </div>
@@ -517,7 +520,7 @@ export function ProjectStyleAndBundlesPopover({
                   <button
                     key={entry.emoji}
                     type="button"
-                    aria-label={gt("Use emoji {emoji}", { emoji: entry.label })}
+                    aria-label={gt`Use emoji ${{ emoji: m(entry.label) }}`}
                     className={cn(
                       "flex h-7 items-center justify-center rounded border text-sm",
                       currentIcon?.kind === "emoji" && currentIcon.emoji === entry.emoji
@@ -534,8 +537,8 @@ export function ProjectStyleAndBundlesPopover({
                 <Input
                   size="sm"
                   value={customEmoji}
-                  placeholder={gt("Paste emoji...")}
-                  aria-label={gt("Custom emoji")}
+                  placeholder={gt`Paste emoji...`}
+                  aria-label={gt`Custom emoji`}
                   className="h-7 flex-1"
                   onChange={(event) => setCustomEmoji(event.target.value)}
                 />
@@ -552,7 +555,7 @@ export function ProjectStyleAndBundlesPopover({
                     }
                   }}
                 >
-                  {gt("Use")}
+                  {gt`Use`}
                 </Button>
               </div>
             </div>

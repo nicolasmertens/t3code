@@ -1,5 +1,6 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { ContextMenuSource, EnvironmentId } from "@t3tools/contracts";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useDroppable } from "@dnd-kit/core";
@@ -15,15 +16,15 @@ import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.
 import type { SnoozePreset } from "../Sidebar.snooze";
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SnoozePopover } from "./SnoozePopover";
 import { computeSidebarGroupRollup, sidebarFolderDropId } from "./sidebarGrouping.logic";
 
 const FOLDER_DOT_LABEL = {
-  attention: msg(", needs you", { $context: "project folder status, read after its name" }),
-  failed: msg(", failed", { $context: "project folder status, read after its name" }),
-  unread: msg(", done", { $context: "project folder status, read after its name" }),
-  working: msg(", working", { $context: "project folder status, read after its name" }),
+  attention: msg({ context: "project folder status, read after its name" })`, needs you`,
+  failed: msg({ context: "project folder status, read after its name" })`, failed`,
+  unread: msg({ context: "project folder status, read after its name" })`, done`,
+  working: msg({ context: "project folder status, read after its name" })`, working`,
 } as const;
 
 /** The folder's sidebar tree row; its thread rows name it as their parent. */
@@ -69,7 +70,8 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
     id: sidebarFolderDropId(group.projectKey),
     disabled: !props.canAcceptThreadDrop,
   });
-  const dot = collapsed
+  const hasHiddenThreads = hiddenThreads.length > 0;
+  const dot = hasHiddenThreads
     ? resolveSidebarFolderDot(
         hiddenThreads.map((thread) => ({
           ...thread,
@@ -106,11 +108,10 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       triggerVariant="folder-header"
       actionForRowId={rowId}
       testId="sidebar-project-folder-snooze"
-      ariaLabel={gt("Snooze {project}", { project: group.displayName })}
-      tooltipLabel={gt("Snooze {project}", { project: group.displayName })}
+      ariaLabel={gt`Snooze ${{ project: group.displayName }}`}
+      tooltipLabel={gt`Snooze ${{ project: group.displayName }}`}
     />
   ) : null;
-
   return (
     <li
       ref={setDropNodeRef}
@@ -149,7 +150,11 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             collapsed && "-rotate-90",
           )}
         />
-        <ProjectFavicon project={group} className="size-4 shrink-0" />
+        <ProjectFavicon
+          project={group}
+          fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+          className="size-4 shrink-0"
+        />
         <span className="min-w-0 truncate text-sm font-medium text-sidebar-foreground/90">
           {group.displayName}
         </span>
@@ -231,26 +236,26 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             )}
           >
             {snoozeTrigger}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    data-sidebar-action-for={rowId}
-                    size="icon-xs"
-                    variant="ghost-muted"
-                    aria-label={gt("New thread in {project}", { project: group.displayName })}
-                    onClick={() => props.onNewThread(group)}
-                  />
-                }
-              >
-                <SquarePenIcon aria-hidden />
-              </TooltipTrigger>
-              <TooltipPopup>
-                <T>
-                  New thread in <Var>{group.displayName}</Var>
-                </T>
-              </TooltipPopup>
-            </Tooltip>
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  data-sidebar-action-for={rowId}
+                  size="icon-xs"
+                  variant="ghost-muted"
+                  aria-label={gt`New thread in ${{ project: group.displayName }}`}
+                  onClick={() => props.onNewThread(group)}
+                />
+              }
+              label={
+                <>
+                  <T>
+                    New thread in <Var>{group.displayName}</Var>
+                  </T>
+                </>
+              }
+            >
+              <SquarePenIcon aria-hidden />
+            </SharedTooltipTrigger>
           </span>
         </span>
       ) : !isOver ? (
@@ -261,26 +266,26 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           )}
         >
           {snoozeTrigger}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  data-sidebar-action-for={rowId}
-                  size="icon-xs"
-                  variant="ghost-muted"
-                  aria-label={gt("New thread in {project}", { project: group.displayName })}
-                  onClick={() => props.onNewThread(group)}
-                />
-              }
-            >
-              <SquarePenIcon aria-hidden />
-            </TooltipTrigger>
-            <TooltipPopup>
-              <T>
-                New thread in <Var>{group.displayName}</Var>
-              </T>
-            </TooltipPopup>
-          </Tooltip>
+          <SharedTooltipTrigger
+            render={
+              <Button
+                data-sidebar-action-for={rowId}
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt`New thread in ${{ project: group.displayName }}`}
+                onClick={() => props.onNewThread(group)}
+              />
+            }
+            label={
+              <>
+                <T>
+                  New thread in <Var>{group.displayName}</Var>
+                </T>
+              </>
+            }
+          >
+            <SquarePenIcon aria-hidden />
+          </SharedTooltipTrigger>
         </span>
       ) : null}
     </li>

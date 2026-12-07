@@ -50,13 +50,13 @@ export function ThreadListFilters(props: {
       contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 2, paddingBottom: 10, gap: 8 }}
     >
       <ListFilterMenu
-        label={selectedEnvironment?.label ?? gt("All environments")}
-        accessibilityLabel={gt("Filter threads by environment")}
+        label={selectedEnvironment?.label ?? gt`All environments`}
+        accessibilityLabel={gt`Filter threads by environment`}
         active={selectedEnvironment !== undefined}
         actions={[
           {
             id: "all",
-            title: gt("All environments"),
+            title: gt`All environments`,
             state: props.selectedEnvironmentId === null ? "on" : "off",
           },
           ...props.environments.map((environment) => ({
@@ -79,13 +79,13 @@ export function ThreadListFilters(props: {
         }}
       />
       <ListFilterMenu
-        label={selectedProject?.label ?? gt("All projects")}
-        accessibilityLabel={gt("Filter threads by project")}
+        label={selectedProject?.label ?? gt`All projects`}
+        accessibilityLabel={gt`Filter threads by project`}
         active={selectedProject !== undefined}
         actions={[
           {
             id: "all",
-            title: gt("All projects"),
+            title: gt`All projects`,
             state: props.selectedProjectKey === null ? "on" : "off",
           },
           ...props.projects.map((project) => ({
@@ -108,10 +108,10 @@ export function ThreadListFilters(props: {
         <ListFilterMenu
           label={
             props.grouping.oldestFirst
-              ? `${queueGroupingModeLabel(props.grouping.groupMode, m)} · ${gt("Oldest", { $context: "sort order" })}`
+              ? `${queueGroupingModeLabel(props.grouping.groupMode, m)} · ${gt({ context: "sort order" })`Oldest`}`
               : queueGroupingModeLabel(props.grouping.groupMode, m)
           }
-          accessibilityLabel={gt("Group threads and display options")}
+          accessibilityLabel={gt`Group threads and display options`}
           leadingIcon={queueGroupingModeIcon(props.grouping.groupMode)}
           active={props.grouping.groupMode !== "project" || props.grouping.oldestFirst}
           actions={menuActionsFromAppBarItems(groupingMenuItems)}
@@ -123,7 +123,7 @@ export function ThreadListFilters(props: {
       {props.selectedEnvironmentId !== null || props.selectedProjectKey !== null ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Reset thread filters")}
+          accessibilityLabel={gt`Reset thread filters`}
           className="h-8 w-8 items-center justify-center"
           onPress={() => {
             props.onEnvironmentChange(null);
@@ -176,14 +176,14 @@ export function ThreadListTriageBar(props: {
         <Chip
           size="small"
           selected={props.selected === "all"}
-          label={gt("All ({count})", { count: props.counts.all })}
+          label={gt`All (${{ count: props.counts.all }})`}
           onPress={() => props.onSelect("all")}
         />
         {showAttention ? (
           <Chip
             size="small"
             selected={props.selected === "attention"}
-            label={gt("Attention ({count})", { count: props.counts.attention })}
+            label={gt`Attention (${{ count: props.counts.attention }})`}
             onPress={() => props.onSelect("attention")}
           />
         ) : null}
@@ -191,7 +191,7 @@ export function ThreadListTriageBar(props: {
           <Chip
             size="small"
             selected={props.selected === "done"}
-            label={gt("Done ({count})", { count: props.counts.done })}
+            label={gt`Done (${{ count: props.counts.done }})`}
             onPress={() => props.onSelect("done")}
           />
         ) : null}
@@ -199,7 +199,7 @@ export function ThreadListTriageBar(props: {
           <Chip
             size="small"
             selected={props.selected === "no-project"}
-            label={gt("No project ({count})", { count: props.counts.noProject })}
+            label={gt`No project (${{ count: props.counts.noProject }})`}
             onPress={() => props.onSelect("no-project")}
           />
         ) : null}

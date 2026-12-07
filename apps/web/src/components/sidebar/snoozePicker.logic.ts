@@ -79,14 +79,14 @@ export function formatWakeSummary(
 ): string {
   const dayDiff = localDayIndex(wakeDate) - localDayIndex(now);
   const time = formatTime(wakeDate);
-  if (dayDiff === 0) return resolve(msg("Today at {time}", { time }));
-  if (dayDiff === 1) return resolve(msg("Tomorrow at {time}", { time }));
+  if (dayDiff === 0) return resolve(msg`Today at ${{ time }}`);
+  if (dayDiff === 1) return resolve(msg`Tomorrow at ${{ time }}`);
   const dateLabel = new Intl.DateTimeFormat(locale, {
     weekday: "short",
     month: "short",
     day: "numeric",
   }).format(wakeDate);
-  return resolve(msg("{date} at {time}", { date: dateLabel, time }));
+  return resolve(msg`${{ date: dateLabel }} at ${{ time }}`);
 }
 
 export function resolveHourGridOptions(
@@ -99,10 +99,8 @@ export function resolveHourGridOptions(
     const wake = new Date(now.getTime() + minutes * 60_000);
     const shortLabel =
       minutes < 60
-        ? resolve(msg("{count}m", { count: minutes, $context: "snooze duration tile, minutes" }))
-        : resolve(
-            msg("{count}h", { count: minutes / 60, $context: "snooze duration tile, hours" }),
-          );
+        ? resolve(msg({ context: "snooze duration tile, minutes" })`${{ count: minutes }}m`)
+        : resolve(msg({ context: "snooze duration tile, hours" })`${{ count: minutes / 60 }}h`);
     return {
       minutes,
       shortLabel,

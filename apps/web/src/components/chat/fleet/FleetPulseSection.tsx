@@ -24,7 +24,7 @@ export function FleetPulseSection(props: {
   return (
     <FleetModuleSection
       headingId="thread-details-fleet-pulse-heading"
-      title={gt("Fleet pulse")}
+      title={gt`Fleet pulse`}
       status={props.data.status}
       note={props.data.note}
       actions={
@@ -34,10 +34,10 @@ export function FleetPulseSection(props: {
           part="meta"
           disabled={props.busy}
           onClick={props.onAttachScreen}
-          aria-label={gt("Pull latest Screen Observer still from maxbook")}
+          aria-label={gt`Pull latest Screen Observer still from maxbook`}
         >
           <CameraIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-          <span>{gt("Screen")}</span>
+          <span>{gt`Screen`}</span>
         </ThreadDetailsControl>
       }
     >

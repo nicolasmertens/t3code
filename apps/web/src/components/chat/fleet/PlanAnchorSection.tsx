@@ -36,7 +36,7 @@ export function PlanAnchorSection(props: {
   return (
     <FleetModuleSection
       headingId="thread-details-plan-anchor-heading"
-      title={gt("Plan anchor")}
+      title={gt`Plan anchor`}
       status={props.data.status}
       note={props.data.note}
       actions={
@@ -51,10 +51,10 @@ export function PlanAnchorSection(props: {
                 "Fleet, pursue this: check plan.db, owner/route/account, and bring it to verified closure with minimal hops.",
               )
             }
-            aria-label={gt("Insert Fleet pursue-this instruction into composer")}
+            aria-label={gt`Insert Fleet pursue-this instruction into composer`}
           >
             <TargetIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-            <span>{gt("Pursue")}</span>
+            <span>{gt`Pursue`}</span>
           </ThreadDetailsControl>
           <ThreadDetailsControl
             size="xs"
@@ -64,7 +64,7 @@ export function PlanAnchorSection(props: {
             onClick={() => setAdding((open) => !open)}
           >
             <PlusIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-            <span>{gt("Waiting")}</span>
+            <span>{gt`Waiting`}</span>
           </ThreadDetailsControl>
         </>
       }
@@ -95,7 +95,7 @@ export function PlanAnchorSection(props: {
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder={gt("Waiting-on item title")}
+            placeholder={gt`Waiting-on item title`}
             className="h-7 rounded border border-input bg-background px-2 text-xs"
           />
           <div className="flex items-center gap-1">
@@ -103,7 +103,7 @@ export function PlanAnchorSection(props: {
               type="text"
               value={owner}
               onChange={(e) => setOwner(e.target.value)}
-              placeholder={gt("Owner (optional)")}
+              placeholder={gt`Owner (optional)`}
               className="h-7 min-w-0 flex-1 rounded border border-input bg-background px-2 text-xs"
             />
             <button
@@ -112,7 +112,7 @@ export function PlanAnchorSection(props: {
               onClick={() => void submitWaiting()}
               className="h-7 rounded bg-primary px-2 text-2xs font-medium text-primary-foreground disabled:opacity-50"
             >
-              {gt("Save")}
+              {gt`Save`}
             </button>
           </div>
         </div>
@@ -133,7 +133,7 @@ export function PlanAnchorSection(props: {
 
       {props.data.waitingItems.length > 0 ? (
         <div className="text-3xs text-muted-foreground">
-          {gt("Waiting-on items: {count}", { count: props.data.waitingItems.length })}
+          {gt`Waiting-on items: ${{ count: props.data.waitingItems.length }}`}
         </div>
       ) : null}
     </FleetModuleSection>

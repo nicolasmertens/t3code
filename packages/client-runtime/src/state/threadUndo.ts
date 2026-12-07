@@ -38,45 +38,43 @@ export function invalidate(kind: string, threadKey: string) {
 export type ThreadUndoStep =
   | { readonly action: "unsettle"; readonly restoreUnsettledAt?: string | null }
   | { readonly action: "unsnooze" }
-  | { readonly action: "clearWaitingOn" }
-  | { readonly action: "pin"; readonly orderKey?: string }
+  /** `orderKey: null` restores a pin saved without a manual order; omitted pins at the top. */
+  | { readonly action: "pin"; readonly orderKey?: string | null }
   | { readonly action: "reorderActive"; readonly orderKey: string }
-  | { readonly action: "snooze"; readonly snoozedUntil: string }
-  | { readonly action: "waitOn"; readonly reason?: string | null };
+  | { readonly action: "snooze"; readonly snoozedUntil: string };
 
 export type ThreadUndoPlan = readonly [ThreadUndoStep, ...ThreadUndoStep[]];
 
+export type BrowneThreadUndoStep =
+  | ThreadUndoStep
+  | { readonly action: "clearWaitingOn" }
+  | { readonly action: "waitOn"; readonly reason?: string | null };
+
+export type BrowneThreadUndoPlan = readonly [BrowneThreadUndoStep, ...BrowneThreadUndoStep[]];
+
+export interface ThreadUndoSnapshot {
+  readonly pinnedAt?: string | null;
+  readonly pinOrderKey?: string | null;
+  readonly activeOrderKey?: string | null;
+  readonly unsettledAt?: string | null;
+  readonly snoozedUntil?: string | null;
+  readonly waitingOnAt?: string | null;
+  readonly waitingOnReason?: string | null;
+}
+
 export function planThreadUndo(
-  action: "settle" | "snooze" | "unpin" | "waitOn",
-  thread?: {
-    readonly pinnedAt?: string | null;
-    readonly pinOrderKey?: string | null;
-    readonly activeOrderKey?: string | null;
-    readonly unsettledAt?: string | null;
-    readonly snoozedUntil?: string | null;
-    readonly waitingOnAt?: string | null;
-    readonly waitingOnReason?: string | null;
-  } | null,
+  action: "settle" | "snooze" | "unpin",
+  thread?: ThreadUndoSnapshot | null,
 ): ThreadUndoPlan {
   if (action === "snooze") return [{ action: "unsnooze" }];
-  if (action === "waitOn") return [{ action: "clearWaitingOn" }];
   const pin: ThreadUndoStep = {
     action: "pin",
-    ...(thread?.pinOrderKey != null ? { orderKey: thread.pinOrderKey } : {}),
+    ...(thread != null ? { orderKey: thread.pinOrderKey ?? null } : {}),
   };
   // Pinning clears snooze on the server; restore it after restoring pin placement.
   const snooze =
     thread?.snoozedUntil != null
       ? [{ action: "snooze" as const, snoozedUntil: thread.snoozedUntil }]
-      : [];
-  const waitingOn =
-    action === "settle" && thread?.waitingOnAt != null
-      ? [
-          {
-            action: "waitOn" as const,
-            ...(thread.waitingOnReason === undefined ? {} : { reason: thread.waitingOnReason }),
-          },
-        ]
       : [];
   if (action === "unpin") return [pin, ...snooze];
   // Settling clears a manual active position; pinned threads are placed by their pin instead.
@@ -90,20 +88,59 @@ export function planThreadUndo(
     thread == null
       ? { action: "unsettle" }
       : { action: "unsettle", restoreUnsettledAt: thread.unsettledAt ?? null };
-  return [unsettle, ...placement, ...snooze, ...waitingOn];
+  return [unsettle, ...placement, ...snooze];
 }
 
-export async function executeThreadUndo<Result>(
-  plan: ThreadUndoPlan,
-  execute: (step: ThreadUndoStep) => Promise<Result>,
+export function planBrowneThreadUndo(
+  action: "settle" | "snooze" | "unpin" | "waitOn",
+  thread?: ThreadUndoSnapshot | null,
+): BrowneThreadUndoPlan {
+  if (action === "waitOn") return [{ action: "clearWaitingOn" }];
+  const basePlan = planThreadUndo(action, thread);
+  if (action === "settle" && thread?.waitingOnAt != null) {
+    return [
+      ...basePlan,
+      {
+        action: "waitOn" as const,
+        ...(thread.waitingOnReason === undefined ? {} : { reason: thread.waitingOnReason }),
+      },
+    ];
+  }
+  return basePlan;
+}
+
+/**
+ * True when a step cancelled a change that was still waiting to sync. The server never applied
+ * it, so the rest of the plan has nothing to restore; see `restoresAfterDeviceCancel`.
+ */
+export function cancelledOnDevice(value: unknown): boolean {
+  return typeof value === "object" && value !== null && "cancelledOnDevice" in value;
+}
+
+/**
+ * Whether a step still runs after the change it undoes was cancelled on the device. Only a
+ * snooze can: the cancelled settle replaced a snooze queued on the device, which went with it.
+ * `current` is the thread as shown now; a snooze it still holds needs nothing.
+ */
+export function restoresAfterDeviceCancel(
+  step: BrowneThreadUndoStep,
+  current: { readonly snoozedUntil?: string | null } | null | undefined,
+): boolean {
+  return step.action === "snooze" && current?.snoozedUntil !== step.snoozedUntil;
+}
+
+export async function executeThreadUndo<Result, Step extends BrowneThreadUndoStep = ThreadUndoStep>(
+  plan: readonly [Step, ...Step[]],
+  execute: (step: Step) => Promise<Result>,
   succeeded: (result: Result) => boolean,
 ): Promise<Result> {
   let result = await execute(plan[0]);
   for (const step of plan.slice(1)) {
     if (!succeeded(result)) return result;
+    const current: BrowneThreadUndoStep = step;
     // A snooze can expire before Undo runs, and the server rejects an expired restore.
     // @effect-diagnostics-next-line globalDate:off
-    if (step.action === "snooze" && Date.parse(step.snoozedUntil) <= Date.now()) continue;
+    if (current.action === "snooze" && Date.parse(current.snoozedUntil) <= Date.now()) continue;
     result = await execute(step);
   }
   return result;

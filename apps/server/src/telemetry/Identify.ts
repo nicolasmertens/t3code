@@ -13,10 +13,9 @@ const decodeIdTokenClaims = Schema.decodeUnknownOption(Schema.fromJsonString(IdT
 
 /**
  * Who an install belongs to, from strongest to weakest. `connect` is the T3
- * Connect account. `openai` and `claude` are provider accounts. `device` is a
- * client device that connected.
+ * Connect account. `device` is a client device that connected.
  */
-export const TelemetryOwnerSource = Schema.Literals(["connect", "openai", "claude", "device"]);
+export const TelemetryOwnerSource = Schema.Literals(["connect", "device"]);
 export type TelemetryOwnerSource = typeof TelemetryOwnerSource.Type;
 
 export interface TelemetryOwner {
@@ -31,7 +30,6 @@ export type TelemetryIdentitySource = typeof TelemetryIdentitySource.Type;
 export class TelemetryAnonymousIdGenerationError extends Schema.TaggedError<TelemetryAnonymousIdGenerationError>()(
   "TelemetryAnonymousIdGenerationError",
   {
-    source: Schema.Literal("anonymous"),
     filePath: Schema.String,
     cause: Schema.Defect(),
   },
@@ -44,7 +42,6 @@ export class TelemetryAnonymousIdGenerationError extends Schema.TaggedError<Tele
 export class TelemetryAnonymousIdPersistenceError extends Schema.TaggedError<TelemetryAnonymousIdPersistenceError>()(
   "TelemetryAnonymousIdPersistenceError",
   {
-    source: Schema.Literal("anonymous"),
     filePath: Schema.String,
     cause: Schema.Defect(),
   },

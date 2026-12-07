@@ -14,12 +14,12 @@ export function EmailContextCard({ email }: { readonly email: EmailThreadMessage
 
   const latest = messages[messages.length - 1]!;
   const earlier = messages.slice(0, -1);
-  const subjectLabel = email.subject.trim() || gt("Email");
+  const subjectLabel = email.subject.trim() || gt`Email`;
 
   return (
     <section
       data-testid="email-context-card"
-      aria-label={gt("Email thread: {subject}", { subject: subjectLabel })}
+      aria-label={gt`Email thread: ${{ subject: subjectLabel }}`}
       className="w-full overflow-hidden rounded-xl border border-border/70 bg-card/70 text-foreground shadow-xs"
     >
       <button
@@ -34,7 +34,7 @@ export function EmailContextCard({ email }: { readonly email: EmailThreadMessage
             {subjectLabel}
           </span>
           <span className="hidden shrink-0 text-2xs text-muted-foreground sm:inline">
-            {messages.length > 1 ? gt("{count} messages", { count: messages.length }) : latest.from}
+            {messages.length > 1 ? gt`${{ count: messages.length }} messages` : latest.from}
           </span>
         </span>
         <span className="flex shrink-0 items-center gap-1 text-2xs text-muted-foreground">
@@ -67,11 +67,11 @@ export function EmailContextCard({ email }: { readonly email: EmailThreadMessage
                 <span>
                   {earlier.length === 1
                     ? showEarlier
-                      ? gt("Hide 1 earlier message")
-                      : gt("1 earlier message")
+                      ? gt`Hide 1 earlier message`
+                      : gt`1 earlier message`
                     : showEarlier
-                      ? gt("Hide {count} earlier messages", { count: earlier.length })
-                      : gt("{count} earlier messages", { count: earlier.length })}
+                      ? gt`Hide ${{ count: earlier.length }} earlier messages`
+                      : gt`${{ count: earlier.length }} earlier messages`}
                 </span>
               </button>
               {showEarlier ? (
@@ -112,29 +112,29 @@ function EmailMessageBlock({
       }
     >
       <dl className="grid grid-cols-[auto_1fr] gap-x-2.5 gap-y-0.5 text-2xs leading-snug text-muted-foreground">
-        <dt className="font-medium text-foreground/70">{gt("From")}</dt>
+        <dt className="font-medium text-foreground/70">{gt`From`}</dt>
         <dd className="min-w-0 break-words text-foreground/90">{item.from}</dd>
         {item.to.length > 0 ? (
           <>
-            <dt className="font-medium text-foreground/70">{gt("To")}</dt>
+            <dt className="font-medium text-foreground/70">{gt`To`}</dt>
             <dd className="min-w-0 break-words">{item.to.join(", ")}</dd>
           </>
         ) : null}
         {item.cc && item.cc.length > 0 ? (
           <>
-            <dt className="font-medium text-foreground/70">{gt("Cc")}</dt>
+            <dt className="font-medium text-foreground/70">{gt`Cc`}</dt>
             <dd className="min-w-0 break-words">{item.cc.join(", ")}</dd>
           </>
         ) : null}
         {item.date ? (
           <>
-            <dt className="font-medium text-foreground/70">{gt("Date")}</dt>
+            <dt className="font-medium text-foreground/70">{gt`Date`}</dt>
             <dd className="min-w-0 break-words">{item.date}</dd>
           </>
         ) : null}
         {item.subject && item.subject.trim() !== "" && item.subject.trim() !== cardSubject ? (
           <>
-            <dt className="font-medium text-foreground/70">{gt("Subject")}</dt>
+            <dt className="font-medium text-foreground/70">{gt`Subject`}</dt>
             <dd className="min-w-0 break-words">{item.subject}</dd>
           </>
         ) : null}
@@ -168,14 +168,14 @@ function EmailMessageBlock({
       ) : null}
 
       {item.truncated ? (
-        <p className="text-2xs text-muted-foreground">{gt("Message truncated by Godwit")}</p>
+        <p className="text-2xs text-muted-foreground">{gt`Message truncated by Godwit`}</p>
       ) : null}
 
       <div className="whitespace-pre-wrap break-words pt-0.5 text-sm leading-relaxed text-foreground/95 select-text">
         {item.text.trim() ? (
           item.text
         ) : (
-          <span className="italic text-muted-foreground">{gt("(Empty message body)")}</span>
+          <span className="italic text-muted-foreground">{gt`(Empty message body)`}</span>
         )}
       </div>
     </div>

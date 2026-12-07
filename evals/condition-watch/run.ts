@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // An eval script, not server code: it calls the Claude CLI the server uses and writes files.
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalConsole:off
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";

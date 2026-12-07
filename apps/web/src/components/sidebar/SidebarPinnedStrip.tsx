@@ -22,9 +22,7 @@ function CompactRelativeTime(props: { timestamp: string | null }) {
   const parts = formatRelativeTime(props.timestamp, Date.parse(`${nowMinute}:00.000Z`), m);
   if (parts === null) return null;
   return (
-    <span>
-      {parts.suffix === null ? m(msg("now", { $context: "relative time" })) : parts.value}
-    </span>
+    <span>{parts.suffix === null ? m(msg({ context: "relative time" })`now`) : parts.value}</span>
   );
 }
 
@@ -67,20 +65,20 @@ export const SidebarPinnedStrip = memo(function SidebarPinnedStrip(props: {
             localLastVisitedAtById[threadKey],
           );
           const statusBadge = triage.isFailed
-            ? { label: gt("Failed"), className: "text-destructive-foreground" }
+            ? { label: gt`Failed`, className: "text-destructive-foreground" }
             : triage.isWoke
               ? {
-                  label: gt("Woke", { $context: "thread status: woke from snooze" }),
+                  label: gt({ context: "thread status: woke from snooze" })`Woke`,
                   className: "text-warning-foreground",
                 }
               : triage.status === "limited"
-                ? { label: gt("Limited"), className: "text-warning-foreground" }
+                ? { label: gt`Limited`, className: "text-warning-foreground" }
                 : triage.isAttention
-                  ? { label: gt("Needs you"), className: "text-warning-foreground" }
+                  ? { label: gt`Needs you`, className: "text-warning-foreground" }
                   : triage.isWorking
-                    ? { label: gt("Working"), className: "text-info-foreground" }
+                    ? { label: gt`Working`, className: "text-info-foreground" }
                     : triage.isDone
-                      ? { label: gt("Done"), className: "text-success-foreground" }
+                      ? { label: gt`Done`, className: "text-success-foreground" }
                       : null;
 
           return (
@@ -141,7 +139,7 @@ export const SidebarPinnedStrip = memo(function SidebarPinnedStrip(props: {
                         render={
                           <button
                             type="button"
-                            aria-label={gt("Unpin thread")}
+                            aria-label={gt`Unpin thread`}
                             onClick={(event) => {
                               event.stopPropagation();
                               props.onUnpin(ref);

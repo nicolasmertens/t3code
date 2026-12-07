@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalDateInEffect:off globalTimers:off globalFetch:off globalJsonInEffect:off -- Fleet panel service wraps synchronous date math, abortable metrics fetch, and try/caught CLI JSON parsing inside Promise helpers.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

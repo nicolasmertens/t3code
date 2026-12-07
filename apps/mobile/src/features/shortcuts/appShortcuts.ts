@@ -2,11 +2,7 @@ import type { Action } from "expo-quick-actions";
 import { msg } from "gt-react-native";
 import type { NavigationState } from "@react-navigation/native";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import {
-  effectiveSnoozed,
-  effectiveWaitingOn,
-  threadRaisedHandWhileSnoozed,
-} from "@t3tools/client-runtime/state/thread-settled";
+import { effectiveSnoozed, effectiveWaitingOn } from "@t3tools/client-runtime/state/thread-settled";
 import {
   EnvironmentId,
   isListedThreadLineage,
@@ -125,7 +121,7 @@ function threadShortcutLabel(thread: Pick<RecentThreadShortcut, "title">): strin
   const title = thread.title.trim();
   return title.length > 0
     ? title
-    : m(msg("Thread", { $context: "fallback name for an untitled thread" }));
+    : m(msg({ context: "fallback name for an untitled thread" })`Thread`);
 }
 
 /** Launcher shortcuts survive updates; allowlist destinations so malformed or stale paths cannot navigate. */
@@ -186,7 +182,6 @@ function attentionRankForThread(
 ): { readonly kind: AttentionShortcutKind; readonly rank: number } | null {
   const status = resolveThreadListV2Status(thread);
   const snoozed = effectiveSnoozed(thread, { now: nowIso });
-  const raisedHand = threadRaisedHandWhileSnoozed(thread);
   const settled = thread.settledOverride === "settled" || thread.settledAt !== null;
   if (effectiveWaitingOn(thread)) return null;
 
@@ -194,13 +189,17 @@ function attentionRankForThread(
     case "approval":
       return { kind: "approval", rank: 0 };
     case "input":
-      return snoozed && !raisedHand ? null : { kind: "input", rank: 1 };
+      return snoozed ? null : { kind: "input", rank: 1 };
     case "request":
-      return snoozed && !raisedHand ? null : { kind: "request", rank: 2 };
+      return snoozed ? null : { kind: "request", rank: 2 };
     case "failed":
-      return !settled && (!snoozed || raisedHand) ? { kind: "failed", rank: 3 } : null;
+      return !settled && !snoozed ? { kind: "failed", rank: 3 } : null;
     case "limited":
-      return !settled && (!snoozed || raisedHand) ? { kind: "limited", rank: 4 } : null;
+      return !settled && !snoozed ? { kind: "limited", rank: 4 } : null;
+    case "connecting":
+    case "reconnecting":
+    case "offline":
+    case "preparing":
     case "working":
     case "waiting":
     case "ready":
@@ -344,7 +343,7 @@ function attentionPresentation(kind: AttentionShortcutKind): {
       return { label: m(msg("Needs input")), icon: "symbol:exclamationmark.bubble.fill" };
     case "failed":
       return {
-        label: m(msg("Failed", { $context: "agent work status" })),
+        label: m(msg({ context: "agent work status" })`Failed`),
         icon: "symbol:exclamationmark.triangle.fill",
       };
     case "limited":

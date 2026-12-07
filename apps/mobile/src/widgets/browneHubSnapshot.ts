@@ -2,11 +2,7 @@ import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import {
-  effectiveSnoozed,
-  effectiveWaitingOn,
-  threadRaisedHandWhileSnoozed,
-} from "@t3tools/client-runtime/state/thread-settled";
+import { effectiveSnoozed, effectiveWaitingOn } from "@t3tools/client-runtime/state/thread-settled";
 import { isListedThreadLineage } from "@t3tools/contracts";
 import type { WidgetConfigurationEnum, WidgetTimelineEntry } from "expo-widgets";
 import { msg } from "gt-react-native";
@@ -171,22 +167,22 @@ export function browneHubThreadDeepLink(environmentId: string, threadId: string)
 export function browneHubText(resolve: MessageResolver = m): BrowneHubText {
   return {
     talk: resolve(msg("Talk to Fleet")),
-    talkShort: resolve(msg("Talk", { $context: "short widget action for live voice" })),
+    talkShort: resolve(msg({ context: "short widget action for live voice" })`Talk`),
     quickTask: resolve(msg("Quick task")),
-    quickShort: resolve(msg("Quick", { $context: "short widget action for scratch thread" })),
+    quickShort: resolve(msg({ context: "short widget action for scratch thread" })`Quick`),
     newTask: resolve(msg("New task")),
-    newShort: resolve(msg("New", { $context: "short widget action for new project thread" })),
+    newShort: resolve(msg({ context: "short widget action for new project thread" })`New`),
     reviewOpen: resolve(msg("Open & Review")),
     latest: resolve(msg("Latest")),
-    runningTab: resolve(msg("Running", { $context: "widget tab for running agents" })),
+    runningTab: resolve(msg({ context: "widget tab for running agents" })`Running`),
     projectsTab: resolve(msg("Projects")),
     fleetTab: resolve(msg("Fleet")),
     approval: resolve(msg("Approve")),
-    input: resolve(msg("Input", { $context: "agent waits for user input" })),
-    failed: resolve(msg("Failed", { $context: "agent work status" })),
-    limited: resolve(msg("Limit", { $context: "rate limited agent badge" })),
-    runningBadge: resolve(msg("Running", { $context: "agent work status badge" })),
-    done: resolve(msg("Done", { $context: "agent work status" })),
+    input: resolve(msg({ context: "agent waits for user input" })`Input`),
+    failed: resolve(msg({ context: "agent work status" })`Failed`),
+    limited: resolve(msg({ context: "rate limited agent badge" })`Limit`),
+    runningBadge: resolve(msg({ context: "agent work status badge" })`Running`),
+    done: resolve(msg({ context: "agent work status" })`Done`),
     allClear: resolve(msg("All clear")),
     needYou: resolve(msg("need you")),
     urgent: resolve(msg("URGENT")),
@@ -197,10 +193,10 @@ export function browneHubText(resolve: MessageResolver = m): BrowneHubText {
     noRunning: resolve(msg("No active agents")),
     noFleet: resolve(msg("No Fleet alerts")),
     allProjects: resolve(msg("All projects")),
-    runningLabel: resolve(msg("Running", { $context: "widget stat label" })),
+    runningLabel: resolve(msg({ context: "widget stat label" })`Running`),
     doneTodayLabel: resolve(msg("Done today")),
     quotaLabel: resolve(msg("Quota left")),
-    hostsLabel: resolve(msg("Hosts", { $context: "widget stat label for fleet hosts" })),
+    hostsLabel: resolve(msg({ context: "widget stat label for fleet hosts" })`Hosts`),
     urgentLabel: resolve(msg("Urgent")),
     syncedLabel: resolve(msg("Synced")),
     staleHint: resolve(msg("Open Browne to refresh")),
@@ -219,20 +215,23 @@ function urgentRankForStatus(
 ): { readonly kind: BrowneHubTopicKind; readonly rank: number } | null {
   if (effectiveWaitingOn(thread)) return null;
   const snoozed = effectiveSnoozed(thread, { now: nowIso });
-  const raisedHand = threadRaisedHandWhileSnoozed(thread);
   const settled = thread.settledOverride === "settled" || thread.settledAt !== null;
 
   switch (status) {
     case "approval":
       return { kind: "approval", rank: 0 };
     case "input":
-      return snoozed && !raisedHand ? null : { kind: "input", rank: 1 };
+      return snoozed ? null : { kind: "input", rank: 1 };
     case "request":
-      return snoozed && !raisedHand ? null : { kind: "request", rank: 2 };
+      return snoozed ? null : { kind: "request", rank: 2 };
     case "failed":
-      return !settled && (!snoozed || raisedHand) ? { kind: "failed", rank: 3 } : null;
+      return !settled && !snoozed ? { kind: "failed", rank: 3 } : null;
     case "limited":
-      return !settled && (!snoozed || raisedHand) ? { kind: "limited", rank: 4 } : null;
+      return !settled && !snoozed ? { kind: "limited", rank: 4 } : null;
+    case "connecting":
+    case "reconnecting":
+    case "offline":
+    case "preparing":
     case "working":
     case "waiting":
     case "ready":
@@ -358,10 +357,8 @@ export function buildBrowneHubSnapshot(input: BuildBrowneHubSnapshotInput): Brow
   const text = browneHubText(resolve);
   const nowIso = new Date(input.nowMs).toISOString();
   const midnightMs = localMidnightMs(input.nowMs);
-  const untitledThread = resolve(
-    msg("Thread", { $context: "fallback name for an untitled thread" }),
-  );
-  const untitledProject = resolve(msg("Project", { $context: "fallback project label" }));
+  const untitledThread = resolve(msg({ context: "fallback name for an untitled thread" })`Thread`);
+  const untitledProject = resolve(msg({ context: "fallback project label" })`Project`);
 
   const projectsByKey = new Map<string, EnvironmentProject>();
   for (const project of input.projects) {

@@ -83,7 +83,7 @@ export function ThreadFleetPanels(props: ThreadFleetPanelsProps) {
       <div data-thread-fleet-panels="">
         <ThreadDetailsSection
           headingId="thread-details-fleet-status-heading"
-          title={gt("Browne Fleet")}
+          title={gt`Browne Fleet`}
           separated
           actions={
             <ThreadDetailsControl
@@ -91,7 +91,7 @@ export function ThreadFleetPanels(props: ThreadFleetPanelsProps) {
               variant="ghost"
               part="icon"
               onClick={query.refresh}
-              aria-label={gt("Refresh Fleet panel")}
+              aria-label={gt`Refresh Fleet panel`}
             >
               <RefreshCwIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
             </ThreadDetailsControl>
@@ -112,45 +112,46 @@ export function ThreadFleetPanels(props: ThreadFleetPanelsProps) {
     toastManager.add(
       stackedThreadToast({
         type: "info",
-        title: gt("Added to composer prompt"),
+        title: gt`Added to composer prompt`,
       }),
     );
   };
 
-  const dispatchAction = async (
+  const dispatchAction = (
     input: FleetPanelActionInput,
     options?: { readonly refreshAfter?: boolean },
   ) => {
     setBusy(true);
-    try {
-      const res = await runFleetAction({
-        environmentId: props.environmentId,
-        input,
+    return runFleetAction({
+      environmentId: props.environmentId,
+      input,
+    })
+      .then((res) => {
+        if (res._tag === "Success") {
+          const payload = res.value;
+          if (payload.injectText) {
+            appendToComposerPrompt(props.composerDraftTarget, payload.injectText);
+            props.onComposerFocusRequest();
+          }
+          if (payload.copyText) {
+            void navigator.clipboard?.writeText(payload.copyText).catch(() => undefined);
+          }
+          toastManager.add(
+            stackedThreadToast({
+              type: payload.ok ? "info" : "warning",
+              title: payload.message,
+            }),
+          );
+          if (options?.refreshAfter !== false) {
+            query.refresh();
+          }
+          return payload.ok;
+        }
+        return false;
+      })
+      .finally(() => {
+        setBusy(false);
       });
-      if (res._tag === "Success") {
-        const payload = res.value;
-        if (payload.injectText) {
-          appendToComposerPrompt(props.composerDraftTarget, payload.injectText);
-          props.onComposerFocusRequest();
-        }
-        if (payload.copyText) {
-          void navigator.clipboard?.writeText(payload.copyText).catch(() => undefined);
-        }
-        toastManager.add(
-          stackedThreadToast({
-            type: payload.ok ? "info" : "warning",
-            title: payload.message,
-          }),
-        );
-        if (options?.refreshAfter !== false) {
-          query.refresh();
-        }
-        return payload.ok;
-      }
-      return false;
-    } finally {
-      setBusy(false);
-    }
   };
 
   return (
@@ -269,7 +270,7 @@ export function ThreadFleetPanels(props: ThreadFleetPanelsProps) {
         <RvbTraySection
           data={ctx.tray}
           busy={busy}
-          defaultSummary={props.threadTitle ?? props.projectName ?? gt("Thread decision")}
+          defaultSummary={props.threadTitle ?? props.projectName ?? gt`Thread decision`}
           onDecideItem={(itemId, decision) =>
             void dispatchAction({
               kind: "decideTrayItem",
@@ -283,7 +284,7 @@ export function ThreadFleetPanels(props: ThreadFleetPanelsProps) {
             toastManager.add(
               stackedThreadToast({
                 type: "info",
-                title: gt("Copied to clipboard"),
+                title: gt`Copied to clipboard`,
               }),
             );
           }}

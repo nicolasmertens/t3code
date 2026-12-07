@@ -73,8 +73,8 @@ export function SidebarMoveThreadDialog(props: {
               unstyled
               value={query}
               onChange={(event) => setQuery(event.currentTarget.value)}
-              placeholder={gt("Filter projects...")}
-              aria-label={gt("Filter target projects")}
+              placeholder={gt`Filter projects...`}
+              aria-label={gt`Filter target projects`}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && filteredTargets.length > 0 && threadRef) {
                   event.preventDefault();
@@ -186,7 +186,7 @@ export function SidebarOrganizeNoProjectDialog(props: {
                             <Button
                               size="xs"
                               variant="outline"
-                              aria-label={gt("Move {title} to project", { title: thread.title })}
+                              aria-label={gt`Move ${{ title: thread.title }} to project`}
                             />
                           }
                         >

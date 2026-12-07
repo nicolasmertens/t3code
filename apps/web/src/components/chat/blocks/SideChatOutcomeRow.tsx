@@ -54,7 +54,7 @@ export function SideChatOutcomeRow({ item, onOpenThread }: SideChatOutcomeRowPro
   const outcome = item.sideChatOutcome;
   const isRunning = outcome.status === "running";
   const hasDetails = !isRunning && item.message.trim().length > 0;
-  const preview = isRunning ? gt("Running in background…") : summarizeOutcomeMessage(item.message);
+  const preview = isRunning ? gt`Running in background…` : summarizeOutcomeMessage(item.message);
 
   const toggleProps = hasDetails
     ? {
@@ -110,7 +110,7 @@ export function SideChatOutcomeRow({ item, onOpenThread }: SideChatOutcomeRowPro
             onOpenThread(outcome.sideChatThreadId, undefined, "primary");
           }}
         >
-          {gt("Open side chat")}
+          {gt`Open side chat`}
         </InlineButton>
       }
     >

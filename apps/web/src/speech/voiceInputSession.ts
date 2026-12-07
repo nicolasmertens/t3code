@@ -377,6 +377,13 @@ export class VoiceInputSession {
 const sessions = new Map<VoiceInputSession, number>();
 const registryListeners = new Set<() => void>();
 
+export function hasActiveVoiceInput(ownerKey: string): boolean {
+  for (const session of sessions.keys()) {
+    if (session.ownerKey === ownerKey && voiceInputBlocksSubmission(session.state)) return true;
+  }
+  return false;
+}
+
 function sameKey(session: VoiceInputSession, key: SessionKey): boolean {
   return (
     session.key.prepared === key.prepared &&
@@ -499,4 +506,17 @@ export function cancelAllActiveVoiceInputSessions(): void {
   for (const session of sessions.keys()) {
     session.cancel();
   }
+}
+
+export function hasPresentedActiveVoiceInput(): boolean {
+  for (const session of sessions.keys()) {
+    if (
+      session.ownerKey !== null &&
+      presentedOwners.has(session.ownerKey) &&
+      voiceInputBlocksSubmission(session.state)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }

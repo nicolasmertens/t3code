@@ -22,12 +22,12 @@ export function GlobalTalkToFleetPill() {
 
   const statusText =
     state.phase === "speaking"
-      ? gt("Fleet speaking")
+      ? gt`Fleet speaking`
       : state.phase === "thinking"
-        ? gt("Fleet thinking")
+        ? gt`Fleet thinking`
         : state.phase === "reconnecting"
-          ? gt("Reconnecting")
-          : gt("Fleet listening");
+          ? gt`Reconnecting`
+          : gt`Fleet listening`;
 
   const pill = (
     <View pointerEvents="box-none" className="absolute inset-0">
@@ -37,7 +37,7 @@ export function GlobalTalkToFleetPill() {
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Return to Talk to Fleet")}
+          accessibilityLabel={gt`Return to Talk to Fleet`}
           onPress={() => {
             whenRootNavigationReady(() => {
               rootNavigationRef.navigate("TalkToFleet");
@@ -56,7 +56,7 @@ export function GlobalTalkToFleetPill() {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={state.muted ? gt("Unmute microphone") : gt("Mute microphone")}
+          accessibilityLabel={state.muted ? gt`Unmute microphone` : gt`Mute microphone`}
           onPress={toggleMute}
           className={cn(
             "rounded-full p-1.5 active:opacity-75",
@@ -73,7 +73,7 @@ export function GlobalTalkToFleetPill() {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("End Talk to Fleet")}
+          accessibilityLabel={gt`End Talk to Fleet`}
           onPress={hangup}
           className="rounded-full bg-danger p-1.5 active:opacity-75"
         >

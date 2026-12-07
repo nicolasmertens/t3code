@@ -49,6 +49,9 @@ export function resolveCloudPublicConfig(): CloudPublicConfig {
 }
 
 /** Relay telemetry is permanently disabled in this build. */
+export function setServerRelayTelemetry(_allowed: boolean | null): void {}
+
+/** Relay telemetry is permanently disabled in this build. */
 export function relayTelemetryEnabled(): boolean | null {
   return false;
 }

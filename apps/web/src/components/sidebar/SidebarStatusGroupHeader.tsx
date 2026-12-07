@@ -4,7 +4,7 @@ import {
   CircleCheckIcon,
   CircleDotDashedIcon,
 } from "lucide-react";
-import { msg, useMessages } from "gt-react";
+import { msg, type Msg, useMessages } from "gt-react";
 import { memo } from "react";
 
 import { cn } from "~/lib/utils";
@@ -13,23 +13,23 @@ import type { SidebarStatusBucketKey } from "./sidebarGrouping.logic";
 const STATUS_BUCKET_META: Record<
   SidebarStatusBucketKey,
   {
-    readonly label: string;
+    readonly label: string | Msg;
     readonly badgeClassName: string;
     readonly pillClassName: string;
   }
 > = {
   attention: {
-    label: msg("Needs Attention", { $context: "sidebar status group header" }),
+    label: msg({ context: "sidebar status group header" })`Needs Attention`,
     badgeClassName: "bg-warning/15 text-warning-foreground",
     pillClassName: "bg-warning/15 text-warning-foreground",
   },
   active: {
-    label: msg("Active", { $context: "sidebar status group header" }),
+    label: msg({ context: "sidebar status group header" })`Active`,
     badgeClassName: "bg-sidebar-row-hover text-sidebar-muted-foreground",
     pillClassName: "bg-sidebar-row-hover text-sidebar-muted-foreground",
   },
   done: {
-    label: msg("Done", { $context: "sidebar status group header" }),
+    label: msg({ context: "sidebar status group header" })`Done`,
     badgeClassName: "bg-success/15 text-success-foreground",
     pillClassName: "bg-success/15 text-success-foreground",
   },

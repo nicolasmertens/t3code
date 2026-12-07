@@ -70,23 +70,23 @@ export interface VoiceSidechatPaneProps {
 function resolvePhaseLabel(gt: ReturnType<typeof useGT>, phase: TalkToFleetWebPhase): string {
   switch (phase) {
     case "connecting":
-      return gt("Connecting...");
+      return gt`Connecting...`;
     case "listening":
-      return gt("Listening");
+      return gt`Listening`;
     case "thinking":
-      return gt("Thinking...");
+      return gt`Thinking...`;
     case "speaking":
-      return gt("Speaking");
+      return gt`Speaking`;
     case "reconnecting":
-      return gt("Reconnecting...");
+      return gt`Reconnecting...`;
     case "paused":
-      return gt("Paused");
+      return gt`Paused`;
     case "ended":
-      return gt("Ended");
+      return gt`Ended`;
     case "error":
-      return gt("Error");
+      return gt`Error`;
     case "idle":
-      return gt("Ready");
+      return gt`Ready`;
   }
 }
 
@@ -207,10 +207,10 @@ export function VoiceSidechatPane({
   const handleAddToChat = () => {
     if (visibleTranscript.length === 0) return;
     const summaryLines = visibleTranscript.slice(-12).map((item) => {
-      const speaker = item.speaker === "you" ? gt("You") : gt("Voice");
+      const speaker = item.speaker === "you" ? gt`You` : gt`Voice`;
       return `- **${speaker}:** ${item.text.trim()}`;
     });
-    const note = `${gt("Voice sidechat notes ({title}):", { title: threadTitle })}\n${summaryLines.join("\n")}`;
+    const note = `${gt`Voice sidechat notes (${{ title: threadTitle }}):`}\n${summaryLines.join("\n")}`;
     const draftStore = useComposerDraftStore.getState();
     const existing = draftStore.getComposerDraft(composerDraftTarget)?.prompt ?? "";
     const trimmedExisting = existing.trimEnd();
@@ -218,23 +218,23 @@ export function VoiceSidechatPane({
     draftStore.setPrompt(composerDraftTarget, nextPrompt);
     toastManager.add({
       type: "success",
-      title: gt("Added voice notes to composer"),
+      title: gt`Added voice notes to composer`,
     });
   };
 
   const selectedMicValue = state.selectedMicrophoneId || SYSTEM_DEFAULT_MIC;
   const selectedMicLabel = state.selectedMicrophoneId
     ? (microphones.find((mic) => mic.deviceId === state.selectedMicrophoneId)?.label ??
-      gt("Saved microphone"))
-    : gt("Default microphone");
+      gt`Saved microphone`)
+    : gt`Default microphone`;
 
   const otherTargetLabel =
     state.scopedThreadTitle ||
     (state.scopedThreadId
-      ? gt("another thread")
+      ? gt`another thread`
       : ((state.environmentId
           ? environments.find((env) => env.environmentId === state.environmentId)?.label
-          : null) ?? gt("Talk to Fleet")));
+          : null) ?? gt`Talk to Fleet`));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-background">
@@ -280,7 +280,7 @@ export function VoiceSidechatPane({
                 }
               />
               <TooltipPopup>
-                {gt("Stale sources: {sources}", { sources: visibleDegraded.join(", ") })}
+                {gt`Stale sources: ${{ sources: visibleDegraded.join(", ") }}`}
               </TooltipPopup>
             </Tooltip>
           ) : null}
@@ -295,7 +295,7 @@ export function VoiceSidechatPane({
             onClick={handleAddToChat}
           >
             <PlusIcon />
-            {gt("Add to chat")}
+            {gt`Add to chat`}
           </Button>
           <Tooltip>
             <TooltipTrigger
@@ -305,7 +305,7 @@ export function VoiceSidechatPane({
                   size="icon-xs"
                   variant="ghost-muted"
                   disabled={!canOperate}
-                  aria-label={gt("Start new voice session")}
+                  aria-label={gt`Start new voice session`}
                   onClick={() => {
                     if (isCallOnThisThread) {
                       talkToFleetController.newSession();
@@ -318,7 +318,7 @@ export function VoiceSidechatPane({
                 </Button>
               }
             />
-            <TooltipPopup>{gt("Start new voice session")}</TooltipPopup>
+            <TooltipPopup>{gt`Start new voice session`}</TooltipPopup>
           </Tooltip>
           <Tooltip>
             <TooltipTrigger
@@ -327,14 +327,14 @@ export function VoiceSidechatPane({
                   type="button"
                   size="icon-xs"
                   variant="ghost-muted"
-                  aria-label={gt("Close voice sidechat")}
+                  aria-label={gt`Close voice sidechat`}
                   onClick={onClose}
                 >
                   <XIcon />
                 </Button>
               }
             />
-            <TooltipPopup>{gt("Close")}</TooltipPopup>
+            <TooltipPopup>{gt`Close`}</TooltipPopup>
           </Tooltip>
         </div>
       </div>
@@ -342,7 +342,7 @@ export function VoiceSidechatPane({
       {isCallElsewhere ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-accent/35 px-3 py-2 text-xs">
           <span className="min-w-0 flex-1 text-foreground">
-            {gt("Voice session active on {target}", { target: otherTargetLabel })}
+            {gt`Voice session active on ${{ target: otherTargetLabel }}`}
           </span>
           <div className="flex shrink-0 items-center gap-1.5">
             {state.scopedThreadId && state.environmentId ? (
@@ -361,11 +361,11 @@ export function VoiceSidechatPane({
                 }}
               >
                 <ExternalLinkIcon />
-                {gt("Jump")}
+                {gt`Jump`}
               </Button>
             ) : null}
             <Button type="button" size="xs" disabled={!canOperate} onClick={startForThisThread}>
-              {gt("Switch here")}
+              {gt`Switch here`}
             </Button>
           </div>
         </div>
@@ -386,15 +386,15 @@ export function VoiceSidechatPane({
               onClick={() => talkToFleetController.interruptAssistant()}
             >
               <HandIcon />
-              {gt("Interrupt")}
+              {gt`Interrupt`}
             </Button>
           ) : (
             <span className="truncate text-2xs text-muted-foreground">
               {isCallOnThisThread
                 ? state.muted
-                  ? gt("Microphone muted")
-                  : gt("Speak naturally anytime. Interrupt to steer.")
-                : gt("Talk hands-free with your main session and fleet.")}
+                  ? gt`Microphone muted`
+                  : gt`Speak naturally anytime. Interrupt to steer.`
+                : gt`Talk hands-free with your main session and fleet.`}
             </span>
           )}
         </div>
@@ -406,11 +406,11 @@ export function VoiceSidechatPane({
             void talkToFleetController.setMicrophoneId(nextId);
           }}
         >
-          <SelectTrigger size="sm" aria-label={gt("Microphone")} className="h-7 w-36 shrink-0">
+          <SelectTrigger size="sm" aria-label={gt`Microphone`} className="h-7 w-36 shrink-0">
             <SelectValue>{selectedMicLabel}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
-            <SelectItem value={SYSTEM_DEFAULT_MIC}>{gt("Default microphone")}</SelectItem>
+            <SelectItem value={SYSTEM_DEFAULT_MIC}>{gt`Default microphone`}</SelectItem>
             {microphones.map((mic) => (
               <SelectItem key={mic.deviceId} value={mic.deviceId}>
                 {mic.label}
@@ -434,7 +434,7 @@ export function VoiceSidechatPane({
               disabled={!canOperate}
               onClick={startForThisThread}
             >
-              {gt("Retry")}
+              {gt`Retry`}
             </Button>
           </div>
         ) : null}
@@ -463,7 +463,7 @@ export function VoiceSidechatPane({
                         </p>
                       ) : card.sourceAge ? (
                         <p className="truncate text-2xs text-muted-foreground">
-                          {gt("Checked {age}", { age: card.sourceAge })}
+                          {gt`Checked ${{ age: card.sourceAge }}`}
                         </p>
                       ) : null}
                     </div>
@@ -535,7 +535,7 @@ export function VoiceSidechatPane({
                           }
                         }}
                       >
-                        {gt("Approve")}
+                        {gt`Approve`}
                       </Button>
                       <Button
                         type="button"
@@ -561,12 +561,12 @@ export function VoiceSidechatPane({
                           }
                         }}
                       >
-                        {gt("Decline")}
+                        {gt`Decline`}
                       </Button>
                     </div>
                   ) : (
                     <span className="text-2xs font-medium text-muted-foreground">
-                      {card.status === "approved" ? gt("Approved") : gt("Declined")}
+                      {card.status === "approved" ? gt`Approved` : gt`Declined`}
                     </span>
                   )}
                 </div>
@@ -588,7 +588,7 @@ export function VoiceSidechatPane({
                 )}
               >
                 <p className="mb-0.5 text-3xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {item.speaker === "you" ? gt("You") : gt("Fleet")}
+                  {item.speaker === "you" ? gt`You` : gt`Fleet`}
                 </p>
                 <p className="whitespace-pre-wrap">{item.text}</p>
               </div>
@@ -597,13 +597,9 @@ export function VoiceSidechatPane({
         ) : visibleCards.length === 0 && !visibleError ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-8 text-center">
             <AudioLinesIcon className="size-7 text-muted-foreground/50" />
-            <p className="text-xs font-medium text-foreground">
-              {gt("Main-session Voice sidechat")}
-            </p>
+            <p className="text-xs font-medium text-foreground">{gt`Main-session Voice sidechat`}</p>
             <p className="max-w-xs text-2xs leading-relaxed text-muted-foreground">
-              {gt(
-                "Ask questions, review progress, approve requests, or steer this thread by voice.",
-              )}
+              {gt`Ask questions, review progress, approve requests, or steer this thread by voice.`}
             </p>
           </div>
         ) : null}
@@ -616,7 +612,7 @@ export function VoiceSidechatPane({
             size="icon-sm"
             variant={state.muted ? "destructive-outline" : "outline"}
             disabled={!isCallOnThisThread}
-            aria-label={state.muted ? gt("Unmute microphone") : gt("Mute microphone")}
+            aria-label={state.muted ? gt`Unmute microphone` : gt`Mute microphone`}
             onClick={() => talkToFleetController.toggleMute()}
           >
             {state.muted ? <MicOffIcon /> : <MicIcon />}
@@ -625,7 +621,7 @@ export function VoiceSidechatPane({
             type="button"
             size="icon-sm"
             variant={state.showCaptions ? "secondary" : "outline"}
-            aria-label={state.showCaptions ? gt("Hide captions") : gt("Show captions")}
+            aria-label={state.showCaptions ? gt`Hide captions` : gt`Show captions`}
             onClick={() => talkToFleetController.toggleCaptions()}
           >
             <CaptionsIcon />
@@ -640,12 +636,12 @@ export function VoiceSidechatPane({
             onClick={() => talkToFleetController.stop()}
           >
             <PhoneOffIcon />
-            {gt("End call")}
+            {gt`End call`}
           </Button>
         ) : (
           <Button type="button" size="sm" disabled={!canOperate} onClick={startForThisThread}>
             <PhoneIcon />
-            {gt("Start voice")}
+            {gt`Start voice`}
           </Button>
         )}
       </div>

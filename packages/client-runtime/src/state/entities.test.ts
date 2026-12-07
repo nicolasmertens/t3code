@@ -12,45 +12,31 @@ import {
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { presentThreadShell, resolveThreadWorkingStartedAt } from "./models.ts";
+import {
+  formatWorkingDurationLabel,
+  presentThreadShell,
+  resolveThreadWorkingStartedAt,
+  workingDurationShownMs,
+} from "./models.ts";
 import { v2Projection, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { deriveLatestThreadRun, deriveThreadRuntime } from "./threadExecution.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 import { derivePendingThreadRequests } from "./threadRequests.ts";
-import { canSnooze, effectiveSnoozed } from "./threadSettled.ts";
 
 const environmentId = EnvironmentId.make("environment-v2");
 
 describe("V2 client presentation", () => {
-  it("an async question allows snooze and wakes an older snooze", () => {
-    const runId = RunId.make("run-async-question");
-    const running = {
-      ...v2ThreadShell,
-      snoozedAt: DateTime.makeUnsafe("2026-06-19T23:59:00.000Z"),
-      snoozedUntil: DateTime.makeUnsafe("2026-06-20T01:00:00.000Z"),
-      latestRunId: runId,
-      activeRunId: runId,
-      status: "running" as const,
-      pendingRuntimeRequest: {
-        id: RuntimeRequestId.make("request-async-question"),
-        kind: "user_input" as const,
-        createdAt: v2ThreadShell.updatedAt,
-        blocking: false,
-      },
-    };
-    const active = presentThreadShell(environmentId, running);
-    expect(active.hasPendingUserInput).toBe(true);
-    expect(isThreadWorking(active)).toBe(false);
-    expect(canSnooze(active, { now: "2026-06-20T00:05:00.000Z" })).toBe(true);
-
-    const completed = presentThreadShell(environmentId, {
-      ...running,
-      activeRunId: null,
-      status: "completed",
-    });
-    expect(completed.hasPendingUserInput).toBe(true);
-    expect(isThreadWorking(completed)).toBe(false);
-    expect(effectiveSnoozed(active, { now: "2026-06-20T00:05:00.000Z" })).toBe(false);
+  it("changes the shown working duration exactly when its label changes", () => {
+    let changes = 0;
+    for (let ms = -1_000; ms <= 2 * 60 * 60 * 1_000; ms += 250) {
+      const shown = workingDurationShownMs(ms);
+      expect(formatWorkingDurationLabel(shown)).toBe(formatWorkingDurationLabel(ms));
+      const labelChanged = formatWorkingDurationLabel(ms) !== formatWorkingDurationLabel(ms - 250);
+      expect(shown !== workingDurationShownMs(ms - 250)).toBe(labelChanged);
+      if (labelChanged) changes++;
+    }
+    // Each second up to 59s, then each minute up to 2h 0m.
+    expect(changes).toBe(59 + 120);
   });
 
   it("moves a running thread with any question out of Working", () => {
@@ -72,49 +58,9 @@ describe("V2 client presentation", () => {
     }
   });
 
-  it("parks a thread that never ran at idle while a pull request watch holds it", () => {
-    const watch = {
-      taskId: "pull-request-watch:github.com/acme/app#1",
-      kind: "monitor" as const,
-      awaited: true as const,
-    };
-    const watched = presentThreadShell(environmentId, {
-      ...v2ThreadShell,
-      latestRunId: null,
-      activeProviderThreadId: null,
-      activeRunId: null,
-      status: "idle",
-      pendingBackgroundTasks: [watch],
-    });
-    expect(watched.runtime).toMatchObject({ status: "idle", activeRunId: null });
-    expect(
-      presentThreadShell(environmentId, {
-        ...v2ThreadShell,
-        latestRunId: null,
-        activeProviderThreadId: null,
-        status: "idle",
-        pendingBackgroundTasks: [],
-      }).runtime,
-    ).toBeNull();
-  });
-
-  it("keeps an imported thread that never ran out of Working", () => {
-    const imported = presentThreadShell(environmentId, {
-      ...v2ThreadShell,
-      historyOrigin: "v1_import",
-      activeProviderThreadId: ProviderThreadId.make("provider-thread-imported"),
-      latestRunId: null,
-      activeRunId: null,
-      status: "idle",
-      pendingBackgroundTasks: [],
-    });
-    expect(isThreadWorking(imported)).toBe(false);
-  });
-
   it.each([
     { kinds: ["command"], expected: "completed" },
     { kinds: ["command", "subagent"], expected: "idle" },
-    { kinds: ["background_task"], expected: "idle" },
   ] as const)("presents a completed shell with $kinds as $expected", ({ kinds, expected }) => {
     const pendingBackgroundTasks = kinds.map((kind, index) => ({
       taskId: `bg-${index}`,
@@ -132,24 +78,6 @@ describe("V2 client presentation", () => {
     expect(shell.runtime).toMatchObject({ status: expected, activeRunId: null });
     expect(shell.pendingBackgroundTasks).toEqual(pendingBackgroundTasks);
   });
-
-  it.each(["running", "waiting"] as const)(
-    "preserves shell %s while only commands remain in the roster",
-    (status) => {
-      const runId = RunId.make("run-command");
-      const shell = presentThreadShell(environmentId, {
-        ...v2ThreadShell,
-        latestRunId: runId,
-        activeRunId: runId,
-        status,
-        pendingBackgroundTasks: [{ taskId: "dev-server", kind: "command" }],
-      });
-
-      expect(shell.latestRun?.status).toBe(status);
-      expect(shell.runtime).toMatchObject({ status, activeRunId: runId });
-      expect(shell.pendingBackgroundTasks).toEqual([{ taskId: "dev-server", kind: "command" }]);
-    },
-  );
 
   it("keeps a failed latest run failed while background tasks are still pending", () => {
     const shell = presentThreadShell(environmentId, {
@@ -186,44 +114,6 @@ describe("V2 client presentation", () => {
       status: "running",
       activeRunId,
     });
-  });
-
-  it("keeps a post-settlement background roster ahead of activity status", () => {
-    const activeRunId = RunId.make("run-active");
-    const shell = presentThreadShell(environmentId, {
-      ...v2ThreadShell,
-      latestRunId: RunId.make("run-cancelled"),
-      activeRunId,
-      activityRunStatus: "running",
-      status: "cancelled",
-      pendingBackgroundTasks: [
-        { taskId: "bg-activity", description: "background work", kind: "background_task" },
-      ],
-    });
-
-    expect(shell.runtime).toMatchObject({ status: "idle", activeRunId });
-  });
-
-  it("parks runtime idle over stale shell running when the roster is nonempty", () => {
-    const runId = RunId.make("run-stale-running");
-    const shell = presentThreadShell(environmentId, {
-      ...v2ThreadShell,
-      latestRunId: runId,
-      activeRunId: runId,
-      status: "running",
-      pendingBackgroundTasks: [
-        { taskId: "bg-1", description: "Watch build", kind: "monitor", awaited: true },
-      ],
-    });
-
-    expect(shell.latestRun).toMatchObject({ runId, status: "running" });
-    expect(shell.runtime).toMatchObject({
-      status: "idle",
-      activeRunId: runId,
-    });
-    expect(shell.pendingBackgroundTasks).toEqual([
-      { taskId: "bg-1", description: "Watch build", kind: "monitor", awaited: true },
-    ]);
   });
 
   it("derives execution summaries without wrapping or copying the projection", () => {

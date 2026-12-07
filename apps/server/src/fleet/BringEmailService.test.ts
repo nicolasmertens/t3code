@@ -417,7 +417,7 @@ describe("BringEmailService", () => {
         // Simulate pending approval request
         shell.pendingRuntimeRequest = {
           id: RuntimeRequestId.make("req-1"),
-          kind: "command_approval",
+          kind: "command",
           createdAt: NOW_UTC,
           blocking: true,
         };

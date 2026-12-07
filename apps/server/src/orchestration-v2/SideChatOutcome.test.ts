@@ -4,6 +4,7 @@ import {
   EventId,
   MessageId,
   NonNegativeInt,
+  PositiveInt,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -280,6 +281,7 @@ it.effect(
               runOrdinal: turnInput.runOrdinal,
               status: "failed",
               failure,
+              failureItemOrdinal: PositiveInt.make(1),
               threadDisposition: "reusable",
             });
           }
@@ -543,7 +545,7 @@ it.effect(
           assert.equal(failNotice.runId, parentTurn1.runId);
           assert.equal(failNotice.status, "failed");
           assert.equal(failNotice.sideChatOutcome?.status, "failed");
-          assert.include(failNotice.message, "Provider turn failed.");
+          assert.include(failNotice.message, "Deploy hook returned 503");
           assert.isAbove(
             afterVisibleIds.indexOf(failNotice.id),
             afterVisibleIds.indexOf(afterParentAssistant.id),
@@ -582,7 +584,7 @@ it.effect(
           "Completed background side chats launched from this thread since your last turn:",
         );
         assert.include(parentTurn2.message.text, "Sent the status update to Noel.");
-        assert.include(parentTurn2.message.text, "Provider turn failed.");
+        assert.include(parentTurn2.message.text, "Deploy hook returned 503");
         assert.include(parentTurn2.message.text, "</background_side_chat_outcomes>");
         assert.include(parentTurn2.message.text, "What happened in the background?");
 

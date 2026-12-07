@@ -21,15 +21,15 @@ export function RvbTraySection(props: {
   return (
     <FleetModuleSection
       headingId="thread-details-rvb-tray-heading"
-      title={gt("RvB action tray")}
+      title={gt`RvB action tray`}
       status={props.data.status}
       note={
         props.data.settled
-          ? gt("Settled & locked")
+          ? gt`Settled & locked`
           : props.data.items.length > 0
-            ? gt("{count} pending", {
+            ? gt`${{
                 count: props.data.items.filter((i) => i.decision === "pending").length,
-              })
+              }} pending`
             : props.data.note
       }
       actions={
@@ -39,10 +39,10 @@ export function RvbTraySection(props: {
           part="meta"
           disabled={props.busy}
           onClick={() => void props.onLockAndSettle(summary.trim() || props.defaultSummary)}
-          aria-label={gt("Record decision lock, commit to Librarian, and settle thread")}
+          aria-label={gt`Record decision lock, commit to Librarian, and settle thread`}
         >
           <LockIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-          <span>{gt("Lock & settle")}</span>
+          <span>{gt`Lock & settle`}</span>
         </ThreadDetailsControl>
       }
     >
@@ -63,10 +63,10 @@ export function RvbTraySection(props: {
               }
               label={
                 item.decision === "approved"
-                  ? gt("Approved")
+                  ? gt`Approved`
                   : item.decision === "rejected"
-                    ? gt("Rejected")
-                    : gt("Pending")
+                    ? gt`Rejected`
+                    : gt`Pending`
               }
             />
           </div>
@@ -78,7 +78,7 @@ export function RvbTraySection(props: {
               className="inline-flex items-center gap-0.5 rounded bg-success/15 px-1.5 py-0.5 text-3xs font-medium text-success-foreground"
             >
               <CheckIcon className="size-3" aria-hidden />
-              <span>{gt("Approve")}</span>
+              <span>{gt`Approve`}</span>
             </button>
             <button
               type="button"
@@ -87,7 +87,7 @@ export function RvbTraySection(props: {
               className="inline-flex items-center gap-0.5 rounded bg-destructive/15 px-1.5 py-0.5 text-3xs font-medium text-destructive"
             >
               <XIcon className="size-3" aria-hidden />
-              <span>{gt("Reject")}</span>
+              <span>{gt`Reject`}</span>
             </button>
             {item.copyText ? (
               <button
@@ -96,7 +96,7 @@ export function RvbTraySection(props: {
                 className="ml-auto inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-3xs text-muted-foreground hover:bg-muted"
               >
                 <CopyIcon className="size-3" aria-hidden />
-                <span>{gt("Copy")}</span>
+                <span>{gt`Copy`}</span>
               </button>
             ) : null}
           </div>
@@ -107,7 +107,7 @@ export function RvbTraySection(props: {
         type="text"
         value={summary}
         onChange={(e) => setSummary(e.target.value)}
-        placeholder={gt("Decision summary for Lock & settle...")}
+        placeholder={gt`Decision summary for Lock & settle...`}
         className="h-7 rounded border border-input bg-background px-2 text-xs"
       />
     </FleetModuleSection>

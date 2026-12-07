@@ -96,10 +96,10 @@ export const BrowneSmartDial = memo(function BrowneSmartDial(props: {
     readonly label: string;
     readonly icon: typeof ZapIcon;
   }> = [
-    { id: "fast", label: gt("Fast"), icon: ZapIcon },
-    { id: "daily", label: gt("Daily"), icon: FlameIcon },
-    { id: "deep", label: gt("Deep"), icon: LayersIcon },
-    { id: "unfiltered", label: gt("Unfiltered"), icon: ShieldOffIcon },
+    { id: "fast", label: gt`Fast`, icon: ZapIcon },
+    { id: "daily", label: gt`Daily`, icon: FlameIcon },
+    { id: "deep", label: gt`Deep`, icon: LayersIcon },
+    { id: "unfiltered", label: gt`Unfiltered`, icon: ShieldOffIcon },
   ];
 
   const providers = serverConfig?.providers ?? [];
@@ -235,7 +235,7 @@ export const BrowneSmartDial = memo(function BrowneSmartDial(props: {
               aria-label={
                 route
                   ? `${meta.label}: ${route.modelName} (${route.displayName})`
-                  : `${meta.label}: ${gt("Unavailable")}`
+                  : `${meta.label}: ${gt`Unavailable`}`
               }
               onClick={() => {
                 if (!route) return;
@@ -260,7 +260,7 @@ export const BrowneSmartDial = memo(function BrowneSmartDial(props: {
                 ) : null}
               </span>
               <span className="w-full truncate text-2xs text-muted-foreground">
-                {route ? route.modelName : gt("Unavailable")}
+                {route ? route.modelName : gt`Unavailable`}
               </span>
             </button>
           );

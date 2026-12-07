@@ -48,7 +48,7 @@ export function ProjectTagInlineEditor(props: {
       {props.compact ? (
         <div className="flex items-center justify-between gap-2">
           <span className="min-w-0 truncate text-xs font-medium text-foreground">
-            {gt("Tags for {project}", { project: props.projectName })}
+            {gt`Tags for ${{ project: props.projectName }}`}
           </span>
           {props.onDone ? (
             <Button
@@ -61,7 +61,7 @@ export function ProjectTagInlineEditor(props: {
                 props.onDone?.();
               }}
             >
-              {gt("Done")}
+              {gt`Done`}
             </Button>
           ) : null}
         </div>
@@ -77,7 +77,7 @@ export function ProjectTagInlineEditor(props: {
               <span className="truncate">{tag}</span>
               <button
                 type="button"
-                aria-label={gt("Remove tag {tag}", { tag })}
+                aria-label={gt`Remove tag ${{ tag }}`}
                 className="inline-flex size-3.5 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
@@ -91,7 +91,7 @@ export function ProjectTagInlineEditor(props: {
           ))}
         </div>
       ) : (
-        <span className="text-xs text-muted-foreground">{gt("No tags yet.")}</span>
+        <span className="text-xs text-muted-foreground">{gt`No tags yet.`}</span>
       )}
 
       {quickAssignTags.length > 0 ? (
@@ -122,8 +122,8 @@ export function ProjectTagInlineEditor(props: {
           autoFocus={props.autoFocus}
           className={props.compact ? "min-w-0 flex-1" : "min-w-0 flex-1 sm:max-w-52"}
           value={draft}
-          placeholder={gt("Add tag...")}
-          aria-label={gt("Add tag")}
+          placeholder={gt`Add tag...`}
+          aria-label={gt`Add tag`}
           onPointerDown={(event) => event.stopPropagation()}
           onChange={(event) => setDraft(event.currentTarget.value)}
           onKeyDown={(event) => {
@@ -151,7 +151,7 @@ export function ProjectTagInlineEditor(props: {
             commitDraft();
           }}
         >
-          {gt("Add")}
+          {gt`Add`}
         </Button>
       </div>
     </div>

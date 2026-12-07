@@ -134,7 +134,7 @@ export function BlockActionPill({
   };
 
   const tooltipLabel =
-    status === "started" ? gt("Started in background") : (prompt ?? gt("Run in background"));
+    status === "started" ? gt`Started in background` : (prompt ?? gt`Run in background`);
 
   return (
     <SharedTooltipTrigger
