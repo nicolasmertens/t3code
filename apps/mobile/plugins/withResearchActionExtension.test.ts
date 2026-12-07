@@ -248,9 +248,6 @@ describe("withResearchActionExtension", () => {
     };
 
     const config = withResearchActionExtension(baseConfig);
-    expect(config.ios?.entitlements?.["com.apple.security.application-groups"]).toContain(
-      "group.com.nicolasmertens.browne",
-    );
     expect(config.ios?.entitlements?.["keychain-access-groups"]).toContain(
       "$(AppIdentifierPrefix)com.nicolasmertens.browne",
     );
@@ -260,7 +257,6 @@ describe("withResearchActionExtension", () => {
         targetName: "BrowneResearchAction",
         bundleIdentifier: "com.nicolasmertens.browne.research-action",
         entitlements: {
-          "com.apple.security.application-groups": ["group.com.nicolasmertens.browne"],
           "keychain-access-groups": ["$(AppIdentifierPrefix)com.nicolasmertens.browne"],
         },
       },
@@ -285,7 +281,7 @@ describe("withResearchActionExtension", () => {
       NodePath.join(targetDir, "BrowneResearchAction.entitlements"),
       "utf8",
     );
-    expect(entitlements).toContain("<string>group.com.nicolasmertens.browne</string>");
+    expect(entitlements).not.toContain("com.apple.security.application-groups");
     expect(entitlements).toContain(
       "<string>$(AppIdentifierPrefix)com.nicolasmertens.browne</string>",
     );

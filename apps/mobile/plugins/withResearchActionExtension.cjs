@@ -60,15 +60,11 @@ function ensureStringArrayEntitlement(entitlements, key, value) {
   entitlements[key] = current;
 }
 
-function buildEntitlementsPlist({ appGroupId, keychainAccessGroup }) {
+function buildEntitlementsPlist({ keychainAccessGroup }) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>com.apple.security.application-groups</key>
-  <array>
-    <string>${escapeXml(appGroupId)}</string>
-  </array>
   <key>keychain-access-groups</key>
   <array>
     <string>${escapeXml(keychainAccessGroup)}</string>
@@ -136,10 +132,7 @@ function buildInfoPlist({ displayName, keychainAccessGroup }) {
 `;
 }
 
-function withExtensionConfig(
-  config,
-  { extensionBundleIdentifier, appGroupId, keychainAccessGroup },
-) {
+function withExtensionConfig(config, { extensionBundleIdentifier, keychainAccessGroup }) {
   if (!config.ios) {
     throw new Error("withResearchActionExtension: config.ios is missing.");
   }
@@ -149,7 +142,6 @@ function withExtensionConfig(
     targetName: TARGET_NAME,
     bundleIdentifier: extensionBundleIdentifier,
     entitlements: {
-      "com.apple.security.application-groups": [appGroupId],
       "keychain-access-groups": [keychainAccessGroup],
     },
   };
@@ -181,11 +173,6 @@ function withExtensionConfig(
   };
   ensureStringArrayEntitlement(
     config.ios.entitlements,
-    "com.apple.security.application-groups",
-    appGroupId,
-  );
-  ensureStringArrayEntitlement(
-    config.ios.entitlements,
     "keychain-access-groups",
     keychainAccessGroup,
   );
@@ -193,7 +180,7 @@ function withExtensionConfig(
   return config;
 }
 
-function withResearchActionFiles(config, { displayName, appGroupId, keychainAccessGroup }) {
+function withResearchActionFiles(config, { displayName, keychainAccessGroup }) {
   return withDangerousMod(config, [
     "ios",
     (cfg) => {
@@ -231,7 +218,7 @@ function withResearchActionFiles(config, { displayName, appGroupId, keychainAcce
 
       fs.writeFileSync(
         path.join(targetDir, `${TARGET_NAME}.entitlements`),
-        buildEntitlementsPlist({ appGroupId, keychainAccessGroup }),
+        buildEntitlementsPlist({ keychainAccessGroup }),
       );
       fs.writeFileSync(
         path.join(targetDir, "Info.plist"),
@@ -589,21 +576,18 @@ module.exports = function withResearchActionExtension(config) {
     throw new Error("withResearchActionExtension: config.ios.bundleIdentifier is required.");
   }
   const extensionBundleIdentifier = `${bundleIdentifier}.research-action`;
-  const appGroupId = `group.${bundleIdentifier}`;
   const keychainAccessGroup = `$(AppIdentifierPrefix)${bundleIdentifier}`;
   const displayName = `Research in ${config.name || "Browne"}`;
   const appleTeamId = config.ios?.appleTeamId;
 
   const updatedConfig = withExtensionConfig(config, {
     extensionBundleIdentifier,
-    appGroupId,
     keychainAccessGroup,
   });
 
   return withResearchActionXcodeProject(
     withResearchActionFiles(updatedConfig, {
       displayName,
-      appGroupId,
       keychainAccessGroup,
     }),
     {
