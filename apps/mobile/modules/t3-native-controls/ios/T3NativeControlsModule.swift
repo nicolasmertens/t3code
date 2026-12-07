@@ -160,6 +160,14 @@ public final class T3NativeControlsModule: Module {
     AsyncFunction("saveImageToLibrary") { (url: URL, mimeType: String, name: String, promise: Promise) in
       Self.saveImageToLibrary(url: url, mimeType: mimeType, name: name, promise: promise)
     }
+
+    Function("syncResearchExtensionTargets") { (targets: [[String: String]]) -> Bool in
+      T3ResearchExtensionStore.saveTargets(targets)
+    }
+
+    Function("clearResearchExtensionTargets") { () -> Bool in
+      T3ResearchExtensionStore.clearTargets()
+    }
   }
 
   // UIKit presenters are main-actor isolated rather than run on the JS thread

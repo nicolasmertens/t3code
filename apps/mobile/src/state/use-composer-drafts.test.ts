@@ -222,6 +222,7 @@ import {
   findNewTaskDraftKeys,
   flushComposerDrafts,
   getComposerDraftSnapshot,
+  isComposerDraftEmpty,
   mergeComposerDraftContentState,
   migrateLegacyNewTaskDraft,
   modelOptionMemoryAtom,
@@ -2413,6 +2414,78 @@ describe("mobile composer drafts", () => {
         attachments: [],
       },
     });
+
+    const taggedDraft: ComposerDraft = {
+      ...draft,
+      tags: ["research", "x"],
+    };
+    expect(clearComposerDraftContentState({ [draftKey]: taggedDraft }, draftKey)).toEqual({
+      [draftKey]: {
+        modelSelection: draft.modelSelection,
+        workspaceSelection: draft.workspaceSelection,
+        tags: ["research", "x"],
+        text: "",
+        attachments: [],
+      },
+    });
+    expect(
+      clearComposerDraftContentState({ [draftKey]: taggedDraft }, draftKey, { clearTags: true }),
+    ).toEqual({
+      [draftKey]: {
+        modelSelection: draft.modelSelection,
+        workspaceSelection: draft.workspaceSelection,
+        text: "",
+        attachments: [],
+      },
+    });
+  });
+
+  it("normalizes draft tags, preserves them on retarget, and merges/undoes share tags cleanly", () => {
+    const from = {
+      environmentId: EnvironmentId.make("environment-1"),
+      projectId: ProjectId.make("project-1"),
+    };
+    const to = {
+      environmentId: EnvironmentId.make("environment-2"),
+      projectId: ProjectId.make("project-2"),
+    };
+    const key = createNewTaskDraft(from);
+    expect(isComposerDraftEmpty(getComposerDraftSnapshot(key))).toBe(true);
+
+    updateComposerDraftSettings(key, { tags: ["research", "#X", "Research", "Step48"] });
+    expect(getComposerDraftSnapshot(key).tags).toEqual(["research", "X", "Step48"]);
+    expect(isComposerDraftEmpty(getComposerDraftSnapshot(key))).toBe(false);
+
+    retargetNewTaskDraft(key, to);
+    expect(getComposerDraftSnapshot(key).tags).toEqual(["research", "X", "Step48"]);
+
+    updateComposerDraftSettings(key, { tags: [] });
+    expect(getComposerDraftSnapshot(key).tags).toBeUndefined();
+    expect("tags" in getComposerDraftSnapshot(key)).toBe(false);
+    expect(isComposerDraftEmpty(getComposerDraftSnapshot(key))).toBe(true);
+
+    const shareKey = "new-task:share-tags";
+    const snapshot: ComposerDraft = {
+      text: "",
+      attachments: [],
+      tags: ["Keep"],
+    };
+    const merged = mergeComposerDraftContentState({ [shareKey]: snapshot }, shareKey, {
+      text: "https://x.com/user/status/1",
+      attachments: [],
+      tags: ["research", "x", "keep"],
+      sourceShareId: "share-x",
+    })[shareKey]!;
+    expect(merged.tags).toEqual(["Keep", "research", "x"]);
+
+    const userEdited: ComposerDraft = {
+      ...merged,
+      tags: ["Keep", "research", "Custom"],
+    };
+    expect(
+      undoComposerDraftMergeState({ [shareKey]: userEdited }, shareKey, snapshot, merged)[shareKey]
+        ?.tags,
+    ).toEqual(["Keep", "Custom"]);
   });
 
   it("drops another environment's upload stamp when a draft moves across machines", () => {

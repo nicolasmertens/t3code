@@ -28,6 +28,7 @@ import { useEffect, useState } from "react";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import * as Option from "effect/Option";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { normalizeProjectTags } from "@t3tools/client-runtime/state/project-tags";
 import type {
   EnvironmentShellState,
   EnvironmentThreadShell,
@@ -445,6 +446,7 @@ export interface ComposerDraft {
   readonly context?: OrchestrationMessageContext;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly importedShareIds?: ReadonlyArray<string>;
+  readonly tags?: ReadonlyArray<string>;
   readonly modelSelection?: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
@@ -464,6 +466,7 @@ export interface ComposerDraftContent {
   readonly text: string;
   readonly context?: OrchestrationMessageContext;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
+  readonly tags?: ReadonlyArray<string>;
   readonly sourceShareId?: string;
 }
 
@@ -488,6 +491,7 @@ export interface ComposerDraftWorkspaceSelection {
 
 export type ComposerDraftSettingsUpdate = Pick<
   ComposerDraft,
+  | "tags"
   | "modelSelection"
   | "runtimeMode"
   | "interactionMode"
@@ -523,6 +527,7 @@ const ComposerDraftSchema = Schema.Struct({
   context: Schema.optional(PersistedComposerContextSchema),
   attachments: Schema.Array(DraftComposerAttachmentSchema),
   importedShareIds: Schema.optional(Schema.Array(Schema.String)),
+  tags: Schema.optional(Schema.Array(Schema.String)),
   modelSelection: Schema.optional(ModelSelectionSchema),
   runtimeMode: Schema.optional(RuntimeModeSchema),
   interactionMode: Schema.optional(ProviderInteractionModeSchema),
@@ -703,6 +708,7 @@ function isEmptyDraft(draft: ComposerDraft): boolean {
   return (
     draft.text.length === 0 &&
     draft.attachments.length === 0 &&
+    (draft.tags === undefined || draft.tags.length === 0) &&
     draft.modelSelection === undefined &&
     draft.runtimeMode === undefined &&
     draft.interactionMode === undefined &&
@@ -773,7 +779,8 @@ export function decodePersistedComposerState(value: unknown): {
               draft.attachments.length === 0 &&
               draft.runtimeMode === undefined &&
               draft.interactionMode === undefined &&
-              draft.workspaceSelection === undefined
+              draft.workspaceSelection === undefined &&
+              (draft.tags === undefined || draft.tags.length === 0)
               ? { ...draft, modelSelection: undefined }
               : draft,
             now,
@@ -1284,6 +1291,8 @@ export async function removeDeliveredCloudQueuedMessage(
         (editor.runtimeMode !== undefined && editor.runtimeMode !== message.runtimeMode) ||
         (editor.interactionMode !== undefined &&
           editor.interactionMode !== message.interactionMode) ||
+        (editor.tags !== undefined &&
+          JSON.stringify(editor.tags) !== JSON.stringify(message.creation?.tags ?? [])) ||
         (editor.workspaceSelection !== undefined &&
           (editor.workspaceSelection.mode !== message.creation?.workspaceMode ||
             editor.workspaceSelection.branch !== message.creation?.branch ||
@@ -1336,27 +1345,38 @@ export async function restoreCloudComposerDrafts(accountId: string): Promise<voi
       for (const [key, draft] of Object.entries(saved.drafts)) {
         const existing = current[key];
         const attachmentIds = new Set(existing?.attachments.map((attachment) => attachment.id));
-        restored[key] = existing
+        const mergedTags = normalizeProjectTags([...(draft.tags ?? []), ...(existing?.tags ?? [])]);
+        const { tags: _draftTags, ...draftWithoutTags } = draft;
+        const existingWithoutTags = existing
+          ? (() => {
+              const { tags: _existingTags, ...rest } = existing;
+              return rest;
+            })()
+          : undefined;
+        restored[key] = existingWithoutTags
           ? {
-              ...draft,
-              ...existing,
-              text: mergeComposerDraftText(existing.text, draft.text),
+              ...draftWithoutTags,
+              ...existingWithoutTags,
+              text: mergeComposerDraftText(existingWithoutTags.text, draftWithoutTags.text),
               context: mergeReferencedComposerContext(
-                mergeComposerDraftText(existing.text, draft.text),
-                draft.context,
-                existing.context,
+                mergeComposerDraftText(existingWithoutTags.text, draftWithoutTags.text),
+                draftWithoutTags.context,
+                existingWithoutTags.context,
               ),
               // A concurrent import must not lose files, even above the send limit.
               attachments: [
-                ...existing.attachments,
-                ...draft.attachments.filter((attachment) => !attachmentIds.has(attachment.id)),
+                ...existingWithoutTags.attachments,
+                ...draftWithoutTags.attachments.filter(
+                  (attachment) => !attachmentIds.has(attachment.id),
+                ),
               ],
               importedShareIds: [
                 ...new Set([
-                  ...(existing.importedShareIds ?? []),
-                  ...(draft.importedShareIds ?? []),
+                  ...(existingWithoutTags.importedShareIds ?? []),
+                  ...(draftWithoutTags.importedShareIds ?? []),
                 ]),
               ],
+              ...(mergedTags.length > 0 ? { tags: mergedTags } : {}),
             }
           : draft;
       }
@@ -1611,10 +1631,17 @@ export function updateComposerDraftSettings(
   settings: Partial<ComposerDraftSettingsUpdate>,
 ): void {
   updateComposerDrafts((current) => {
-    const draft = {
-      ...normalizeDraft(current[draftKey]),
+    const existing = normalizeDraft(current[draftKey]);
+    const merged = {
+      ...existing,
       ...settings,
     };
+    const nextTags = "tags" in settings ? normalizeProjectTags(settings.tags ?? []) : merged.tags;
+    const { tags: _droppedTags, ...withoutTags } = merged;
+    const draft =
+      nextTags !== undefined && nextTags.length > 0
+        ? { ...withoutTags, tags: nextTags }
+        : withoutTags;
     return withComposerDraft(current, draftKey, draft);
   });
 }
@@ -1714,6 +1741,7 @@ export function clearComposerDraftContentState(
   options?: {
     readonly clearModelSelection?: boolean;
     readonly clearWorkspaceSelection?: boolean;
+    readonly clearTags?: boolean;
   },
 ): Record<string, ComposerDraft> {
   const existing = current[draftKey];
@@ -1725,6 +1753,7 @@ export function clearComposerDraftContentState(
     context: _context,
     modelSelection,
     workspaceSelection,
+    tags,
     project: _project,
     ...retained
   } = existing;
@@ -1734,6 +1763,7 @@ export function clearComposerDraftContentState(
     ...(options?.clearWorkspaceSelection || workspaceSelection === undefined
       ? {}
       : { workspaceSelection }),
+    ...(options?.clearTags || tags === undefined || tags.length === 0 ? {} : { tags }),
     text: "",
     attachments: [],
   };
@@ -1819,14 +1849,23 @@ export function mergeComposerDraftContentState(
   const importedShareIds = content.sourceShareId
     ? [...(existing.importedShareIds ?? []), content.sourceShareId]
     : existing.importedShareIds;
+  const mergedTags =
+    content.tags && content.tags.length > 0
+      ? normalizeProjectTags([...(existing.tags ?? []), ...content.tags])
+      : existing.tags;
+  const tagsChanged =
+    (mergedTags?.length ?? 0) !== (existing.tags?.length ?? 0) ||
+    Boolean(mergedTags?.some((tag, index) => tag !== existing.tags?.[index]));
   if (
     text === existing.text &&
     attachments.length === existing.attachments.length &&
     content.context === undefined &&
+    !tagsChanged &&
     importedShareIds === existing.importedShareIds
   ) {
     return current;
   }
+  const { tags: _existingTags, ...existingWithoutTags } = existing;
   return {
     ...current,
     // The composer shows non-image files only as inline chips, so a shared file
@@ -1835,10 +1874,11 @@ export function mergeComposerDraftContentState(
     // mergeComposerDraftText's duplicate check on a retried merge.
     [draftKey]: restoreMissingComposerFileReferences(
       {
-        ...existing,
+        ...existingWithoutTags,
         text,
         attachments,
         context,
+        ...(mergedTags && mergedTags.length > 0 ? { tags: mergedTags } : {}),
         ...(importedShareIds ? { importedShareIds } : {}),
       },
       content.sourceShareId ? attachments.slice(existing.attachments.length) : [],
@@ -1887,6 +1927,7 @@ export function sameComposerDraftState(a: ComposerDraft, b: ComposerDraft): bool
     a.attachments === b.attachments &&
     a.context === b.context &&
     a.importedShareIds === b.importedShareIds &&
+    a.tags === b.tags &&
     a.modelSelection === b.modelSelection &&
     a.runtimeMode === b.runtimeMode &&
     a.interactionMode === b.interactionMode &&
@@ -1931,13 +1972,28 @@ export function undoComposerDraftMergeState(
       : insertedText.length > 0 && existing.text.endsWith(insertedText)
         ? existing.text.slice(0, existing.text.length - insertedText.length)
         : existing.text;
+  let tags: ReadonlyArray<string> | undefined;
+  if (existing.tags === merged.tags) {
+    tags = snapshot.tags;
+  } else if (existing.tags !== undefined) {
+    const snapshotTagKeys = new Set((snapshot.tags ?? []).map((tag) => tag.toLowerCase()));
+    const addedByMerge = new Set(
+      (merged.tags ?? [])
+        .map((tag) => tag.toLowerCase())
+        .filter((key) => !snapshotTagKeys.has(key)),
+    );
+    const remainingTags = existing.tags.filter((tag) => !addedByMerge.has(tag.toLowerCase()));
+    tags = remainingTags.length > 0 ? remainingTags : undefined;
+  }
+  const { tags: _existingTags, ...existingWithoutTags } = existing;
   const draft = {
-    ...existing,
+    ...existingWithoutTags,
     text,
     context: referencedComposerContext(text, existing.context),
     attachments: existing.attachments.filter(
       (attachment) => !insertedAttachmentIds.has(attachment.id),
     ),
+    ...(tags && tags.length > 0 ? { tags } : {}),
     modelSelection: undoSetting("modelSelection"),
     runtimeMode: undoSetting("runtimeMode"),
     interactionMode: undoSetting("interactionMode"),
@@ -1977,6 +2033,7 @@ export function clearComposerDraftContent(
   options?: {
     readonly clearModelSelection?: boolean;
     readonly clearWorkspaceSelection?: boolean;
+    readonly clearTags?: boolean;
     // Defer sweeping during enqueue; rollback can briefly remove ownership before restoring attachments.
     readonly deferAttachmentCleanup?: boolean;
   },

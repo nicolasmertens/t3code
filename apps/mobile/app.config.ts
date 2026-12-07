@@ -322,6 +322,11 @@ const config: ExpoConfig = {
       // System picture in picture needs background audio; silent remote pushes dismiss stale notifications.
       UIBackgroundModes: ["audio", "remote-notification"],
       ITSAppUsesNonExemptEncryption: false,
+      ...(!isIosPersonalTeamBuild
+        ? {
+            BrowneKeychainAccessGroup: "$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)",
+          }
+        : {}),
       // Capture builds disable multitasking because iPadOS otherwise ignores orientation requests.
       ...(process.env.T3_SHOWCASE_CAPTURE_BUILD === "1"
         ? {
@@ -393,7 +398,11 @@ const config: ExpoConfig = {
     "expo-sqlite",
     ...(isIosPersonalTeamBuild
       ? [sharingPlugin]
-      : ["./plugins/withShareExtensionDisplayName.cjs", sharingPlugin]),
+      : [
+          "./plugins/withResearchActionExtension.cjs",
+          "./plugins/withShareExtensionDisplayName.cjs",
+          sharingPlugin,
+        ]),
     [
       "expo-notifications",
       {

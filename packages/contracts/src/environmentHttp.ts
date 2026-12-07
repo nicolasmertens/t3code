@@ -89,6 +89,7 @@ import {
   EmailThreadStatusQuery,
   EmailThreadStatusResult,
 } from "./bringEmail.ts";
+import { BringResearchInput, BringResearchResult } from "./bringResearch.ts";
 import {
   ConditionWatchCreateInput,
   ConditionWatchListResult,
@@ -1152,6 +1153,14 @@ class EnvironmentFleetPanelHttpApi extends HttpApiGroup.make("fleetPanel")
       payload: BringEmailInput,
       success: BringEmailResult,
       error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("bringResearch", "/api/fleet/bring-research", {
+      headers: OptionalBearerHeaders,
+      payload: BringResearchInput,
+      success: BringResearchResult,
+      error: [...EnvironmentScopedOperationErrors, EnvironmentRequestInvalidError],
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(

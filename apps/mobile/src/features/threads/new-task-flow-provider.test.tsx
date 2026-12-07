@@ -7,11 +7,13 @@ import {
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProjectId,
+  ServerProvider,
   type VcsListRefsResult,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { act, useEffect, useLayoutEffect } from "react";
@@ -462,3 +464,56 @@ it.each([
     expect(screen.current.selectedProject).toEqual(screen.projects[expectedProject]);
   },
 );
+
+const decodeServerProvider = Schema.decodeSync(ServerProvider);
+const READY_PROVIDER = decodeServerProvider({
+  instanceId: "codex",
+  driver: "codex",
+  enabled: true,
+  installed: true,
+  version: "1.0.0",
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-12-04T00:00:00.000Z",
+  models: [
+    {
+      slug: "gpt-5.4",
+      name: "GPT-5.4",
+      isCustom: false,
+      capabilities: null,
+    },
+  ],
+});
+
+it("exposes draft tags, normalizes setTags, and attaches tags to queued thread creations", async () => {
+  using screen = setup();
+  mocks.serverConfig.mockReturnValue({
+    scratchWorkspaceRoot: "/a",
+    providers: [READY_PROVIDER],
+    settings: DEFAULT_SERVER_SETTINGS,
+  });
+  try {
+    await screen.render(true);
+
+    act(() => screen.current.setPrompt("Research this link"));
+    act(() => screen.current.setTags(["research", "#X", "Research", "Step48"]));
+    expect(mocks.writeSettings).toHaveBeenLastCalledWith(screen.current.draftKey, {
+      tags: ["research", "X", "Step48"],
+    });
+
+    const message = screen.current.buildPendingTaskMessage({
+      threadId: "thread-1",
+      messageId: "message-1",
+      commandId: "command-1",
+      createdAt: "2026-12-04T23:00:00.000Z",
+    });
+    expect(message?.creation?.tags).toEqual(["research", "X", "Step48"]);
+
+    act(() => screen.current.setTags([]));
+    expect(mocks.writeSettings).toHaveBeenLastCalledWith(screen.current.draftKey, {
+      tags: undefined,
+    });
+  } finally {
+    mocks.serverConfig.mockReturnValue(undefined);
+  }
+});

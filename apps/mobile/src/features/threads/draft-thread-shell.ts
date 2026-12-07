@@ -22,6 +22,7 @@ export function draftThreadShell(
     readonly interactionMode: ProviderInteractionMode;
     readonly branch: string | null;
     readonly worktreePath: string | null;
+    readonly tags?: ReadonlyArray<string>;
     readonly createdAt: string;
   },
   resolve: MessageResolver = m,
@@ -65,6 +66,7 @@ export function draftThreadShell(
     pinnedAt: null,
     pinOrderKey: null,
     activeOrderKey: null,
+    ...(input.tags && input.tags.length > 0 ? { tags: input.tags } : {}),
     deletedAt: null,
   });
 }

@@ -20,7 +20,12 @@ import { useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
-import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import {
+  isAtomCommandInterrupted,
+  settlePromise,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import {
   CommonActions,
   StackActions,
@@ -30,6 +35,7 @@ import {
   useRoute,
 } from "@react-navigation/native";
 import { useEffect, useRef, useState } from "react";
+import * as Haptics from "expo-haptics";
 import { Platform, Pressable, View } from "react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { KeyboardController } from "react-native-keyboard-controller";
@@ -45,7 +51,7 @@ import { ComposerEditor, type ComposerEditorHandle } from "../../components/Comp
 import { composerContextImportsAtom } from "../../state/use-composer-drafts";
 import { abortComposerDraftOperations } from "../../state/composerDraftOperations";
 import { composerContextSendBlockReason } from "../../lib/composerContext";
-import { ComposerInlineControl } from "../../components/ComposerToolbar";
+import { ComposerInlineControl, ComposerToolbarScroller } from "../../components/ComposerToolbar";
 
 import {
   composerAttachmentUploadBlockReason,
@@ -65,7 +71,8 @@ import {
   updateComposerDraftSettings,
   scheduleUnusedComposerAttachmentCleanup,
 } from "../../state/use-composer-drafts";
-import { useEnvironmentServerConfig, useProjects } from "../../state/entities";
+import { useEnvironmentServerConfig, useProjects, useServerConfigs } from "../../state/entities";
+import { fleetPanelEnvironment } from "../../state/fleetPanel";
 import { useProjectClone } from "../../state/projectClones";
 import { projectEnvironment } from "../../state/projects";
 import { sourceControlEnvironment } from "../../state/sourceControl";
@@ -93,6 +100,12 @@ import {
   resolveNewTaskWorkspaceLabel,
 } from "./new-task-context-presentation";
 import { incomingShareImports, useIncomingShare } from "../sharing/IncomingShareProvider";
+import {
+  applyIncomingShareSummarizePreset,
+  buildIncomingShareResearchPayload,
+  defaultXShareResearchPrompt,
+  stripIncomingSharePrefillPrompt,
+} from "../sharing/incoming-share-presets";
 import { idleShareFlagAtom, idleShareImportPhaseAtom } from "./incomingShareImport";
 import { newTaskFlowKey } from "./new-task-flow-state";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
@@ -167,6 +180,7 @@ export function NewTaskDraftScreen(props: {
   const m = useMessages();
   const [creationMetadata] = useState(makeTurnCommandMetadata);
   const projects = useProjects();
+  const serverConfigs = useServerConfigs();
   const flow = useNewTaskFlow();
   const navigation = useNavigation();
   const isFocused = useIsFocused();
@@ -174,6 +188,11 @@ export function NewTaskDraftScreen(props: {
   const currentRoute = useRoute();
   const flowKey = newTaskFlowKey(currentRoute);
   const { getShare, isLoading: isIncomingShareInboxLoading } = useIncomingShare();
+  const [dismissedShareId, setDismissedShareId] = useState<string | null>(null);
+  const [isLaunchingResearch, setIsLaunchingResearch] = useState(false);
+  const launchResearch = useAtomCommand(fleetPanelEnvironment.bringResearch, {
+    reportFailure: false,
+  });
   const { projectScopes, selectedProject, selectedProjectKey, setProject } = flow;
   // selectedProject falls back to the environment's first project; remember only a chosen one.
   useRememberThreadProject(
@@ -368,7 +387,7 @@ export function NewTaskDraftScreen(props: {
   const contextImports = useAtomValue(composerContextImportsAtom);
   const isImportingContext = flow.draftKey ? contextImports[flow.draftKey] === true : false;
   const isComposerInteractionLocked =
-    isIncomingShareTransferPending || flow.submitting || isImportingContext;
+    isIncomingShareTransferPending || flow.submitting || isImportingContext || isLaunchingResearch;
   const { environments, selectedEnvironmentId, switchEnvironment, switchingToEnvironmentId } = flow;
   const cycleEnvironment = () => {
     if (isComposerInteractionLocked) return true;
@@ -379,7 +398,9 @@ export function NewTaskDraftScreen(props: {
   const cycleEnvironmentCommands = environments.length > 1 ? (["cycleHost"] as const) : [];
   useHardwareKeyboardCommand(cycleEnvironmentCommands, cycleEnvironment);
   const preventRemove =
-    (isIncomingShareHoldingRoute && !isProjectPickerReturnActive) || flow.submitting;
+    (isIncomingShareHoldingRoute && !isProjectPickerReturnActive) ||
+    flow.submitting ||
+    isLaunchingResearch;
   usePreventRemove(preventRemove, () => undefined);
   const isIncomingShareReady =
     !props.incomingShareId ||
@@ -476,6 +497,16 @@ export function NewTaskDraftScreen(props: {
 
     const preferences = appAtomRegistry.get(mobilePreferencesAtom);
     const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
+    const preferredScratchEnvironmentId =
+      flow.selectedEnvironmentId ?? saved?.lastThreadProject?.environmentId ?? null;
+    const scratchProjects = projects.filter(
+      (project) =>
+        project.archivedAt == null &&
+        isScratchProject(project, serverConfigs.get(project.environmentId)?.scratchWorkspaceRoot),
+    );
+    const preferredScratchProject =
+      scratchProjects.find((project) => project.environmentId === preferredScratchEnvironmentId) ??
+      scratchProjects[0];
     const selection = resolveDraftProjectSelection(
       selectedProjectKey,
       projects,
@@ -485,6 +516,7 @@ export function NewTaskDraftScreen(props: {
         pickerClosed: initialPickerRef.current === "open" && isFocused,
         useLastProject: saved?.useLastProjectForNewThreads,
         lastProject: saved?.lastThreadProject,
+        scratchProject: preferredScratchProject,
       },
     );
     if (selection.kind === "preserve") {
@@ -511,7 +543,9 @@ export function NewTaskDraftScreen(props: {
     isFocused,
     projectScopes,
     projects,
+    serverConfigs,
     flow.draftKey,
+    flow.selectedEnvironmentId,
     props.initialProjectRef,
     props.incomingShareId,
     props.draftId,
@@ -713,6 +747,7 @@ export function NewTaskDraftScreen(props: {
     clearComposerDraftContent(draftKey, {
       clearModelSelection: true,
       clearWorkspaceSelection: true,
+      clearTags: true,
       deferAttachmentCleanup: true,
     });
     scheduleUnusedComposerAttachmentCleanup(draftSnapshot.attachments);
@@ -743,7 +778,7 @@ export function NewTaskDraftScreen(props: {
     navigation.navigate("NewTaskProject", { incomingShareId: props.incomingShareId });
   };
   const openContextPicker = (
-    routeName: "NewTaskBranch" | "NewTaskEnvironment" | "NewTaskRepositories",
+    routeName: "NewTaskBranch" | "NewTaskEnvironment" | "NewTaskRepositories" | "NewTaskTags",
   ) => {
     if (isComposerInteractionLocked) {
       return;
@@ -981,8 +1016,208 @@ export function NewTaskDraftScreen(props: {
     </View>
   );
 
+  const showIncomingSharePresets =
+    props.incomingShareId !== undefined &&
+    hasImportedIncomingShare &&
+    dismissedShareId !== props.incomingShareId &&
+    flow.prompt.trim().length > 0 &&
+    !isIncomingShareTransferPending &&
+    !flow.submitting &&
+    !isImportingContext;
+
+  const defaultXResearchPrompt = defaultXShareResearchPrompt(m);
+
+  const handleResearchPreset = async () => {
+    if (!selectedProject || !flow.draftKey || isLaunchingResearch) {
+      return;
+    }
+    if (!environmentConnected) {
+      Dialog.alert(
+        gt("Environment offline"),
+        gt("Connect to {label} before starting research.", { label: selectedEnvironmentLabel }),
+      );
+      return;
+    }
+    if (!readEnvironmentScope(selectedProject.environmentId, AuthOrchestrationOperateScope)) {
+      Dialog.alert(
+        gt("Could not start research"),
+        gt("This device does not have permission to start threads on that machine."),
+      );
+      return;
+    }
+    const draftKey = flow.draftKey;
+    const payload = buildIncomingShareResearchPayload(flow.prompt, {
+      tags: flow.tags,
+      prefillPrompt: defaultXResearchPrompt,
+    });
+    setIsLaunchingResearch(true);
+    const result = await launchResearch({
+      environmentId: selectedProject.environmentId,
+      input: payload,
+    });
+    setIsLaunchingResearch(false);
+    if (AsyncResult.isFailure(result)) {
+      if (!isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        Dialog.alert(
+          gt("Could not start research"),
+          error instanceof Error
+            ? (errorDisplayMessage(error, m) ?? error.message)
+            : gt("The research thread could not be created."),
+        );
+      }
+      return;
+    }
+    promptInputRef.current?.blur();
+    navigation.dispatch(
+      CommonActions.setParams(
+        submittedThreadParams(String(result.value.environmentId), String(result.value.threadId)),
+      ),
+    );
+    abortComposerDraftOperations(draftKey);
+    const draftSnapshot = getComposerDraftSnapshot(draftKey);
+    clearComposerDraftContent(draftKey, {
+      clearModelSelection: true,
+      clearWorkspaceSelection: true,
+      clearTags: true,
+      deferAttachmentCleanup: true,
+    });
+    scheduleUnusedComposerAttachmentCleanup(draftSnapshot.attachments);
+  };
+
+  const handleSummarizePreset = () => {
+    flow.setPrompt(
+      applyIncomingShareSummarizePreset(
+        flow.prompt,
+        gt("Summarize the key points and concrete takeaways:"),
+        defaultXResearchPrompt,
+      ),
+    );
+    setDismissedShareId(props.incomingShareId ?? null);
+  };
+
+  const tagControls = (
+    <View className="flex-row items-center px-2" testID="new-task-tags">
+      <ComposerToolbarScroller fadeSurface="sheet">
+        {flow.tags.length === 0 ? (
+          <ComposerInlineControl
+            accessibilityHint={gt("Opens the tag picker")}
+            accessibilityLabel={gt("Add tags")}
+            chevronDirection="right"
+            disabled={isComposerInteractionLocked}
+            icon="tag"
+            label={gt("Add tags")}
+            onPress={() => openContextPicker("NewTaskTags")}
+          />
+        ) : (
+          <>
+            {flow.tags.map((tag) => (
+              <View
+                key={tag}
+                className="h-8 flex-row items-center gap-1 rounded-full bg-subtle pl-2.5 pr-1.5"
+              >
+                <Pressable
+                  accessibilityHint={gt("Opens the tag picker")}
+                  accessibilityLabel={gt("Edit tags")}
+                  accessibilityRole="button"
+                  disabled={isComposerInteractionLocked}
+                  onPress={() => openContextPicker("NewTaskTags")}
+                  className="flex-row items-center gap-1.5 active:opacity-65"
+                >
+                  <SymbolView
+                    name="tag"
+                    size={12}
+                    tintColorClassName="accent-icon-muted"
+                    type="monochrome"
+                  />
+                  <Text
+                    className="max-w-[140px] text-xs font-t3-medium text-foreground"
+                    numberOfLines={1}
+                  >
+                    {tag}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityLabel={gt("Remove tag {tag}", { tag })}
+                  accessibilityRole="button"
+                  disabled={isComposerInteractionLocked}
+                  hitSlop={6}
+                  onPress={() => {
+                    void Haptics.selectionAsync();
+                    flow.setTags(
+                      flow.tags.filter(
+                        (candidate) => candidate.toLowerCase() !== tag.toLowerCase(),
+                      ),
+                    );
+                  }}
+                  className="size-5 items-center justify-center rounded-full active:bg-subtle-strong"
+                >
+                  <SymbolView
+                    name="xmark"
+                    size={10}
+                    tintColorClassName="accent-icon-muted"
+                    type="monochrome"
+                  />
+                </Pressable>
+              </View>
+            ))}
+            <ComposerInlineControl
+              accessibilityHint={gt("Opens the tag picker")}
+              accessibilityLabel={gt("Add tags")}
+              disabled={isComposerInteractionLocked}
+              icon="plus"
+              label={gt("Tag")}
+              showChevron={false}
+              onPress={() => openContextPicker("NewTaskTags")}
+            />
+          </>
+        )}
+      </ComposerToolbarScroller>
+    </View>
+  );
+
   const draftControls = (viewportHeight: number) => (
     <View className="pb-1">
+      {showIncomingSharePresets ? (
+        <View className="flex-row items-center px-2 pb-1" testID="incoming-share-presets">
+          <ComposerToolbarScroller fadeSurface="sheet">
+            <ComposerInlineControl
+              accessibilityLabel={gt("Research for projects")}
+              disabled={isLaunchingResearch}
+              emphasized
+              icon="magnifyingglass"
+              label={isLaunchingResearch ? gt("Starting research…") : gt("Research for projects")}
+              showChevron={false}
+              onPress={() => void handleResearchPreset()}
+            />
+            <ComposerInlineControl
+              accessibilityLabel={gt("Summarize")}
+              disabled={isLaunchingResearch}
+              icon="text.alignleft"
+              label={gt("Summarize")}
+              showChevron={false}
+              onPress={handleSummarizePreset}
+            />
+            <ComposerInlineControl
+              accessibilityLabel={gt("Just paste")}
+              disabled={isLaunchingResearch}
+              icon="doc.on.doc"
+              label={gt("Just paste")}
+              showChevron={false}
+              onPress={() => {
+                const stripped = stripIncomingSharePrefillPrompt(
+                  flow.prompt,
+                  defaultXResearchPrompt,
+                );
+                if (stripped !== flow.prompt) {
+                  flow.setPrompt(stripped);
+                }
+                setDismissedShareId(props.incomingShareId ?? null);
+              }}
+            />
+          </ComposerToolbarScroller>
+        </View>
+      ) : null}
       {projectClone && projectClone.phase !== "done" && selectedProject ? (
         <View className="px-1 pb-2">
           <ProjectCloneBanner
@@ -1009,6 +1244,7 @@ export function NewTaskDraftScreen(props: {
       ) : null}
       {viewportHeight < SHORT_DRAFT_VIEWPORT_HEIGHT ? contextControls : null}
       {flow.canChooseWorkspace ? workspaceControls : null}
+      {tagControls}
     </View>
   );
 
@@ -1052,6 +1288,7 @@ export function NewTaskDraftScreen(props: {
       interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
       branch: flow.selectedBranchName,
       worktreePath: flow.selectedWorktreePath,
+      ...(flow.tags.length > 0 ? { tags: flow.tags } : {}),
       createdAt: creationMetadata.createdAt,
     },
     m,

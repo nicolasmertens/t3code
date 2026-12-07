@@ -91,6 +91,7 @@ export interface ShareImportDeps {
     content: {
       readonly text: string;
       readonly attachments: ReadonlyArray<DraftComposerAttachment>;
+      readonly tags?: ReadonlyArray<string>;
       readonly sourceShareId: string;
     },
   ) => Promise<{ readonly skippedAttachmentCount: number }>;
@@ -223,6 +224,7 @@ export function makeIncomingShareImports(deps: ShareImportDeps) {
         ({ skippedAttachmentCount } = await deps.mergeIntoDraft(draftKey, {
           text: share.text,
           attachments: selected.attachments,
+          ...(share.tags && share.tags.length > 0 ? { tags: share.tags } : {}),
           sourceShareId: shareId,
         }));
       } finally {
