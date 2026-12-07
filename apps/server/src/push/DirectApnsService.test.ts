@@ -529,4 +529,117 @@ describe("DirectApnsService", () => {
         );
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
+
+  it.effect(
+    "sends system alerts to enabled iOS devices with hashed collapse-id and prunes invalid tokens",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const fs = yield* FileSystem.FileSystem;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "direct-apns-sys-" });
+        const { privateKeyPem } = generateTestApnsKeyPair();
+        const deliveries: Array<DirectApnsHttp2TransportInput> = [];
+        const statusByPath = new Map<string, DirectApnsDeliveryResult>([
+          ["/3/device/tok-good", { ok: true, status: 200, apnsId: "apns-good" }],
+          [
+            "/3/device/tok-gone",
+            { ok: false, status: 410, reason: "Unregistered", apnsId: "apns-gone" },
+          ],
+        ]);
+        const config = {
+          keyPath: "/tmp/test.p8",
+          keyId: "Z5KG8Z5T78",
+          teamId: "33QSRBWAD4",
+          bundleId: "com.nicolasmertens.browne",
+          appTitle: "Browne",
+          privateKeyPem,
+        };
+        const client = createDirectApnsClient(config, {
+          transport: {
+            send: async (req) => {
+              deliveries.push(req);
+              return statusByPath.get(req.path) ?? { ok: false, status: 500, apnsId: null };
+            },
+          },
+        });
+        const service = yield* DirectApnsService.make({ config, client }).pipe(
+          Effect.provide(
+            ServerConfig.layerTest(process.cwd(), baseDir).pipe(
+              Layer.provideMerge(NodeServices.layer),
+            ),
+          ),
+        );
+
+        const basePrefs = {
+          liveActivitiesEnabled: false,
+          notificationsEnabled: true,
+          notifyOnApproval: true,
+          notifyOnInput: true,
+          notifyOnCompletion: true,
+          notifyOnFailure: true,
+        } as const;
+        yield* service.registerDevice({
+          deviceId: "ios-good",
+          label: "iPhone Good",
+          platform: "ios",
+          iosMajorVersion: 19,
+          apsEnvironment: "production",
+          pushToken: "tok-good",
+          preferences: basePrefs,
+        });
+        yield* service.registerDevice({
+          deviceId: "ios-gone",
+          label: "iPhone Gone",
+          platform: "ios",
+          iosMajorVersion: 19,
+          apsEnvironment: "production",
+          pushToken: "tok-gone",
+          preferences: basePrefs,
+        });
+        yield* service.registerDevice({
+          deviceId: "ios-muted",
+          label: "iPhone Muted",
+          platform: "ios",
+          iosMajorVersion: 19,
+          apsEnvironment: "production",
+          pushToken: "tok-muted",
+          preferences: { ...basePrefs, notificationsEnabled: false },
+        });
+
+        const first = yield* service.sendSystemAlert({
+          environmentId: ENV_ID,
+          title: "Quota burn: Max Antigravity (Claude / GPT)",
+          body: "Max Antigravity (Claude / GPT): 42% used (2.4x pace), projected dry in 1h 20m, resets Mon Dec 7, 1:00 AM ET.",
+          collapseKey: "quota:native:antigravity_max_antigravity:claude:1234",
+          category: "quota_burn_short",
+        });
+        assert.deepEqual(first, { sent: 1, failed: 1 });
+        assert.equal(deliveries.length, 2);
+        assert.isFalse(deliveries.some((d) => d.path.includes("tok-muted")));
+        for (const req of deliveries) {
+          assert.equal(req.headers["apns-push-type"], "alert");
+          assert.match(req.headers["apns-collapse-id"] ?? "", /^sys-[0-9a-f]{16}$/);
+          const payload = JSON.parse(req.body) as {
+            aps: { "thread-id": string; alert: { title: string; body: string } };
+            body: { deepLink: string; threadId: string; category?: string };
+          };
+          assert.equal(payload.aps["thread-id"], "t3-quota-alerts");
+          assert.equal(payload.body.deepLink, "/usage");
+          assert.equal(payload.body.threadId, "");
+          assert.equal(payload.body.category, "quota_burn_short");
+        }
+
+        // Second send skips ios-gone because 410 Unregistered pruned its pushToken.
+        deliveries.length = 0;
+        const second = yield* service.sendSystemAlert({
+          environmentId: ENV_ID,
+          title: "Quota 10% left: Claude (Weekly)",
+          body: "Claude (Weekly): 10% left, resets Mon Dec 8, 1:00 PM ET.",
+          collapseKey: "quota:native:claudeAgent:seven_day:5678",
+        });
+        assert.deepEqual(second, { sent: 1, failed: 0 });
+        assert.equal(deliveries.length, 1);
+        assert.equal(deliveries[0]?.path, "/3/device/tok-good");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });

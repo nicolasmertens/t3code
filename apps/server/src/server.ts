@@ -61,6 +61,7 @@ import * as DirectApnsHttp from "./push/directApnsHttp.ts";
 import * as BrowneMetricsHttp from "./browne/browneMetricsHttp.ts";
 import * as ConditionWatchHttp from "./browne/ConditionWatchHttp.ts";
 import * as ConditionWatchService from "./browne/ConditionWatchService.ts";
+import * as QuotaWarningService from "./browne/QuotaWarningService.ts";
 import * as SpeechModelStore from "./speech/SpeechModelStore.ts";
 import * as SpeechService from "./speech/SpeechService.ts";
 import * as CloudSpeech from "./speech/CloudSpeech.ts";
@@ -893,6 +894,10 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provide(NetService.layer),
 );
 
+const layerRuntimeDependenciesWithQuota = QuotaWarningService.layer.pipe(
+  Layer.provideMerge(layerRuntimeDependencies),
+);
+
 const layerCommandReadiness = HttpRouter.middleware(
   (httpEffect) =>
     Effect.flatMap(ServerRuntimeStartup.ServerRuntimeStartup, (startup) =>
@@ -1438,7 +1443,7 @@ const layerMakeServer = Layer.unwrap(
         ],
         { concurrency: "unbounded" },
       ).pipe(Effect.asVoid),
-    }).pipe(Layer.provideMerge(layerRuntimeDependencies), Layer.provide(layerLauncher));
+    }).pipe(Layer.provideMerge(layerRuntimeDependenciesWithQuota), Layer.provide(layerLauncher));
 
     const layerRoutes = HttpRouter.serve(layerMakeRoutes.pipe(Layer.provide(layerLauncher)), {
       disableLogger: !config.logWebSocketEvents,

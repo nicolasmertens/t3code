@@ -1269,6 +1269,7 @@ it.effect("publishes to DirectApnsService even when relay link secrets are absen
             directPublished.push(state);
           }),
         dismissThreadNotifications: () => Effect.void,
+        sendSystemAlert: () => Effect.succeed({ sent: 0, failed: 0 }),
       }),
     });
     yield* relay.publishThread(THREAD_ID);
@@ -1300,6 +1301,7 @@ it.effect("triggers DirectApnsService silent dismissal on visited and snoozed ev
           Effect.sync(() => {
             dismissals.push({ threadId, reason });
           }),
+        sendSystemAlert: () => Effect.succeed({ sent: 0, failed: 0 }),
       }),
     });
     yield* relay.start();
