@@ -102,6 +102,43 @@ export const TalkToFleetCard = Schema.Union([
 ]);
 export type TalkToFleetCard = typeof TalkToFleetCard.Type;
 
+export const TalkToFleetSpeaker = Schema.Literals(["you", "fleet"]);
+export type TalkToFleetSpeaker = typeof TalkToFleetSpeaker.Type;
+
+export const TalkToFleetResumeTurn = Schema.Struct({
+  speaker: TalkToFleetSpeaker,
+  text: Schema.String,
+});
+export type TalkToFleetResumeTurn = typeof TalkToFleetResumeTurn.Type;
+
+export const TalkToFleetPendingOfflineNote = Schema.Struct({
+  id: Schema.String,
+  text: Schema.String,
+  createdAt: Schema.String,
+});
+export type TalkToFleetPendingOfflineNote = typeof TalkToFleetPendingOfflineNote.Type;
+
+export const TalkToFleetOfflineNoteTarget = Schema.Literals(["capture", "thread"]);
+export type TalkToFleetOfflineNoteTarget = typeof TalkToFleetOfflineNoteTarget.Type;
+
+export const TalkToFleetOfflineNoteRequest = Schema.Struct({
+  noteId: Schema.String,
+  text: Schema.String,
+  createdAt: Schema.String,
+  target: Schema.optional(TalkToFleetOfflineNoteTarget),
+  threadId: Schema.optional(Schema.String),
+});
+export type TalkToFleetOfflineNoteRequest = typeof TalkToFleetOfflineNoteRequest.Type;
+
+export const TalkToFleetOfflineNoteResult = Schema.Struct({
+  ok: Schema.Boolean,
+  noteId: Schema.String,
+  destination: TalkToFleetOfflineNoteTarget,
+  duplicate: Schema.optional(Schema.Boolean),
+  detail: Schema.optional(Schema.String),
+});
+export type TalkToFleetOfflineNoteResult = typeof TalkToFleetOfflineNoteResult.Type;
+
 export const TalkToFleetClientMessage = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("config"),
@@ -110,6 +147,8 @@ export const TalkToFleetClientMessage = Schema.Union([
     threadId: Schema.optional(Schema.String),
     mode: Schema.optional(Schema.Literals(["thread", "fleet"])),
     greet: Schema.optional(Schema.Boolean),
+    resumeContext: Schema.optional(Schema.Array(TalkToFleetResumeTurn)),
+    pendingOfflineNotes: Schema.optional(Schema.Array(TalkToFleetPendingOfflineNote)),
   }),
   Schema.Struct({ type: Schema.Literal("hangup") }),
   Schema.Struct({ type: Schema.Literal("new_session") }),
@@ -125,11 +164,15 @@ export const TalkToFleetClientMessage = Schema.Union([
     speaking: Schema.Boolean,
     route: Schema.String,
   }),
+  Schema.Struct({
+    type: Schema.Literal("offline_note"),
+    noteId: Schema.String,
+    text: Schema.String,
+    createdAt: Schema.String,
+    mode: Schema.Literals(["inject", "capture"]),
+  }),
 ]);
 export type TalkToFleetClientMessage = typeof TalkToFleetClientMessage.Type;
-
-export const TalkToFleetSpeaker = Schema.Literals(["you", "fleet"]);
-export type TalkToFleetSpeaker = typeof TalkToFleetSpeaker.Type;
 
 export const TalkToFleetServerPhase = Schema.Literals(["listening", "thinking", "speaking"]);
 export type TalkToFleetServerPhase = typeof TalkToFleetServerPhase.Type;
@@ -145,6 +188,21 @@ export const TalkToFleetServerEvent = Schema.Union([
     scopedThreadTitle: Schema.optional(Schema.NullOr(Schema.String)),
     contextBuiltAt: Schema.NullOr(Schema.String),
     degradedSources: Schema.Array(Schema.String),
+    resumed: Schema.optional(Schema.Literals(["attached", "reseeded"])),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("briefing_snapshot"),
+    seq: Schema.Int,
+    builtAt: Schema.String,
+    degradedSources: Schema.Array(Schema.String),
+    text: Schema.String,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("offline_note_ack"),
+    seq: Schema.Int,
+    noteId: Schema.String,
+    status: Schema.Literals(["injected", "captured", "failed"]),
+    detail: Schema.optional(Schema.String),
   }),
   Schema.Struct({
     type: Schema.Literal("phase"),

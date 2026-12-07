@@ -103,6 +103,7 @@ import {
   FleetPanelContextResult,
 } from "./fleetPanel.ts";
 import { FleetProvidersInput, FleetProvidersResult } from "./fleetProviders.ts";
+import { TalkToFleetOfflineNoteRequest, TalkToFleetOfflineNoteResult } from "./talkToFleet.ts";
 import {
   PullRequestDiffInput,
   PullRequestDiffResult,
@@ -1212,6 +1213,15 @@ class EnvironmentConditionWatchHttpApi extends HttpApiGroup.make("conditionWatch
     }).middleware(EnvironmentAuthenticatedAuth),
   ) {}
 
+class EnvironmentTalkToFleetHttpApi extends HttpApiGroup.make("talkToFleet").add(
+  HttpApiEndpoint.post("captureOfflineNote", "/api/talk-to-fleet/offline-note", {
+    headers: OptionalBearerHeaders,
+    payload: TalkToFleetOfflineNoteRequest,
+    success: TalkToFleetOfflineNoteResult,
+    error: EnvironmentScopedOperationErrors,
+  }).middleware(EnvironmentAuthenticatedAuth),
+) {}
+
 export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
@@ -1220,6 +1230,7 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentPullRequestsHttpApi)
   .add(EnvironmentProjectsHttpApi)
   .add(EnvironmentVoiceHttpApi)
+  .add(EnvironmentTalkToFleetHttpApi)
   .add(EnvironmentConnectHttpApi)
   .add(EnvironmentWebhooksHttpApi)
   .add(EnvironmentPeerLinkHttpApi)

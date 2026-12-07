@@ -61,6 +61,10 @@ describe("TalkToFleet binary audio framing", () => {
         threadId: "thread-9",
         mode: "thread",
         greet: false,
+        resumeContext: [{ speaker: "you", text: "Check Mike Meukens" }],
+        pendingOfflineNotes: [
+          { id: "n-1", text: "Follow up on email", createdAt: "2026-12-05T21:00:00.000Z" },
+        ],
       }),
     ).toEqual({
       type: "config",
@@ -69,7 +73,21 @@ describe("TalkToFleet binary audio framing", () => {
       threadId: "thread-9",
       mode: "thread",
       greet: false,
+      resumeContext: [{ speaker: "you", text: "Check Mike Meukens" }],
+      pendingOfflineNotes: [
+        { id: "n-1", text: "Follow up on email", createdAt: "2026-12-05T21:00:00.000Z" },
+      ],
     });
+
+    expect(
+      decodeClient({
+        type: "offline_note",
+        noteId: "n-2",
+        text: "Remember this",
+        createdAt: "2026-12-05T21:05:00.000Z",
+        mode: "inject",
+      }),
+    ).toMatchObject({ type: "offline_note", noteId: "n-2", mode: "inject" });
 
     expect(decodeClient({ type: "interrupt_assistant" })).toEqual({
       type: "interrupt_assistant",
@@ -86,12 +104,33 @@ describe("TalkToFleet binary audio framing", () => {
         scopedThreadTitle: "Refactor voice engine",
         contextBuiltAt: "2026-11-27T14:00:00.000Z",
         degradedSources: [],
+        resumed: "reseeded",
       }),
     ).toMatchObject({
       type: "ready",
       scopedThreadId: "thread-9",
       scopedThreadTitle: "Refactor voice engine",
+      resumed: "reseeded",
     });
+
+    expect(
+      decodeServer({
+        type: "briefing_snapshot",
+        seq: 2,
+        builtAt: "2026-12-05T21:00:00.000Z",
+        degradedSources: ["maxbook"],
+        text: "## Live Browne State",
+      }),
+    ).toMatchObject({ type: "briefing_snapshot", seq: 2 });
+
+    expect(
+      decodeServer({
+        type: "offline_note_ack",
+        seq: 3,
+        noteId: "n-1",
+        status: "injected",
+      }),
+    ).toMatchObject({ type: "offline_note_ack", noteId: "n-1", status: "injected" });
 
     expect(
       decodeServer({

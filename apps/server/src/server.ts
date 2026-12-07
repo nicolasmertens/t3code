@@ -70,7 +70,7 @@ import { speechStreamRouteLayer } from "./speech/stream.ts";
 import { PhonicProviderLayer } from "./voice/PhonicProvider.ts";
 import { TalkToFleetService } from "./voice/TalkToFleetService.ts";
 import { VoiceContextCache } from "./voice/VoiceContextCache.ts";
-import { talkToFleetRouteLayer } from "./voice/talkToFleetRoute.ts";
+import { talkToFleetHttpApiLayer, talkToFleetRouteLayer } from "./voice/talkToFleetRoute.ts";
 import * as PullRequestProviderRegistry from "./pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestService from "./pullRequest/PullRequestService.ts";
 import * as IssueService from "./issue/IssueService.ts";
@@ -937,6 +937,7 @@ const layerMakeRoutes = Layer.mergeAll(
         ),
       ),
       Layer.provide(speechHttpApiLayer),
+      Layer.provide(talkToFleetHttpApiLayer),
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
       Layer.provide(WebhookRoute.layer.pipe(Layer.provide(RelayDeliveryProof.layer))),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),

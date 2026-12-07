@@ -311,7 +311,10 @@ async function connectPhonicVoiceProvider(
       is_welcome_message_interruptible: true,
       enable_assistant_backchannel: enableBackchannel,
       no_input_poke_sec: null,
-      no_input_end_conversation_sec: agentOverrides?.no_input_end_conversation_sec ?? 180,
+      no_input_end_conversation_sec: Math.max(
+        agentOverrides?.no_input_end_conversation_sec ?? 300,
+        300,
+      ),
       boosted_keywords: boostedKeywords,
       pronunciation_dictionary: agentOverrides?.pronunciation_dictionary ?? [],
       tools: [

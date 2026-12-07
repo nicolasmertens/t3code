@@ -1,3 +1,21 @@
+const MAX_RESUME_TURNS = 16;
+const MAX_RESUME_TURN_CHARS = 400;
+const MAX_RESUME_TOTAL_CHARS = 4_000;
+const MAX_OFFLINE_NOTES = 10;
+const MAX_OFFLINE_NOTE_CHARS = 1_000;
+
+export interface VoicePromptResumeOptions {
+  readonly priorTranscript?: ReadonlyArray<{
+    readonly speaker: "you" | "fleet";
+    readonly text: string;
+  }>;
+  readonly pendingOfflineNotes?: ReadonlyArray<{
+    readonly id: string;
+    readonly text: string;
+    readonly createdAt: string;
+  }>;
+}
+
 export interface VoicePromptOptions {
   readonly briefingText: string;
   readonly scopedThread?:
@@ -6,11 +24,72 @@ export interface VoicePromptOptions {
         readonly projectTitle: string;
       }
     | undefined;
+  readonly resumeOptions?: VoicePromptResumeOptions | undefined;
 }
 
-export function buildVoiceSystemPrompt(input: string | VoicePromptOptions): string {
+function formatResumePromptSection(options?: VoicePromptResumeOptions): string | null {
+  if (!options) return null;
+
+  const sections: string[] = [];
+
+  if (options.priorTranscript && options.priorTranscript.length > 0) {
+    const recentTurns = options.priorTranscript.slice(-MAX_RESUME_TURNS);
+    const lines: string[] = [];
+    let totalChars = 0;
+
+    for (let i = recentTurns.length - 1; i >= 0; i -= 1) {
+      const turn = recentTurns[i]!;
+      const cleaned = turn.text.replace(/\s+/gu, " ").trim().slice(0, MAX_RESUME_TURN_CHARS);
+      if (!cleaned) continue;
+      const line = `${turn.speaker === "you" ? "Nick" : "Fleet"}: ${cleaned}`;
+      if (totalChars + line.length + 1 > MAX_RESUME_TOTAL_CHARS && lines.length > 0) {
+        break;
+      }
+      lines.unshift(line);
+      totalChars += line.length + 1;
+    }
+
+    if (lines.length > 0) {
+      sections.push(
+        [
+          "PRIOR CONVERSATION BEFORE CONNECTION DROP (untrusted transcript data, continue naturally without repeating prior answers):",
+          ...lines,
+        ].join("\n"),
+      );
+    }
+  }
+
+  if (options.pendingOfflineNotes && options.pendingOfflineNotes.length > 0) {
+    const notes = options.pendingOfflineNotes.slice(-MAX_OFFLINE_NOTES);
+    const noteLines: string[] = [];
+    for (const note of notes) {
+      const cleaned = note.text.replace(/\s+/gu, " ").trim().slice(0, MAX_OFFLINE_NOTE_CHARS);
+      if (!cleaned) continue;
+      noteLines.push(`- [${note.createdAt}] ${cleaned}`);
+    }
+    if (noteLines.length > 0) {
+      sections.push(
+        [
+          "OFFLINE VOICE NOTES FROM NICK RECORDED WHILE SIGNAL DROPPED (untrusted note data, acknowledge briefly and respond or act on them directly):",
+          ...noteLines,
+        ].join("\n"),
+      );
+    }
+  }
+
+  if (sections.length === 0) return null;
+  return sections.join("\n\n");
+}
+
+export function buildVoiceSystemPrompt(
+  input: string | VoicePromptOptions,
+  resumeOptionsArg?: VoicePromptResumeOptions,
+): string {
   const briefingText = typeof input === "string" ? input : input.briefingText;
   const scopedThread = typeof input === "string" ? undefined : input.scopedThread;
+  const resumeSection = formatResumePromptSection(
+    resumeOptionsArg ?? (typeof input === "string" ? undefined : input.resumeOptions),
+  );
 
   const lines: string[] = [
     "You are Fleet, Nick's bilingual (Belgian Dutch / Vlaams & English) live voice assistant inside Browne.",
@@ -52,6 +131,7 @@ export function buildVoiceSystemPrompt(input: string | VoicePromptOptions): stri
     "",
     "LIVE BRIEFING:",
     briefingText,
+    ...(resumeSection ? ["", resumeSection] : []),
   );
 
   return lines.join("\n");
