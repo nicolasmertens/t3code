@@ -30,9 +30,11 @@ describe("inferModelFamily", () => {
 
 describe("variant & lane helpers", () => {
   it("blocks abliterated and uncensored variants while exposing DS1017 failover order", () => {
+    expect(isDisallowedUncensoredVariant("refuseless/qwen4-35b-abliterated")).toBe(true);
     expect(isDisallowedUncensoredVariant("refuseless/deepseek-v4.1-flash-abliterated")).toBe(true);
     expect(isDisallowedUncensoredVariant("venice/deepseek-v4-1-flash-1017-uncensored")).toBe(true);
     expect(isDisallowedUncensoredVariant("refuseless/deepseek-v4.1-flash-fast")).toBe(false);
+    expect(isFrontierModel("opencode_refuseless", "refuseless/qwen4-35b-abliterated")).toBe(false);
     expect(DS1017_FAILOVER_CHAIN.map((item) => item.providerInstanceId)).toEqual([
       "opencode_refuseless",
       "opencode_together",
