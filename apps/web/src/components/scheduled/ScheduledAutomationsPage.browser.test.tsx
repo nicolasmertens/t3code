@@ -154,6 +154,7 @@ function setupMocks(stack: DisposableStack) {
         environmentId: ENV,
         label: "Agents",
         isLocal: true,
+        entry: { enabled: true, target: { _tag: "PrimaryConnectionTarget" } },
         connection: { phase: "connected" },
         serverConfig: null,
       } as never,
