@@ -8092,6 +8092,7 @@
   "90ed733a01d81862": ["Aucun fil actif dans ", ["project"]],
   "88ebc386a522f422": "Pas encore de fil dans ces projets",
   "cbe7b2d6bc34a814": ["Pas encore de fil dans ", ["project"]],
+  "cf960b831d7c22a9": ["Zones actives en conflit avec ", ["_gt_1"]],
   "1c8202dc72ed807c": "Épinglés",
   "3b9253caa570fffe": "Actifs",
   "abfca5724188e907": "En cours",
@@ -9924,6 +9925,7 @@
   "6c11f1262e9345cf": "Afficher la question et ses options",
   "8d81f55316b149aa": "Masquer la question et ses options",
   "2b5e43938bc6c7cf": "Ignorer la question sans répondre",
+  "b04636a77e7686a9": "Recommandé",
   "22fd06b218d9da8a": "Envoi...",
   "90fb00d7799dd2a1": "Envoyer",
   "41f80cd5e5ee9ff2": "Suivante",
@@ -10830,6 +10832,12 @@
       "v": "v"
     }
   ],
+  "27a03c8898919914": "Verrous liberes",
+  "8fed8186e718a1b1": ["Travail actif en conflit avec ", ["count"], " fils"],
+  "bcd52066098c1552": "Fermer l'alerte de conflit",
+  "a9aaba894022ed7d": "Travail actif en conflit avec 1 autre fil",
+  "dbb1bb943604da08": "Liberation...",
+  "0fb0189a6ab87ae8": "Liberer mes zones",
   "6cfcdea92cfd773f": "Gestion de versions",
   "913eaa8bec3d6292": "Pour saisir un bloc, appuie sur Espace ou Entrée. Déplace-le avec les flèches, dépose-le avec Espace ou Entrée, et annule avec Échap.",
   "aef65e1ba59f67a4": [["item"], " saisi."],
@@ -11983,6 +11991,8 @@
   "23461ee9ffbb6b52": "Échec de l’abandon de la question.",
   "d048d81935bf7670": "Votre texte saisi a été mis de côté",
   "ef734a83cd2b189e": "Il reviendra dans la zone de saisie une fois la question répondue.",
+  "c5522861defe93c1": "Envoi de la reponse dans 6s",
+  "30acc752519ca54c": "Envoyer",
   "8b16abf8ce40a955": "Clonage du dépôt",
   "12af31d8b5db6957": "Dépôt non cloné",
   "5beb2a689598f6b9": "Copie des fichiers",
@@ -12346,6 +12356,87 @@
   "923433741e1c10a2": "Connecté",
   "55deb73d09aefc3a": "En attente d’approbation…",
   "54749e4dbf685fcb": "Reconnexion…",
+  "38c339d956ecd12e": "Tache terminee et fil reveille dans 6s",
+  "3feac0412d6644c0": "Tache terminee dans 6s",
+  "ffd88b55bacbf17e": "Tache terminee, mais echec du reveil du fil",
+  "d1bbaca52705e885": "Decision enregistree",
+  "b80b9f86f2172c46": "Tous les projets",
+  "7b0aa21dde485b57": "Ouverte",
+  "58d2f89f470f1f63": "Ignoree",
+  "71cb7092f35f4f1c": "Fil d'Ariane du centre de coordination",
+  "15d1b78a497e9919": "Section de coordination",
+  "0eb5e0fdc7917abf": "Filtre par projet",
+  "ae751511646fb01e": "Filtre de statut des taches",
+  "3d29ae1cc2f1348e": "Rechercher dans la coordination",
+  "41951adb565fde71": "Qu'est-ce qui attend votre intervention ?",
+  "8b050c111e864441": "Titre de la tache",
+  "4d561536c2b0b37e": "Contexte ou etapes optionnels...",
+  "4bfe36f21e51baa3": "Details de la tache",
+  "7a63ca26e432c637": "URL optionnelle (https://...)",
+  "be1f44abc1d6e06d": "URL d'action de la tache",
+  "6065168d00cc051a": "Aucun fil lie",
+  "fda92111df1ca5dd": ["Terminer la tache ", ["_gt_1"]],
+  "feb427ce0bdf756b": "Note de cloture optionnelle au reveil...",
+  "7d1202d42f1b2f9f": ["Note de cloture pour ", ["_gt_1"]],
+  "9414113c88126602": ["Ignorer la tache ", ["_gt_1"]],
+  "a9ab438eddf61635": ["Rouvrir la tache ", ["_gt_1"]],
+  "79d07a6b40305f0b": "Fil de la decision",
+  "7de8216e680187df": "Choisir un fil...",
+  "616c2288dee05fff": "Resume (ex. Utiliser PostgreSQL au lieu de SQLite)",
+  "050503d475e387f5": "Resume de la decision",
+  "b8636762d3c9b189": [["count"], " en conflit"],
+  "8983e8cd1d13bfe0": ["Liberer les zones pour ", ["_gt_1"]],
+  "870a73bacfdedb3d": "Taches & Decisions",
+  "69b81a68bff76f8d": "Vos taches",
+  "a3799f9730d6a44e": "Decisions",
+  "a20950a5074ebd03": "Zones actives",
+  "ce5c81a41b72193a": "Nouvelle tâche",
+  "9c84c75692ec58e8": "Enregistrer une decision",
+  "4c8fd39705dc2885": "Ajouter une tache de suivi",
+  "f8620f733a5da5d3": "Passer le fil lie en attente",
+  "52c51be58fb768ec": "Ajout...",
+  "9f5028cc4b8fa000": "Ajouter la tache",
+  "8befc1e3d5279cdb": "Aucune tache ne correspond aux filtres.",
+  "115c69de3202f664": "Ouvrir",
+  "496f4b9a48eba645": "Terminee",
+  "6e96ce482c3d701e": "Ignoree",
+  "2750225f7df46cbd": "Fil reveille",
+  "3c4ceb6a7e1e6c0d": "Reveil en file",
+  "db6bd96e4e5d99b4": "Echec du reveil",
+  "92ecf67861108881": "Aucun reveil",
+  "42f440b943e4ec3b": "Ouvrir le lien",
+  "af71533ffb9d8f5a": [
+    "Note : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "182049c015041be2": "Rouvrir",
+  "ece5e10bd5b5769d": "Enregistrement...",
+  "50a4968e9b71fa12": "Enregistrer la decision",
+  "5d6bbe1aac9984df": "Aucune decision enregistree ne correspond aux filtres.",
+  "eec40bbdafe2cd51": "Aucune zone active ne correspond aux filtres.",
+  "6cb24609520cffac": "Question",
+  "18a452a41b273607": "Retour d'approbation",
+  "97cf75c341fea185": "Enregistree",
+  "a2be2626cc320ee3": [
+    "Choisi : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "37a7013b90ea5c31": [
+    "(Recommande : ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "d1ff80deb8a23b73": "Conflit avec :",
+  "b1125b3395e32c69": "Liberer les zones",
   "98d972592024c01a": "Impossible d’ouvrir le lien",
   "66c2203e8ec53f5e": "Impossible d’ajouter le backend",
   "54012076139dd46f": "Échec de l’ajout du backend.",
@@ -13234,7 +13325,6 @@
   "9d82ebf35bfb4043": "Rien ne s’est encore passé ici.",
   "72676bb6ee0259c2": "État",
   "b41dac24853bef0c": "Participation",
-  "b80b9f86f2172c46": "Tous les projets",
   "5bcb1854d06fdb27": [["hidden"], " masqués"],
   "e339f34bb2e4ad66": "Tous",
   "2b234896c0ffea22": [
@@ -15996,7 +16086,6 @@
   "4f42d988bbfb63bb": "Calendrier (1)",
   "adf675f4bbecd13f": "Gantt (2)",
   "774be0c1306d75f3": "Journal (3)",
-  "0eb5e0fdc7917abf": "Filtre par projet",
   "700a0da0b2f6d66a": "Filtre par declencheur",
   "2b367c9628d5ad72": "Rechercher des automatisations...",
   "434d8957a39f12f7": "Rechercher des automatisations",
@@ -19063,7 +19152,6 @@
   "d810ec7c6078968a": ["Supprimer ", ["name"]],
   "d36051f565e7adbe": "Impossible de télécharger le modèle. Vérifiez la connexion et l’espace disque de l’environnement.",
   "0a75e07822f0a9dc": "Impossible de modifier le modèle. Réessayez.",
-  "b04636a77e7686a9": "Recommandé",
   "d7a188a723ac7d5a": [
     [
       "count",
@@ -19584,7 +19672,6 @@
   "732147fca729ea83": "Créer la tâche",
   "5baf27d764acc26d": "N’exécute que si tous les filtres correspondent. Les autres requêtes sont journalisées comme filtrées. Séparez les valeurs « fait partie de » par des virgules ; une valeur ne peut pas contenir de virgule.",
   "1abe7fdace9bed26": "Ajouter un filtre",
-  "ce5c81a41b72193a": "Nouvelle tâche",
   "58d9625d53534eab": "Aucun environnement disponible",
   "5a8eb023f363e0d8": "Connectez un environnement pour gérer les tâches planifiées.",
   "8273d53bd6a6f665": [
@@ -22176,6 +22263,7 @@
   "c4828c33d09ed09c": "Avancer",
   "e0938218d8014eb5": "Accueil Browne",
   "65e3e52b1d37b59d": "Planifies/Automatisations",
+  "7e9f65b891c6a8ea": "Taches & Decisions",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -22251,6 +22339,14 @@
   "4845d80ee1fe19a3": "Jusqu’à résolution",
   "8ecce321b138f497": "Pendant 1 heure",
   "ade891d044b9530c": "Jusqu’à demain",
+  "50bcafdfd82eed36": "Vos taches",
+  "8efc1dfc2abc99f3": "Fermer le formulaire d'ajout",
+  "11926eda71de5376": "Ajouter une tache",
+  "23fb602f5447b372": "Ouvrir taches et decisions",
+  "4344243a12c81943": "Ajouter une tache de suivi...",
+  "9a530839c5f8266e": "Titre de la tache",
+  "6f3c32f5b09c39da": "Reveiller le fil actif a la fin",
+  "5a0de08cf856c964": "Reveille le fil",
   "8e17665275690c35": ["Move ", ["title"], " to project"],
   "db3d21113a596502": "Organize No project threads",
   "2a02d6ac9cbe0b44": "Assign ungrouped threads to a project to keep your queue tidy.",
@@ -22329,6 +22425,7 @@
       }
     ]
   ],
+  "5f14922d185473f3": "Zones de fils qui se chevauchent",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -23488,7 +23585,6 @@
   "e5f0a740f34abf81": "ouvrir l'exécution",
   "b64bad46b0393fcc": "lire l'exécution",
   "8779da9f65deb1b4": "filtrer",
-  "115c69de3202f664": "Ouvrir",
   "a7cada74ffde72c4": [
     [
       "count",

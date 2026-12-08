@@ -115,6 +115,22 @@ import {
   ConditionWatchResult,
   ConditionWatchThreadInput,
 } from "./conditionWatch.ts";
+import {
+  DecisionListQuery,
+  DecisionListResult,
+  DecisionRecordInput,
+  DecisionRecordResult,
+  HumanTaskCompleteInput,
+  HumanTaskCreateInput,
+  HumanTaskIdInput,
+  HumanTaskListQuery,
+  HumanTaskListResult,
+  HumanTaskMutationResult,
+  ThreadTouchesListQuery,
+  ThreadTouchesSnapshotResult,
+  ThreadTouchReleaseInput,
+  ThreadTouchReleaseResult,
+} from "./browneCoordination.ts";
 import { ScheduledActivityQueryInput, ScheduledActivityResult } from "./scheduledActivity.ts";
 import {
   FleetPanelActionInput,
@@ -1377,6 +1393,80 @@ class EnvironmentScheduledActivityHttpApi extends HttpApiGroup.make("scheduledAc
   }).middleware(EnvironmentAuthenticatedAuth),
 ) {}
 
+class EnvironmentBrowneCoordinationHttpApi extends HttpApiGroup.make("browneCoordination")
+  .add(
+    HttpApiEndpoint.get("listTouches", "/api/browne/touches", {
+      headers: OptionalBearerHeaders,
+      query: ThreadTouchesListQuery,
+      success: ThreadTouchesSnapshotResult,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("releaseTouches", "/api/browne/touches/release", {
+      headers: OptionalBearerHeaders,
+      payload: ThreadTouchReleaseInput,
+      success: ThreadTouchReleaseResult,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.get("listTasks", "/api/browne/tasks", {
+      headers: OptionalBearerHeaders,
+      query: HumanTaskListQuery,
+      success: HumanTaskListResult,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("createTask", "/api/browne/tasks", {
+      headers: OptionalBearerHeaders,
+      payload: HumanTaskCreateInput,
+      success: HumanTaskMutationResult,
+      error: [...EnvironmentScopedOperationErrors, EnvironmentRequestInvalidError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("completeTask", "/api/browne/tasks/complete", {
+      headers: OptionalBearerHeaders,
+      payload: HumanTaskCompleteInput,
+      success: HumanTaskMutationResult,
+      error: [...EnvironmentScopedOperationErrors, EnvironmentRequestInvalidError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("reopenTask", "/api/browne/tasks/reopen", {
+      headers: OptionalBearerHeaders,
+      payload: HumanTaskIdInput,
+      success: HumanTaskMutationResult,
+      error: [...EnvironmentScopedOperationErrors, EnvironmentRequestInvalidError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("dismissTask", "/api/browne/tasks/dismiss", {
+      headers: OptionalBearerHeaders,
+      payload: HumanTaskIdInput,
+      success: HumanTaskMutationResult,
+      error: [...EnvironmentScopedOperationErrors, EnvironmentRequestInvalidError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.get("listDecisions", "/api/decisions", {
+      headers: OptionalBearerHeaders,
+      query: DecisionListQuery,
+      success: DecisionListResult,
+      error: EnvironmentScopedOperationErrors,
+    }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("recordDecision", "/api/decisions", {
+      headers: OptionalBearerHeaders,
+      payload: DecisionRecordInput,
+      success: DecisionRecordResult,
+      error: [...EnvironmentScopedOperationErrors, EnvironmentRequestInvalidError],
+    }).middleware(EnvironmentAuthenticatedAuth),
+  ) {}
+
 export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
@@ -1391,4 +1481,5 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentPeerLinkHttpApi)
   .add(EnvironmentFleetPanelHttpApi)
   .add(EnvironmentConditionWatchHttpApi)
-  .add(EnvironmentScheduledActivityHttpApi) {}
+  .add(EnvironmentScheduledActivityHttpApi)
+  .add(EnvironmentBrowneCoordinationHttpApi) {}

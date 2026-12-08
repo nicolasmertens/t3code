@@ -4,6 +4,7 @@ import {
   AudioLinesIcon,
   CalendarIcon,
   ChartNoAxesColumnIcon,
+  ListChecksIcon,
   SettingsIcon,
   ZapIcon,
 } from "lucide-react";
@@ -16,6 +17,7 @@ import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-route
 import { useAtomValue } from "@effect/atom-react";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { talkToFleetController, useTalkToFleetActive } from "../../speech/talkToFleetClient";
+import { useConnectedHumanTasks } from "../../state/browneCoordination";
 import { useConnectedScheduledTasks } from "../../state/scheduledTasks";
 import { readEnvironmentScope } from "../../state/session";
 import { resolveThreadRouteTarget } from "../../threadRoutes";
@@ -252,6 +254,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const issuesSupported = useIssuesSupported();
   const talkToFleetLive = useTalkToFleetActive();
   const { entries: scheduledTaskEntries } = useConnectedScheduledTasks();
+  const { tasks: openHumanTasks } = useConnectedHumanTasks("open");
+  const hasOpenHumanTasks = openHumanTasks.length > 0;
   const hasRunningScheduledTask = scheduledTaskEntries.some(
     ({ task }) => task.enabled && task.lastRunStatus === "running",
   );
@@ -319,6 +323,10 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const handleScheduledClick = () => {
     closeMobileSidebar();
     void navigate({ to: "/scheduled" });
+  };
+  const handleDecisionsClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/decisions" });
   };
 
   const handleBackClick = () => {
@@ -398,6 +406,21 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             }
             label={gt`Scheduled/Automations`}
             onClick={handleScheduledClick}
+          />
+          <SidebarUtilityItem
+            icon={
+              <span className="relative inline-flex">
+                <ListChecksIcon />
+                {hasOpenHumanTasks ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-primary"
+                  />
+                ) : null}
+              </span>
+            }
+            label={gt`Tasks & Decisions`}
+            onClick={handleDecisionsClick}
           />
         </>
       )}

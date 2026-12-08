@@ -8827,6 +8827,7 @@
   "90ed733a01d81862": ["Brak aktywnych wątków w ", ["project"]],
   "88ebc386a522f422": "Nie ma jeszcze wątków w tych projektach",
   "cbe7b2d6bc34a814": ["Nie ma jeszcze wątków w ", ["project"]],
+  "cf960b831d7c22a9": ["Obszary pracy nakladaja sie z ", ["_gt_1"]],
   "1c8202dc72ed807c": "Przypięte",
   "3b9253caa570fffe": "Aktywne",
   "abfca5724188e907": "Pracujące",
@@ -10841,6 +10842,7 @@
   "6c11f1262e9345cf": "Pokaż pytanie i jego opcje",
   "8d81f55316b149aa": "Ukryj pytanie i jego opcje",
   "2b5e43938bc6c7cf": "Zamknij pytanie bez udzielania odpowiedzi",
+  "b04636a77e7686a9": "Zalecane",
   "22fd06b218d9da8a": "Przesyłanie...",
   "90fb00d7799dd2a1": "Prześlij",
   "41f80cd5e5ee9ff2": "Dalej",
@@ -11760,6 +11762,12 @@
       "v": "v"
     }
   ],
+  "27a03c8898919914": "Obszary pracy zwolnione",
+  "8fed8186e718a1b1": ["Nakladajaca sie aktywna praca z ", ["count"], " watkami"],
+  "bcd52066098c1552": "Zamknij ostrzezenie o nakladaniu",
+  "a9aaba894022ed7d": "Nakladajaca sie aktywna praca z 1 innym watkiem",
+  "dbb1bb943604da08": "Zwalnianie...",
+  "0fb0189a6ab87ae8": "Zwolnij moje obszary",
   "6cfcdea92cfd773f": "Kontrola wersji",
   "913eaa8bec3d6292": "Aby podnieść blok, naciśnij Spację lub Enter. Przesuwaj go strzałkami, upuść Spacją lub Enterem, a anuluj Escape.",
   "aef65e1ba59f67a4": ["Podniesiono: ", ["item"], "."],
@@ -12978,6 +12986,8 @@
   "23461ee9ffbb6b52": "Nie udało się zamknąć pytania.",
   "d048d81935bf7670": "Twój wpisany tekst został odstawiony na bok",
   "ef734a83cd2b189e": "Wróci do kompozytora po udzieleniu odpowiedzi na pytanie.",
+  "c5522861defe93c1": "Wysylanie odpowiedzi za 6s",
+  "30acc752519ca54c": "Wyslij teraz",
   "8b16abf8ce40a955": "Klonowanie repozytorium",
   "12af31d8b5db6957": "Repozytorium nie zostało sklonowane",
   "5beb2a689598f6b9": "Kopiowanie plików",
@@ -13333,6 +13343,87 @@
   "923433741e1c10a2": "Połączono",
   "55deb73d09aefc3a": "Oczekiwanie na zatwierdzenie…",
   "54749e4dbf685fcb": "Ponowne łączenie…",
+  "38c339d956ecd12e": "Zamykanie zadania i budzenie watku za 6s",
+  "3feac0412d6644c0": "Zamykanie zadania za 6s",
+  "ffd88b55bacbf17e": "Zadanie ukonczone, ale nie udalo sie obudzic watku",
+  "d1bbaca52705e885": "Decyzja zapisana",
+  "b80b9f86f2172c46": "Wszystkie projekty",
+  "7b0aa21dde485b57": "Otwarte",
+  "58d2f89f470f1f63": "Odrzucone",
+  "71cb7092f35f4f1c": "Sciezka centrum koordynacji",
+  "15d1b78a497e9919": "Sekcja koordynacji",
+  "0eb5e0fdc7917abf": "Filtr projektu",
+  "ae751511646fb01e": "Filtr statusu zadan",
+  "3d29ae1cc2f1348e": "Szukaj wpisow koordynacji",
+  "41951adb565fde71": "Co wymaga Twojej decyzji lub dzialania?",
+  "8b050c111e864441": "Tytul zadania",
+  "4d561536c2b0b37e": "Opcjonalny kontekst lub kroki...",
+  "4bfe36f21e51baa3": "Szczegoly zadania",
+  "7a63ca26e432c637": "Opcjonalny URL (https://...)",
+  "be1f44abc1d6e06d": "Adres URL akcji zadania",
+  "6065168d00cc051a": "Brak powiazanego watku",
+  "fda92111df1ca5dd": ["Ukoncz zadanie ", ["_gt_1"]],
+  "feb427ce0bdf756b": "Opcjonalna notatka wysylana przy budzeniu...",
+  "7d1202d42f1b2f9f": ["Notatka zakonczenia dla ", ["_gt_1"]],
+  "9414113c88126602": ["Odrzuc zadanie ", ["_gt_1"]],
+  "a9ab438eddf61635": ["Otworz ponownie zadanie ", ["_gt_1"]],
+  "79d07a6b40305f0b": "Watek dla decyzji",
+  "7de8216e680187df": "Wybierz watek...",
+  "616c2288dee05fff": "Podsumowanie decyzji (np. Uzyj PostgreSQL zamiast SQLite)",
+  "050503d475e387f5": "Podsumowanie decyzji",
+  "b8636762d3c9b189": [["count"], " nakladajacych sie"],
+  "8983e8cd1d13bfe0": ["Zwolnij obszary dla ", ["_gt_1"]],
+  "870a73bacfdedb3d": "Zadania i Decyzje",
+  "69b81a68bff76f8d": "Twoje zadania",
+  "a3799f9730d6a44e": "Decyzje",
+  "a20950a5074ebd03": "Aktywne obszary",
+  "ce5c81a41b72193a": "Nowe zadanie",
+  "9c84c75692ec58e8": "Zapisz decyzje",
+  "4c8fd39705dc2885": "Dodaj zadanie do wykonania",
+  "f8620f733a5da5d3": "Przenies powiazany watek do Oczekujacych",
+  "52c51be58fb768ec": "Dodawanie...",
+  "9f5028cc4b8fa000": "Dodaj zadanie",
+  "8befc1e3d5279cdb": "Brak zadan pasujacych do biezacych filtrow.",
+  "115c69de3202f664": "Otwórz",
+  "496f4b9a48eba645": "Ukonczone",
+  "6e96ce482c3d701e": "Odrzucone",
+  "2750225f7df46cbd": "Obudzono watek",
+  "3c4ceb6a7e1e6c0d": "Budzenie w kolejce",
+  "db6bd96e4e5d99b4": "Blad budzenia",
+  "92ecf67861108881": "Bez budzenia",
+  "42f440b943e4ec3b": "Otworz link",
+  "af71533ffb9d8f5a": [
+    "Notatka: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "182049c015041be2": "Otworz ponownie",
+  "ece5e10bd5b5769d": "Zachowywanie...",
+  "50a4968e9b71fa12": "Zapisz decyzje",
+  "5d6bbe1aac9984df": "Brak zapisanych decyzji pasujacych do filtrow.",
+  "eec40bbdafe2cd51": "Brak aktywnych obszarow pasujacych do filtrow.",
+  "6cb24609520cffac": "Pytanie",
+  "18a452a41b273607": "Komentarz zatwierdzenia",
+  "97cf75c341fea185": "Zapisana",
+  "a2be2626cc320ee3": [
+    "Wybrano: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "37a7013b90ea5c31": [
+    "(Zalecane: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "d1ff80deb8a23b73": "Naklada sie z:",
+  "b1125b3395e32c69": "Zwolnij obszary",
   "98d972592024c01a": "Nie udało się otworzyć linku",
   "66c2203e8ec53f5e": "Nie udało się dodać backendu",
   "54012076139dd46f": "Nie udało się dodać backendu.",
@@ -14254,7 +14345,6 @@
   "9d82ebf35bfb4043": "Nic się tutaj jeszcze nie stało.",
   "72676bb6ee0259c2": "Stan",
   "b41dac24853bef0c": "Udział",
-  "b80b9f86f2172c46": "Wszystkie projekty",
   "5bcb1854d06fdb27": [["hidden"], " ukrytych"],
   "e339f34bb2e4ad66": "Dowolny",
   "2b234896c0ffea22": [
@@ -17271,7 +17361,6 @@
   "4f42d988bbfb63bb": "Kalendarz (1)",
   "adf675f4bbecd13f": "Gantt (2)",
   "774be0c1306d75f3": "Dziennik (3)",
-  "0eb5e0fdc7917abf": "Filtr projektu",
   "700a0da0b2f6d66a": "Filtr wyzwalacza",
   "2b367c9628d5ad72": "Szukaj automatyzacji...",
   "434d8957a39f12f7": "Szukaj automatyzacji",
@@ -20404,7 +20493,6 @@
   "d810ec7c6078968a": ["Usuń ", ["name"]],
   "d36051f565e7adbe": "Nie udało się pobrać modelu. Sprawdź połączenie środowiska i wolne miejsce na dysku.",
   "0a75e07822f0a9dc": "Nie udało się zmienić modelu. Spróbuj ponownie.",
-  "b04636a77e7686a9": "Zalecane",
   "d7a188a723ac7d5a": [
     [
       "count",
@@ -20937,7 +21025,6 @@
   "732147fca729ea83": "Utwórz zadanie",
   "5baf27d764acc26d": "Uruchamiaj tylko, gdy wszystkie filtry pasują. Pozostałe żądania są rejestrowane jako odfiltrowane. Oddziel wartości „należy do” przecinkami; wartość nie może zawierać przecinka.",
   "1abe7fdace9bed26": "Dodaj filtr",
-  "ce5c81a41b72193a": "Nowe zadanie",
   "58d9625d53534eab": "Brak dostępnych środowisk",
   "5a8eb023f363e0d8": "Połącz środowisko, aby zarządzać zaplanowanymi zadaniami.",
   "8273d53bd6a6f665": [
@@ -23598,6 +23685,7 @@
   "c4828c33d09ed09c": "Do przodu",
   "e0938218d8014eb5": "Strona główna Browne",
   "65e3e52b1d37b59d": "Zaplanowane/Automatyzacje",
+  "7e9f65b891c6a8ea": "Zadania i Decyzje",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -23719,6 +23807,14 @@
   "4845d80ee1fe19a3": "Do ustąpienia problemu",
   "8ecce321b138f497": "Na 1 godzinę",
   "ade891d044b9530c": "Do jutra",
+  "50bcafdfd82eed36": "Twoje zadania",
+  "8efc1dfc2abc99f3": "Zamknij formularz dodawania zadania",
+  "11926eda71de5376": "Dodaj zadanie",
+  "23fb602f5447b372": "Otworz zadania i decyzje",
+  "4344243a12c81943": "Dodaj zadanie...",
+  "9a530839c5f8266e": "Tytul nowego zadania",
+  "6f3c32f5b09c39da": "Obudz aktywny watek po ukonczeniu",
+  "5a0de08cf856c964": "Budzi watek",
   "8e17665275690c35": ["Przenieś ", ["title"], " do projektu"],
   "db3d21113a596502": "Uporządkuj wątki bez projektu",
   "2a02d6ac9cbe0b44": "Przypisz niepogrupowane wątki do projektu, aby utrzymać porządek w kolejce.",
@@ -23801,6 +23897,7 @@
       }
     ]
   ],
+  "5f14922d185473f3": "Nakladajace sie obszary watkow",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -25023,7 +25120,6 @@
   "e5f0a740f34abf81": "otwórz uruchomienie",
   "b64bad46b0393fcc": "czytaj uruchomienie",
   "8779da9f65deb1b4": "filtruj",
-  "115c69de3202f664": "Otwórz",
   "a7cada74ffde72c4": [
     [
       "count",

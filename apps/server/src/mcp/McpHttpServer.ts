@@ -125,6 +125,8 @@ import * as MessageHandlers from "./toolkits/message/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { XResearchToolkit } from "./toolkits/xResearch/tools.ts";
 import * as XResearchHandlers from "./toolkits/xResearch/handlers.ts";
+import { CoordinationToolkit } from "./toolkits/coordination/tools.ts";
+import * as CoordinationHandlers from "./toolkits/coordination/handlers.ts";
 import * as XResearchService from "../xResearch/XResearchService.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -1643,6 +1645,11 @@ export const layerXResearchToolkit = toolkitRegistration(
   XResearchHandlers.layer,
 ).pipe(Layer.provide(XResearchService.layer));
 
+export const layerCoordinationToolkit = toolkitRegistration(
+  CoordinationToolkit,
+  CoordinationHandlers.layer,
+);
+
 /**
  * `McpServer` for in-process calls, which provide `McpInvocationContext`
  * around `callTool` as the auth middleware does for each /mcp request.
@@ -1691,6 +1698,7 @@ export const layerTools = Layer.mergeAll(
   layerHtmlToolkit,
   layerMessageToolkit,
   layerXResearchToolkit,
+  layerCoordinationToolkit,
 );
 
 const enabledWhenFallbackClient = {

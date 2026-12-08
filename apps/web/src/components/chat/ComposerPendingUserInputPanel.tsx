@@ -1,4 +1,5 @@
 import { type RuntimeRequestId, type ScopedThreadRef } from "@t3tools/contracts";
+import { parseRecommendedOption } from "@t3tools/shared/decisionCardNorms";
 import { markdownProseDirection, textDirection } from "~/textDirection";
 import { useGT } from "gt-react";
 import { memo, use, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -283,6 +284,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
             <div className="-ms-2 mt-1.5 sm:-ms-1.5">
               {activeQuestion.options.map((option, index) => {
                 const optionValue = option.value ?? option.label;
+                const parsedOption = parseRecommendedOption(option);
                 const isOptimisticallySelected =
                   optimisticSingleSelect?.questionId === activeQuestion.id &&
                   optimisticSingleSelect.optionValue === optionValue;
@@ -290,8 +292,12 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                   isOptimisticallySelected || draftSelectedOptions?.[index] === true;
                 const className = cn(
                   questionTextAlign,
-                  "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
-                  isSelected ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
+                  "group flex w-full items-start gap-2.5 rounded-md bg-transparent py-1.5 ps-2 sm:ps-1.5 max-sm:min-h-11 max-sm:py-2.5 outline-none transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25",
+                  isSelected
+                    ? "text-foreground"
+                    : parsedOption.isRecommended
+                      ? "bg-primary/[0.04] text-foreground/85 ring-1 ring-inset ring-primary/20 hover:bg-primary/[0.08]"
+                      : "text-foreground/70 hover:bg-muted/30",
                   (disabled || isResponding) && "opacity-50 cursor-not-allowed",
                   !disabled && !isResponding && "cursor-pointer",
                 );
@@ -306,9 +312,19 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                       )}
                     </span>
                     <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-                      <span className="text-sm font-medium" dir={textDirection(option.label)}>
-                        {option.label}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className="text-sm font-medium"
+                          dir={textDirection(parsedOption.displayLabel)}
+                        >
+                          {parsedOption.displayLabel}
+                        </span>
+                        {parsedOption.isRecommended ? (
+                          <span className="inline-flex shrink-0 items-center rounded-full bg-primary/12 px-1.5 py-0.5 text-3xs font-medium text-primary">
+                            {gt`Recommended`}
+                          </span>
+                        ) : null}
+                      </div>
                       {option.description && option.description !== option.label ? (
                         <span
                           className="text-secondary-label text-2xs"

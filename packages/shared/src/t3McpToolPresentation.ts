@@ -474,6 +474,12 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   send_to_user: tool(["Send", "Sending", "Sent", "a message"], "send-to-user"),
   x_research: tool(["Research", "Researching", "Researched", "on X"], "x-research", "browser"),
   x_read_post: tool(["Read", "Reading", "Read", "an X post"], "x-read-post", "browser"),
+  t3_thread_touches: tool(
+    ["Coordinate", "Checking", "Checked", "file/PR touches"],
+    "thread-update",
+  ),
+  t3_human_task: tool(["Manage", "Updating", "Updated", "human tasks"], "thread-organize"),
+  t3_decisions: tool(["Query", "Reading", "Read", "decisions log"], "thread-read"),
 };
 
 export const T3_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(T3_MCP_TOOLS));

@@ -176,6 +176,8 @@ import {
 } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
 import { useConnectedScheduledTasks } from "../state/scheduledTasks";
+import { useConnectedTouches } from "../state/browneCoordination";
+import { SidebarHumanTasksShelf } from "./sidebar/SidebarHumanTasksShelf";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { environmentProjects } from "../state/projects";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
@@ -1565,6 +1567,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const [scrollActiveSearchResult, setScrollActiveSearchResult] = useState(true);
   const connectedEnvironmentIds = useConnectedEnvironmentIds();
   const { entries: connectedScheduledTasks } = useConnectedScheduledTasks(connectedEnvironmentIds);
+  const { collisionsByScopedThreadKey } = useConnectedTouches(connectedEnvironmentIds);
   const scheduledTaskByThreadKey = new Map<
     string,
     { readonly task: ScheduledTask; readonly timeZone: string | undefined }
@@ -5609,6 +5612,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             m,
                           )
                         : null;
+                      const collisions = collisionsByScopedThreadKey.get(threadKey);
+                      const collisionCount = collisions?.length ?? 0;
+                      const collisionSummary =
+                        collisionCount > 0 && collisions
+                          ? gt`Touches overlap with ${collisions.map((collision) => collision.otherThreadTitle).join(", ")}`
+                          : undefined;
                       return (
                         <SortableThreadRow
                           key={threadKey}
@@ -5654,6 +5663,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           pinningSupported={serverConfigs.has(thread.environmentId)}
                           multiplePullRequestsSupported={serverConfigs.has(thread.environmentId)}
                           isPinned={thread.pinnedAt != null}
+                          collisionCount={collisionCount}
+                          collisionSummary={collisionSummary}
                           dropVerb={
                             dragState?.activeKey === threadKey
                               ? resolveSidebarDropVerb(dragState.activeSection, dragTargetSection)
@@ -6192,6 +6203,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
+      <SidebarHumanTasksShelf activeThreadRef={routeThreadRef} />
       <SidebarChromeFooter />
       <SidebarMoveThreadDialog
         thread={moveDialogThread}

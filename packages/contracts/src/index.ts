@@ -88,4 +88,5 @@ export * from "./bringResearch.ts";
 export * from "./fleetPanel.ts";
 export * from "./fleetProviders.ts";
 export * from "./conditionWatch.ts";
+export * from "./browneCoordination.ts";
 export * from "./readAloud.ts";

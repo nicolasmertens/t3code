@@ -7983,6 +7983,7 @@
   "90ed733a01d81862": ["Inga aktiva trådar i ", ["project"]],
   "88ebc386a522f422": "Inga trådar i de här projekten än",
   "cbe7b2d6bc34a814": ["Inga trådar i ", ["project"], " än"],
+  "cf960b831d7c22a9": ["Berorda omraden overstammer med ", ["_gt_1"]],
   "1c8202dc72ed807c": "Fästa",
   "3b9253caa570fffe": "Aktiva",
   "abfca5724188e907": "Arbetar",
@@ -9818,6 +9819,7 @@
   "6c11f1262e9345cf": "Visa frågan och dess alternativ",
   "8d81f55316b149aa": "Dölj frågan och dess alternativ",
   "2b5e43938bc6c7cf": "Stäng frågan utan att svara",
+  "b04636a77e7686a9": "Rekommenderad",
   "22fd06b218d9da8a": "Skickar...",
   "90fb00d7799dd2a1": "Skicka",
   "41f80cd5e5ee9ff2": "Nästa",
@@ -10718,6 +10720,12 @@
       "v": "v"
     }
   ],
+  "27a03c8898919914": "Berorda omraden slappta",
+  "8fed8186e718a1b1": ["Overlappande aktivt arbete med ", ["count"], " tradar"],
+  "bcd52066098c1552": "Avfarda overlappsvarning",
+  "a9aaba894022ed7d": "Overlappande aktivt arbete med 1 annan trad",
+  "dbb1bb943604da08": "Slapper...",
+  "0fb0189a6ab87ae8": "Slapp mina omraden",
   "6cfcdea92cfd773f": "Versionshantering",
   "913eaa8bec3d6292": "Tryck på blanksteg eller Retur för att plocka upp ett block. Flytta det med piltangenterna, släpp det med blanksteg eller Retur och avbryt med Escape.",
   "aef65e1ba59f67a4": [["item"], " har plockats upp."],
@@ -11867,6 +11875,8 @@
   "23461ee9ffbb6b52": "Det gick inte att stänga frågan.",
   "d048d81935bf7670": "Din inskrivna text lades åt sidan",
   "ef734a83cd2b189e": "Den kommer tillbaka i inmatningsfältet när frågan har besvarats.",
+  "c5522861defe93c1": "Skickar svar om 6s",
+  "30acc752519ca54c": "Skicka nu",
   "8b16abf8ce40a955": "Klonar repo",
   "12af31d8b5db6957": "Repot klonades inte",
   "5beb2a689598f6b9": "Kopierar filer",
@@ -12218,6 +12228,87 @@
   "923433741e1c10a2": "Ansluten",
   "55deb73d09aefc3a": "Väntar på godkännande…",
   "54749e4dbf685fcb": "Återansluter…",
+  "38c339d956ecd12e": "Slutfor uppgift och vacker trad om 6s",
+  "3feac0412d6644c0": "Slutfor uppgift om 6s",
+  "ffd88b55bacbf17e": "Uppgift slutford, men det gick inte att vacka traden",
+  "d1bbaca52705e885": "Beslut registrerat",
+  "b80b9f86f2172c46": "Alla projekt",
+  "7b0aa21dde485b57": "Oppen",
+  "58d2f89f470f1f63": "Avfardad",
+  "71cb7092f35f4f1c": "Brodsmulor for samordning",
+  "15d1b78a497e9919": "Samordningssektion",
+  "0eb5e0fdc7917abf": "Projektfilter",
+  "ae751511646fb01e": "Filter for uppgiftsstatus",
+  "3d29ae1cc2f1348e": "Sok i samordningsposter",
+  "41951adb565fde71": "Vad behover ditt svar eller din atgard?",
+  "8b050c111e864441": "Uppgiftstitel",
+  "4d561536c2b0b37e": "Valfri kontext eller steg...",
+  "4bfe36f21e51baa3": "Uppgiftsdetaljer",
+  "7a63ca26e432c637": "Valfri URL (https://...)",
+  "be1f44abc1d6e06d": "Atgards-URL for uppgiften",
+  "6065168d00cc051a": "Ingen lankad trad",
+  "fda92111df1ca5dd": ["Slutfor uppgift ", ["_gt_1"]],
+  "feb427ce0bdf756b": "Valfri anteckning som skickas vid vackning...",
+  "7d1202d42f1b2f9f": ["Slutanteckning for ", ["_gt_1"]],
+  "9414113c88126602": ["Avfarda uppgift ", ["_gt_1"]],
+  "a9ab438eddf61635": ["Ateroppna uppgift ", ["_gt_1"]],
+  "79d07a6b40305f0b": "Trad for beslut",
+  "7de8216e680187df": "Valj en trad...",
+  "616c2288dee05fff": "Beslutssammanfattning (t.ex. Anvand PostgreSQL istallet for SQLite)",
+  "050503d475e387f5": "Beslutssammanfattning",
+  "b8636762d3c9b189": [["count"], " overlappande"],
+  "8983e8cd1d13bfe0": ["Slapp omraden for ", ["_gt_1"]],
+  "870a73bacfdedb3d": "Uppgifter och Beslut",
+  "69b81a68bff76f8d": "Dina uppgifter",
+  "a3799f9730d6a44e": "Beslut",
+  "a20950a5074ebd03": "Aktiva omraden",
+  "ce5c81a41b72193a": "Ny uppgift",
+  "9c84c75692ec58e8": "Registrera beslut",
+  "4c8fd39705dc2885": "Lagg till uppfoljningsuppgift",
+  "f8620f733a5da5d3": "Flytta lankad trad till Vantar pa",
+  "52c51be58fb768ec": "Lagger till...",
+  "9f5028cc4b8fa000": "Lagg till uppgift",
+  "8befc1e3d5279cdb": "Inga uppgifter matchar nuvarande filter.",
+  "115c69de3202f664": "Öppna",
+  "496f4b9a48eba645": "Slutford",
+  "6e96ce482c3d701e": "Avfardad",
+  "2750225f7df46cbd": "Trad vackt",
+  "3c4ceb6a7e1e6c0d": "Vackning koad",
+  "db6bd96e4e5d99b4": "Vackning misslyckades",
+  "92ecf67861108881": "Ingen vackning",
+  "42f440b943e4ec3b": "Oppna lank",
+  "af71533ffb9d8f5a": [
+    "Anteckning: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "182049c015041be2": "Ateroppna",
+  "ece5e10bd5b5769d": "Sparar...",
+  "50a4968e9b71fa12": "Spara beslut",
+  "5d6bbe1aac9984df": "Inga registrerade beslut matchar filtren.",
+  "eec40bbdafe2cd51": "Inga aktiva omraden matchar filtren.",
+  "6cb24609520cffac": "Fraga",
+  "18a452a41b273607": "Godkannandekommentar",
+  "97cf75c341fea185": "Registrerat",
+  "a2be2626cc320ee3": [
+    "Valt: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "37a7013b90ea5c31": [
+    "(Rekommenderat: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "d1ff80deb8a23b73": "Overlappar med:",
+  "b1125b3395e32c69": "Slapp omraden",
   "98d972592024c01a": "Kunde inte öppna länken",
   "66c2203e8ec53f5e": "Kunde inte lägga till backend",
   "54012076139dd46f": "Det gick inte att lägga till backend.",
@@ -13108,7 +13199,6 @@
   "9d82ebf35bfb4043": "Inget har hänt här än.",
   "72676bb6ee0259c2": "Status",
   "b41dac24853bef0c": "Inblandning",
-  "b80b9f86f2172c46": "Alla projekt",
   "5bcb1854d06fdb27": [["hidden"], " dolda"],
   "e339f34bb2e4ad66": "Alla",
   "2b234896c0ffea22": [
@@ -15856,7 +15946,6 @@
   "4f42d988bbfb63bb": "Kalender (1)",
   "adf675f4bbecd13f": "Gantt (2)",
   "774be0c1306d75f3": "Journal (3)",
-  "0eb5e0fdc7917abf": "Projektfilter",
   "700a0da0b2f6d66a": "Utlosarfilter",
   "2b367c9628d5ad72": "Sok automatiseringar...",
   "434d8957a39f12f7": "Sok automatiseringar",
@@ -18861,7 +18950,6 @@
   "d810ec7c6078968a": ["Ta bort ", ["name"]],
   "d36051f565e7adbe": "Det gick inte att ladda ned modellen. Kontrollera miljöns anslutning och diskutrymme.",
   "0a75e07822f0a9dc": "Det gick inte att ändra modellen. Försök igen.",
-  "b04636a77e7686a9": "Rekommenderad",
   "d7a188a723ac7d5a": [
     [
       "count",
@@ -19375,7 +19463,6 @@
   "732147fca729ea83": "Skapa uppgift",
   "5baf27d764acc26d": "Kör bara när alla filter matchar. Andra begäranden loggas som filtrerade. Separera värden för ”är en av” med kommatecken; ett värde får inte innehålla kommatecken.",
   "1abe7fdace9bed26": "Lägg till filter",
-  "ce5c81a41b72193a": "Ny uppgift",
   "58d9625d53534eab": "Inga miljöer tillgängliga",
   "5a8eb023f363e0d8": "Anslut en miljö för att hantera schemalagda uppgifter.",
   "8273d53bd6a6f665": [
@@ -21953,6 +22040,7 @@
   "c4828c33d09ed09c": "Gå framåt",
   "e0938218d8014eb5": "Browne start",
   "65e3e52b1d37b59d": "Schemalagda/Automatiseringar",
+  "7e9f65b891c6a8ea": "Uppgifter och Beslut",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -22027,6 +22115,14 @@
   "4845d80ee1fe19a3": "Tills det släpper",
   "8ecce321b138f497": "I 1 timme",
   "ade891d044b9530c": "Till i morgon",
+  "50bcafdfd82eed36": "Dina uppgifter",
+  "8efc1dfc2abc99f3": "Stang formularet",
+  "11926eda71de5376": "Lagg till uppgift",
+  "23fb602f5447b372": "Oppna uppgifter och beslut",
+  "4344243a12c81943": "Lagg till uppfoljningsuppgift...",
+  "9a530839c5f8266e": "Ny uppgiftstitel",
+  "6f3c32f5b09c39da": "Vack aktiv trad vid slutforande",
+  "5a0de08cf856c964": "Vacker trad",
   "8e17665275690c35": ["Move ", ["title"], " to project"],
   "db3d21113a596502": "Organize No project threads",
   "2a02d6ac9cbe0b44": "Assign ungrouped threads to a project to keep your queue tidy.",
@@ -22105,6 +22201,7 @@
       }
     ]
   ],
+  "5f14922d185473f3": "Overlappande tradomraden",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -23227,7 +23324,6 @@
   "e5f0a740f34abf81": "öppna körning",
   "b64bad46b0393fcc": "läs körningen",
   "8779da9f65deb1b4": "filtrera",
-  "115c69de3202f664": "Öppna",
   "a7cada74ffde72c4": [
     [
       "count",
