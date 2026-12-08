@@ -187,14 +187,12 @@ export function ScheduledJournalView({
     onSelect({ kind: "run", item, timeZone });
   };
 
-  const triggerRunNow = async (environmentId: EnvironmentId, task: ScheduledTask) => {
+  const triggerRunNow = (environmentId: EnvironmentId, task: ScheduledTask) => {
     const key = `${environmentId}:${task.id}`;
     setRunningTaskId(key);
-    try {
-      await onRunNow(environmentId, task);
-    } finally {
+    return onRunNow(environmentId, task).finally(() => {
       setRunningTaskId((current) => (current === key ? null : current));
-    }
+    });
   };
 
   const filterOptions: ReadonlyArray<{ readonly id: JournalFilter; readonly label: string }> = [
