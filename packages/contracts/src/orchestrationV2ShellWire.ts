@@ -118,6 +118,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   autoShackleDisabled: "keep",
   pinOrderKey: "null",
   activeOrderKey: "keep",
+  activeOrderAt: "keep",
   tags: "keep",
   background: "keep",
   toolOverrides: "keep",

@@ -45,11 +45,13 @@ export interface SideChatOpenOptions {
   readonly reportOutcomeToParent?: boolean | undefined;
 }
 
+/** What a new side chat starts with: a message it sends, or a prompt left unsent in its composer. */
+type SideChatStart = { readonly message?: SideChatMessage; readonly draft?: string };
+
 /**
- * Starts side chats from `threadRef`, or offers none when it is null. `open` forks the
- * thread's latest stable point, sends `message` there with `readSettings()`, the parent
- * composer's settings, and shows the tab. It resolves false when the side chat did not
- * start, or another one is still starting.
+ * Starts side chats from `threadRef`, or offers none when it is null. `open` forks the thread,
+ * sends `message` with `readSettings()` and shows the tab. `openDraft` leaves `draft` unsent in
+ * the side chat's composer instead. Both resolve false when the side chat did not start.
  */
 export function useSideChat(input: {
   readonly threadRef: ScopedThreadRef | null;
@@ -78,10 +80,11 @@ export function useSideChat(input: {
   };
   const start = async (
     threadRef: ScopedThreadRef,
-    message: SideChatMessage | undefined,
+    content: SideChatStart,
     options?: SideChatOpenOptions,
     reuseUnconfirmed = true,
   ): Promise<boolean> => {
+    const { message, draft } = content;
     const { runtimeMode, modelSelection: defaultModelSelection } = input.readSettings();
     const modelSelection = options?.modelSelectionOverride ?? defaultModelSelection;
     const reused = reuseUnconfirmed
@@ -124,7 +127,7 @@ export function useSideChat(input: {
     if (!(await waitForThreadShell(targetRef))) {
       discard();
       // The resent fork's side chat was deleted since; start a new one instead.
-      if (reused !== null) return start(threadRef, message, options, false);
+      if (reused !== null) return start(threadRef, content, options, false);
       input.onError(m(msg("The side chat was created, but it did not reach this client.")));
       return false;
     }
@@ -136,7 +139,7 @@ export function useSideChat(input: {
     }
     // A reused side chat not yet loaded at the retry may turn out to have its own run.
     if (reused !== null && sideChatHasStarted(sideChat))
-      return start(threadRef, message, options, false);
+      return start(threadRef, content, options, false);
     if (runtimeMode !== sideChat.runtimeMode) {
       const mode = await setThreadRuntimeMode({
         environmentId: threadRef.environmentId,
@@ -172,29 +175,35 @@ export function useSideChat(input: {
         return false;
       }
     } else {
-      if (modelSelection !== undefined) {
-        useComposerDraftStore.getState().setModelSelection(targetRef, modelSelection);
-      }
-      if (options?.initialDraftPrompt !== undefined) {
-        useComposerDraftStore.getState().setPrompt(targetRef, options.initialDraftPrompt);
-      }
+      const drafts = useComposerDraftStore.getState();
+      if (modelSelection !== undefined) drafts.setModelSelection(targetRef, modelSelection);
+      const initialDraft = draft ?? options?.initialDraftPrompt;
+      if (initialDraft !== undefined) drafts.setPrompt(targetRef, initialDraft);
     }
     if (options?.openPanel !== false) {
       useRightPanelStore.getState().openThread(threadRef, targetThreadId);
     }
     return true;
   };
-  const open = async (message?: SideChatMessage, options?: SideChatOpenOptions) => {
+  const begin = async (content: SideChatStart, options?: SideChatOpenOptions) => {
     const { threadRef } = input;
     if (!threadRef) return false;
     if (options?.openPanel === false) {
-      return start(threadRef, message, options);
+      return start(threadRef, content, options);
     }
     if (pendingRef.current) return false;
     pendingRef.current = true;
-    return start(threadRef, message, options).finally(() => {
+    return start(threadRef, content, options).finally(() => {
       pendingRef.current = false;
     });
   };
-  return { available: input.threadRef !== null, open: useStableCallback(open) };
+  return {
+    available: input.threadRef !== null,
+    open: useStableCallback((message?: SideChatMessage, options?: SideChatOpenOptions) =>
+      begin(message ? { message } : {}, options),
+    ),
+    openDraft: useStableCallback((draft: string, options?: SideChatOpenOptions) =>
+      begin({ draft }, options),
+    ),
+  };
 }

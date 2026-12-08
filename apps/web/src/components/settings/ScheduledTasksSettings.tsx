@@ -52,11 +52,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part, type Msg } from "gt-react";
 import { m } from "../../i18n/messages";
-
-import {
-  formatScheduledRelativeLabel,
-  parseMinuteTickIso,
-} from "../scheduled/scheduledAutomations.logic";
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance, selectsPlanAgent } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
@@ -65,7 +60,7 @@ import { requestConfirmDialog } from "../../confirmDialog";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { useNowMinute } from "../../hooks/useNowMinute";
+import { ScheduledRelativeLabel } from "./ScheduledRelativeLabel";
 import {
   useEnvironment,
   useEnvironmentHttpBaseUrl,
@@ -106,6 +101,7 @@ import {
   changeDraftProject,
   moveDraftToThread,
   scheduleDraftErrors,
+  matchesDestinationQuery,
   scheduledTaskDestinationThreads,
   toDateTimeLocalValue,
   webhookDeliveryLabel,
@@ -351,13 +347,6 @@ function Field({
       {children}
     </div>
   );
-}
-
-// Use the label's minute tick because the compiler caches render-time Date.now() on the timestamp.
-export function ScheduledRelativeLabel(props: { value: string | null }) {
-  const messages = useMessages();
-  const nowMinute = useNowMinute();
-  return formatScheduledRelativeLabel(props.value, parseMinuteTickIso(nowMinute), messages);
 }
 
 function deliveryOutcomeVariant(outcome: string) {
@@ -1383,10 +1372,9 @@ function ScheduledTaskDestination({
     currentThreadId: threadId,
     query,
   });
-  const search = query.trim().toLocaleLowerCase();
   const items: ReadonlyArray<string> = [
-    ...(search ? [] : [NEW_THREAD_DESTINATION]),
-    ...(threadId !== null && currentLabel.toLocaleLowerCase().includes(search) ? [threadId] : []),
+    ...(query.trim() ? [] : [NEW_THREAD_DESTINATION]),
+    ...(threadId !== null && matchesDestinationQuery(currentLabel, query) ? [threadId] : []),
     ...threads.map((row) => row.id),
   ];
   const handleOpenChange = (next: boolean) => {

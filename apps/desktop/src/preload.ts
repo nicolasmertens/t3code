@@ -282,6 +282,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.READ_SHARED_FILE_CHANNEL, filePath),
   revealMediaInFileManager: (input) =>
     ipcRenderer.invoke(IpcChannels.REVEAL_MEDIA_IN_FILE_MANAGER_CHANNEL, input),
+  writeClipboardPng: (png: Uint8Array) =>
+    ipcRenderer.invoke(IpcChannels.WRITE_CLIPBOARD_PNG_CHANNEL, png),
   checkSystemPermission: (pane: string) =>
     ipcRenderer.invoke(IpcChannels.CHECK_SYSTEM_PERMISSION_CHANNEL, pane),
   appleSpeech: {

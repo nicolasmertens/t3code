@@ -50,7 +50,6 @@ export function ComposerAttachmentButton(props: {
   if (props.disabled) {
     return button;
   }
-
   const actions = props.supportsFiles
     ? [CAMERA_ACTION, PHOTO_LIBRARY_ACTION, CHOOSE_FILES_ACTION]
     : [CAMERA_ACTION, PHOTO_LIBRARY_ACTION];

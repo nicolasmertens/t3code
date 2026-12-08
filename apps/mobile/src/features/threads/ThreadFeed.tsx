@@ -308,6 +308,7 @@ import {
   resolveThreadFeedOpeningTurnIndex,
   resolveThreadFeedOpeningViewOffset,
   resolveThreadFeedReflowAnchor,
+  resolveThreadWorkGroupInitialScroll,
   type ThreadFeedReflowAnchor,
   type ThreadWorkGroupScrollPosition,
 } from "./thread-feed-scroll-position";
@@ -452,6 +453,7 @@ export interface ThreadFeedHistoryControls {
 
 export interface ThreadFeedProps {
   readonly toolCallVisibility?: ToolCallVisibility;
+  readonly windowsHost?: boolean;
   readonly worktreeSetup?: WorktreeSetupCardProps | null;
   readonly preparingWorktree?: boolean;
   readonly queuedMessages: ReadonlyArray<QueuedThreadMessage>;
@@ -480,6 +482,8 @@ export interface ThreadFeedProps {
   /** A message to scroll to once it is in the feed; see `onJumpedToMessage`. */
   readonly jumpToMessageId?: MessageId | null;
   readonly onJumpedToMessage?: () => void;
+  /** Opens the feed at this row instead of its end, when the first render holds the row. */
+  readonly resumePosition?: ThreadWorkGroupScrollPosition;
   readonly contentInsetEndAdjustment: SharedValue<number>;
   readonly keyboardOffset: number;
   readonly sendingWithKeyboard?: boolean;
@@ -3270,7 +3274,11 @@ function useThreadFeedPresentation(
       props.activeWorkStartedAt,
       props.runlessWorkActive ?? false,
       feedCache,
-      { toolCallVisibility: props.toolCallVisibility ?? "showAll", revealedMessageId },
+      {
+        toolCallVisibility: props.toolCallVisibility ?? "showAll",
+        revealedMessageId,
+        windowsHost: props.windowsHost ?? false,
+      },
       messages,
       locale,
     ),
@@ -4343,6 +4351,10 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     workflowOpeningMessageId: workflowOpening?.messageId,
     setupAnchorIndex: props.worktreeSetup || props.preparingWorktree ? setupAnchorIndex : undefined,
   });
+  // The list reads its initial scroll once, so later rows cannot move a feed that opened at its end.
+  const [resumeScroll] = useState(() =>
+    resolveThreadWorkGroupInitialScroll(groupedFeed, props.resumePosition),
+  );
   const currentOpeningTurnIndex = resolveThreadFeedOpeningTurnIndex(
     groupedFeed,
     isLatestTurnUserFeedRow,
@@ -4354,7 +4366,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
         props.preparingWorktree === true ||
         props.hasPendingInteraction === true,
       hasPendingAnchor: props.anchorMessageId !== null,
-      hasJumpTarget: !!jumpToMessageId,
+      hasJumpTarget: !!jumpToMessageId || resumeScroll != null,
       hasQueuedMessages: props.queuedMessages.length > 0,
     },
   );
@@ -4418,9 +4430,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   // still leave it hundreds of points short of the end; isAtEnd stays true through that.
   const settling = props.feed.length > 0 && landedListKey !== feedThreadKey;
   const openingTargetRowKey =
-    settling && openingTargetIndex !== null
+    settling && openingTargetIndex !== null && resumeScroll == null
       ? (groupedFeed[openingTargetIndex]?.id ?? null)
-      : pendingFreshScrollIndex !== null
+      : pendingFreshScrollIndex !== null && resumeScroll == null
         ? (groupedFeed[pendingFreshScrollIndex]?.id ?? null)
         : null;
   const alwaysRenderKeys = [
@@ -4438,6 +4450,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       (state.distanceFromEnd <= 2 ||
         !state.isFollowingEnd ||
         props.jumpToMessageId ||
+        resumeScroll != null ||
         openingTargetIndex !== null)
     ) {
       setLandedListKey(feedThreadKey);
@@ -4461,7 +4474,12 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls a cached completed thread to its synced latest question once sync completes
   useEffect(() => {
-    if (pendingFreshScrollIndex === null || loadedListKey !== feedThreadKey || jumpReady) {
+    if (
+      resumeScroll != null ||
+      pendingFreshScrollIndex === null ||
+      loadedListKey !== feedThreadKey ||
+      jumpReady
+    ) {
       return;
     }
     const list = listRef.current;
@@ -4490,6 +4508,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     loadedListKey,
     openingTurnViewOffset,
     pendingFreshScrollIndex,
+    resumeScroll,
   ]);
   const gapSeamsByRow = historyGapSeamsByRow(props.historyControls?.gaps, groupedFeed, (row) =>
     row.type === "guest-pending" || row.type === "pending-fold"
@@ -5340,18 +5359,28 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             scrollToOverflowEnabled
             estimatedItemSize={180}
             alignItemsAtEnd
-            initialScrollAtEnd={openingTargetIndex === null}
-            {...(openingTargetIndex !== null
+            {...(resumeScroll
               ? {
+                  // The position was read from the viewport's top, which the content inset covers.
                   initialScrollIndex: {
-                    index: openingTargetIndex,
-                    viewPosition: 0,
-                    viewOffset: openingTurnViewOffset,
+                    index: resumeScroll.index,
+                    viewOffset: resumeScroll.viewOffset - contentTopInsetOffset,
                   },
                 }
-              : {})}
+              : openingTargetIndex !== null
+                ? {
+                    initialScrollAtEnd: false,
+                    initialScrollIndex: {
+                      index: openingTargetIndex,
+                      viewPosition: 0,
+                      viewOffset: openingTurnViewOffset,
+                    },
+                  }
+                : { initialScrollAtEnd: true })}
             onReady={() => {
               setLoadedListKey(feedThreadKey);
+              // A feed that opens at a row has no way to travel to its end, so it has landed.
+              if (resumeScroll) setLandedListKey(feedThreadKey);
               reportMetrics(true);
               // Never leave the feed hidden if end following stalls short of the end.
               landingFallback.current = setTimeout(() => setLandedListKey(feedThreadKey), 1000);

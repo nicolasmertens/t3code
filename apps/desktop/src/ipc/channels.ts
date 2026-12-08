@@ -11,6 +11,7 @@ export const LIST_BROWSERS_CHANNEL = "desktop:list-browsers";
 export const OPEN_URL_IN_BROWSER_CHANNEL = "desktop:open-url-in-browser";
 export const READ_MEDIA_CHANNEL = "desktop:read-media";
 export const READ_SHARED_FILE_CHANNEL = "desktop:read-shared-file";
+export const WRITE_CLIPBOARD_PNG_CHANNEL = "desktop:write-clipboard-png";
 export const OPEN_SYSTEM_SETTINGS_CHANNEL = "desktop:open-system-settings";
 export const PROBE_REMOTE_EDITORS_CHANNEL = "desktop:probe-remote-editors";
 export const MENU_ACTION_CHANNEL = "desktop:menu-action";

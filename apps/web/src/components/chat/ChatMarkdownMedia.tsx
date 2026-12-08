@@ -465,7 +465,6 @@ export function ChatMarkdownImage(props: {
           data-markdown-copy={props.copyMarkdown}
           decoding="async"
           loading="lazy"
-          draggable={false}
           className={cn(
             inGrid ? CHAT_MARKDOWN_GRID_IMAGE_SIZE_CLASS_NAME : CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME,
             props.className,

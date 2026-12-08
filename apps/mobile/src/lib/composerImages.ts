@@ -463,6 +463,8 @@ async function isIosSimulatorWithoutCamera(): Promise<boolean> {
   }
 }
 
+export type ComposerMediaSource = "library" | "camera";
+
 async function processPickedMediaAssets(input: {
   readonly assets: ReadonlyArray<ImagePickerAsset>;
   readonly remainingSlots: number;
@@ -679,12 +681,27 @@ export async function takeComposerPhoto(input: {
 
 export async function pickComposerMedia(input: {
   readonly existingCount: number;
+  readonly source?: ComposerMediaSource;
   readonly maxVideoBytes?: number;
   readonly acceptSelection?: () => boolean;
 }): Promise<{
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;
   readonly error: string | null;
 }> {
+  if (input.source === "camera") {
+    const result = await takeComposerPhoto({
+      existingCount: input.existingCount,
+      ...(input.acceptSelection ? { acceptSelection: input.acceptSelection } : {}),
+    });
+    return {
+      attachments: result.attachments,
+      error:
+        result.error ??
+        (result.permissionDenied
+          ? m(msg("Camera access was denied for this app. Open Settings to enable it."))
+          : null),
+    };
+  }
   const remainingSlots = PROVIDER_SEND_TURN_MAX_ATTACHMENTS - input.existingCount;
   if (remainingSlots <= 0) {
     return {
