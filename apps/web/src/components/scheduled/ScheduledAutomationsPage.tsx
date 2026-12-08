@@ -556,14 +556,14 @@ export function ScheduledAutomationsPage() {
     const result = await runScheduledNowCmd({ environmentId, input: { id: task.id } });
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
-        showCommandError(gt("Could not run automation"), squashAtomCommandFailure(result));
+        showCommandError(gt`Could not run automation`, squashAtomCommandFailure(result));
       }
       return;
     }
     toastManager.add(
       stackedThreadToast({
         type: "success",
-        title: gt("Started {title}", { title: task.title }),
+        title: gt`Started ${{ title: task.title }}`,
       }),
     );
     refreshAllData();
@@ -578,7 +578,7 @@ export function ScheduledAutomationsPage() {
     const result = await setEnabledCmd({ environmentId, input: { id: task.id, enabled } });
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
-        showCommandError(gt("Could not update automation"), squashAtomCommandFailure(result));
+        showCommandError(gt`Could not update automation`, squashAtomCommandFailure(result));
       }
     }
   };
@@ -588,7 +588,7 @@ export function ScheduledAutomationsPage() {
     const result = await deleteTaskCmd({ environmentId, input: { id: task.id } });
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
-        showCommandError(gt("Could not delete automation"), squashAtomCommandFailure(result));
+        showCommandError(gt`Could not delete automation`, squashAtomCommandFailure(result));
       }
       return;
     }
@@ -596,7 +596,7 @@ export function ScheduledAutomationsPage() {
     toastManager.add(
       stackedThreadToast({
         type: "success",
-        title: gt("Deleted {title}", { title: task.title }),
+        title: gt`Deleted ${{ title: task.title }}`,
       }),
     );
     refreshAllData();
@@ -630,14 +630,14 @@ export function ScheduledAutomationsPage() {
     const result = await upsertTaskCmd({ environmentId: item.environmentId, input });
     if (result._tag === "Failure") {
       if (!isAtomCommandInterrupted(result)) {
-        showCommandError(gt("Could not reschedule automation"), squashAtomCommandFailure(result));
+        showCommandError(gt`Could not reschedule automation`, squashAtomCommandFailure(result));
       }
       return;
     }
     toastManager.add(
       stackedThreadToast({
         type: "success",
-        title: gt("Rescheduled {title}", { title: taskRef.task.title }),
+        title: gt`Rescheduled ${{ title: taskRef.task.title }}`,
       }),
     );
     refreshAllData();
@@ -697,21 +697,21 @@ export function ScheduledAutomationsPage() {
 
   const selectedProjectLabel =
     projectFilter === "all"
-      ? gt("All projects")
-      : (projectByKey.get(projectFilter)?.title ?? gt("Project"));
+      ? gt`All projects`
+      : (projectByKey.get(projectFilter)?.title ?? gt`Project`);
 
   const triggerLabels: Record<TriggerFilter, string> = {
-    all: gt("All triggers"),
-    recurring: gt("Recurring"),
-    once: gt("One-time"),
-    webhook: gt("Webhook"),
+    all: gt`All triggers`,
+    recurring: gt`Recurring`,
+    once: gt`One-time`,
+    webhook: gt`Webhook`,
   };
 
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
         <WorkspacePageHeader electron={isElectron} className="relative shrink-0 bg-background">
-          <WorkspaceBreadcrumb ariaLabel={gt("Scheduled breadcrumb")}>
+          <WorkspaceBreadcrumb ariaLabel={gt`Scheduled breadcrumb`}>
             <WorkspaceBreadcrumbItem current>
               <h1 className="truncate">
                 <T>Scheduled / Automations</T>
@@ -724,7 +724,7 @@ export function ScheduledAutomationsPage() {
           {/* View switcher & filters */}
           <div className="flex flex-wrap items-center gap-2 [-webkit-app-region:no-drag]">
             <ToggleGroup
-              aria-label={gt("Automation view mode")}
+              aria-label={gt`Automation view mode`}
               variant="segmented"
               value={[activeView]}
               onValueChange={(next) => {
@@ -732,19 +732,19 @@ export function ScheduledAutomationsPage() {
                 if (value && VALID_VIEWS.has(value)) setActiveView(value);
               }}
             >
-              <Toggle value="calendar" title={gt("Calendar (1)")}>
+              <Toggle value="calendar" title={gt`Calendar (1)`}>
                 <CalendarIcon className="mr-1.5 size-3.5" />
                 <span>
                   <T>Calendar</T>
                 </span>
               </Toggle>
-              <Toggle value="gantt" title={gt("Gantt (2)")}>
+              <Toggle value="gantt" title={gt`Gantt (2)`}>
                 <GanttChartIcon className="mr-1.5 size-3.5" />
                 <span>
                   <T>Gantt</T>
                 </span>
               </Toggle>
-              <Toggle value="journal" title={gt("Journal (3)")}>
+              <Toggle value="journal" title={gt`Journal (3)`}>
                 <ScrollTextIcon className="mr-1.5 size-3.5" />
                 <span>
                   <T>Journal</T>
@@ -755,11 +755,11 @@ export function ScheduledAutomationsPage() {
             {/* Project filter */}
             {projects.length > 1 ? (
               <Select value={projectFilter} onValueChange={(val) => setProjectFilter(val ?? "all")}>
-                <SelectTrigger size="sm" className="w-36" aria-label={gt("Project filter")}>
+                <SelectTrigger size="sm" className="w-36" aria-label={gt`Project filter`}>
                   <SelectValue>{selectedProjectLabel}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup align="end">
-                  <SelectItem value="all">{gt("All projects")}</SelectItem>
+                  <SelectItem value="all">{gt`All projects`}</SelectItem>
                   {projects.map((proj) => {
                     const key = `${proj.environmentId}:${proj.id}`;
                     return (
@@ -777,14 +777,14 @@ export function ScheduledAutomationsPage() {
               value={triggerFilter}
               onValueChange={(val) => setTriggerFilter((val as TriggerFilter) ?? "all")}
             >
-              <SelectTrigger size="sm" className="w-32" aria-label={gt("Trigger filter")}>
+              <SelectTrigger size="sm" className="w-32" aria-label={gt`Trigger filter`}>
                 <SelectValue>{triggerLabels[triggerFilter]}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end">
-                <SelectItem value="all">{gt("All triggers")}</SelectItem>
-                <SelectItem value="recurring">{gt("Recurring")}</SelectItem>
-                <SelectItem value="once">{gt("One-time")}</SelectItem>
-                <SelectItem value="webhook">{gt("Webhook")}</SelectItem>
+                <SelectItem value="all">{gt`All triggers`}</SelectItem>
+                <SelectItem value="recurring">{gt`Recurring`}</SelectItem>
+                <SelectItem value="once">{gt`One-time`}</SelectItem>
+                <SelectItem value="webhook">{gt`Webhook`}</SelectItem>
               </SelectPopup>
             </Select>
 
@@ -799,8 +799,8 @@ export function ScheduledAutomationsPage() {
                   size="sm"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder={gt("Search automations...")}
-                  aria-label={gt("Search automations")}
+                  placeholder={gt`Search automations...`}
+                  aria-label={gt`Search automations`}
                 />
               </InputGroup>
             </div>
@@ -820,7 +820,7 @@ export function ScheduledAutomationsPage() {
                   <Button
                     size="icon-xs"
                     variant="ghost"
-                    aria-label={gt("Manage in Settings")}
+                    aria-label={gt`Manage in Settings`}
                     render={<Link to="/settings/scheduled-tasks" />}
                   >
                     <SettingsIcon className="size-3.5" />

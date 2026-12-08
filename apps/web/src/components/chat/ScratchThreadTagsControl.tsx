@@ -82,8 +82,8 @@ export function ScratchThreadTagsControl(props: ScratchThreadTagsControlProps) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Tags"),
-            description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+            title: gt`Tags`,
+            description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
           }),
         );
       }
@@ -124,8 +124,8 @@ export function ScratchThreadTagsControl(props: ScratchThreadTagsControlProps) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Tags"),
-            description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+            title: gt`Tags`,
+            description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
           }),
         );
       }
@@ -137,11 +137,11 @@ export function ScratchThreadTagsControl(props: ScratchThreadTagsControlProps) {
     return null;
   }
 
-  const targetLabel = props.targetLabel ?? gt("No project");
+  const targetLabel = props.targetLabel ?? gt`No project`;
   const pillClassName =
     "inline-flex max-w-full items-center gap-1 rounded-md border border-border/80 bg-secondary/80 px-2 py-0.5 text-xs font-medium text-secondary-foreground";
   const triggerAriaLabel =
-    props.tags.length > 0 ? gt("Edit tags for {project}", { project: targetLabel }) : gt("Add tag");
+    props.tags.length > 0 ? gt`Edit tags for ${{ project: targetLabel }}` : gt`Add tag`;
 
   return (
     <span
@@ -169,7 +169,7 @@ export function ScratchThreadTagsControl(props: ScratchThreadTagsControlProps) {
             {props.canEdit ? (
               <button
                 type="button"
-                aria-label={gt("Remove tag {tag}", { tag })}
+                aria-label={gt`Remove tag ${{ tag }}`}
                 onClick={(event) => {
                   event.stopPropagation();
                   handleRemoveTag(tag);
@@ -211,14 +211,14 @@ export function ScratchThreadTagsControl(props: ScratchThreadTagsControlProps) {
               {isHeader ? (
                 <>
                   <PlusIcon className="size-2.5 shrink-0" aria-hidden />
-                  <span>{gt("tag")}</span>
+                  <span>{gt`tag`}</span>
                 </>
               ) : props.tags.length > 0 ? (
                 <PlusIcon className="size-3" aria-hidden />
               ) : (
                 <>
                   <TagIcon className="size-3" aria-hidden />
-                  <span>{gt("Add tag")}</span>
+                  <span>{gt`Add tag`}</span>
                 </>
               )}
             </TooltipTrigger>

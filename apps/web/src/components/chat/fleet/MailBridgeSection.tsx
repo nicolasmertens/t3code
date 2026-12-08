@@ -19,7 +19,7 @@ export function MailBridgeSection(props: {
   return (
     <FleetModuleSection
       headingId="thread-details-mail-bridge-heading"
-      title={gt("Postroom")}
+      title={gt`Postroom`}
       status={props.data.status}
       note={props.data.note}
     >
@@ -27,7 +27,7 @@ export function MailBridgeSection(props: {
         <ShieldCheckIcon className="size-3 shrink-0 text-success" aria-hidden />
         <span className="truncate">
           {props.data.followUpOwner.name} ({props.data.followUpOwner.address}) ·{" "}
-          {gt("allowlist active")}
+          {gt`allowlist active`}
         </span>
       </div>
 
@@ -41,7 +41,7 @@ export function MailBridgeSection(props: {
               props.onSearch(query);
             }
           }}
-          placeholder={gt("Search Postroom emails...")}
+          placeholder={gt`Search Postroom emails...`}
           className="h-7 min-w-0 flex-1 rounded border border-input bg-background px-2 text-xs"
         />
         <ThreadDetailsControl
@@ -50,7 +50,7 @@ export function MailBridgeSection(props: {
           part="icon"
           disabled={props.busy}
           onClick={() => props.onSearch(query)}
-          aria-label={gt("Search Postroom")}
+          aria-label={gt`Search Postroom`}
         >
           <RefreshCwIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
         </ThreadDetailsControl>
@@ -72,7 +72,7 @@ export function MailBridgeSection(props: {
               <span className="min-w-0 flex-1 truncate text-xs font-medium">{msg.subject}</span>
               {msg.allowlistOwner ? (
                 <span className="shrink-0 rounded bg-success/12 px-1 py-0.5 text-3xs font-medium text-success-foreground">
-                  {gt("Victor")}
+                  {gt`Victor`}
                 </span>
               ) : null}
             </span>

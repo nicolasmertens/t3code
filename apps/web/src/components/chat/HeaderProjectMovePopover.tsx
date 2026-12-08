@@ -106,7 +106,7 @@ export function HeaderProjectMovePopover(props: HeaderProjectMovePopoverProps) {
           render={
             <button
               type="button"
-              aria-label={gt("New thread in {project}", { project: props.activeProjectName })}
+              aria-label={gt`New thread in ${{ project: props.activeProjectName }}`}
               onClick={props.onNewThreadInProject}
               className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             />
@@ -153,15 +153,13 @@ export function HeaderProjectMovePopover(props: HeaderProjectMovePopoverProps) {
           if (result.value?.scheduled) {
             toastManager.add({
               type: "success",
-              title: gt("Move scheduled"),
-              description: gt("Moves to {project} when this turn finishes", {
-                project: target.name,
-              }),
+              title: gt`Move scheduled`,
+              description: gt`Moves to ${{ project: target.name }} when this turn finishes`,
             });
           } else {
             toastManager.add({
               type: "success",
-              title: gt("Thread moved to project"),
+              title: gt`Thread moved to project`,
               description: target.name,
             });
           }
@@ -170,8 +168,8 @@ export function HeaderProjectMovePopover(props: HeaderProjectMovePopoverProps) {
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: gt("Could not move thread to project"),
-              description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+              title: gt`Could not move thread to project`,
+              description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
             }),
           );
         }
@@ -196,7 +194,7 @@ export function HeaderProjectMovePopover(props: HeaderProjectMovePopoverProps) {
       );
     toastManager.add({
       type: "success",
-      title: gt("Thread moved to project"),
+      title: gt`Thread moved to project`,
       description: target.name,
     });
   };
@@ -211,13 +209,13 @@ export function HeaderProjectMovePopover(props: HeaderProjectMovePopoverProps) {
         if (result.value?.scheduled) {
           toastManager.add({
             type: "success",
-            title: gt("Project creation scheduled"),
-            description: gt("Turns into a project when this turn finishes"),
+            title: gt`Project creation scheduled`,
+            description: gt`Turns into a project when this turn finishes`,
           });
         } else {
           toastManager.add({
             type: "success",
-            title: gt("Project created"),
+            title: gt`Project created`,
             description: props.activeThreadTitle,
           });
         }
@@ -226,8 +224,8 @@ export function HeaderProjectMovePopover(props: HeaderProjectMovePopoverProps) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Could not turn thread into a project"),
-            description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+            title: gt`Could not turn thread into a project`,
+            description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
           }),
         );
       }
@@ -258,7 +256,7 @@ export function HeaderProjectMovePopover(props: HeaderProjectMovePopoverProps) {
                 <button
                   type="button"
                   data-header-project-move-trigger
-                  aria-label={gt("Move to project")}
+                  aria-label={gt`Move to project`}
                   className="group/project-move inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [-webkit-app-region:no-drag]"
                 />
               }
@@ -277,7 +275,7 @@ export function HeaderProjectMovePopover(props: HeaderProjectMovePopoverProps) {
             className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/project-move:opacity-100 group-focus-visible/project-move:opacity-100"
           />
         </TooltipTrigger>
-        <TooltipPopup side="top">{gt("Move to project")}</TooltipPopup>
+        <TooltipPopup side="top">{gt`Move to project`}</TooltipPopup>
       </Tooltip>
       <PopoverPopup
         align="start"
@@ -297,8 +295,8 @@ export function HeaderProjectMovePopover(props: HeaderProjectMovePopoverProps) {
                   unstyled
                   value={query}
                   onChange={(event) => setQuery(event.currentTarget.value)}
-                  placeholder={gt("Filter projects...")}
-                  aria-label={gt("Filter target projects")}
+                  placeholder={gt`Filter projects...`}
+                  aria-label={gt`Filter target projects`}
                   onPointerDown={(event) => event.stopPropagation()}
                   onClick={(event) => event.stopPropagation()}
                   onKeyDown={handleFilterKeyDown}
@@ -347,7 +345,7 @@ export function HeaderProjectMovePopover(props: HeaderProjectMovePopoverProps) {
               className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm text-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             >
               <FolderPlusIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate">{gt("Turn into project")}</span>
+              <span className="min-w-0 flex-1 truncate">{gt`Turn into project`}</span>
             </button>
           </div>
         ) : null}

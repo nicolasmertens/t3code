@@ -778,7 +778,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
     if (!next || next === oldTag) return;
     const snapshot = captureSnapshot();
     renameProjectBundle(oldTag, next);
-    showUndo(gt('Renamed bundle "{oldTag}" to "{newTag}"', { oldTag, newTag: next }), () =>
+    showUndo(gt`Renamed bundle "${{ oldTag }}" to "${{ newTag: next }}"`, () =>
       applyTagSettingsSnapshot(snapshot),
     );
   };
@@ -795,17 +795,15 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
       sortedAllBundles.map((s) => s.tag),
     );
     startInlineRename(newTag);
-    showUndo(gt('Created bundle "{tag}"', { tag: newTag }), () =>
-      applyTagSettingsSnapshot(snapshot),
-    );
+    showUndo(gt`Created bundle "${{ tag: newTag }}"`, () => applyTagSettingsSnapshot(snapshot));
   };
 
   const handleSetPinned = (group: SidebarProjectSnapshot, pinned: boolean) => {
     props.setProjectGroupPinned(group, pinned);
     showUndo(
       pinned
-        ? gt("Pinned {project}", { project: group.displayName })
-        : gt("Unpinned {project}", { project: group.displayName }),
+        ? gt`Pinned ${{ project: group.displayName }}`
+        : gt`Unpinned ${{ project: group.displayName }}`,
       () => {
         props.setProjectGroupPinned(group, !pinned);
       },
@@ -816,17 +814,17 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
     void props.updateProjectGroup(
       group.memberProjects,
       { archived },
-      archived ? gt("Failed to archive project") : gt("Failed to unarchive project"),
+      archived ? gt`Failed to archive project` : gt`Failed to unarchive project`,
     );
     showUndo(
       archived
-        ? gt("Archived {project}", { project: group.displayName })
-        : gt("Unarchived {project}", { project: group.displayName }),
+        ? gt`Archived ${{ project: group.displayName }}`
+        : gt`Unarchived ${{ project: group.displayName }}`,
       () => {
         void props.updateProjectGroup(
           group.memberProjects,
           { archived: !archived },
-          archived ? gt("Failed to unarchive project") : gt("Failed to archive project"),
+          archived ? gt`Failed to unarchive project` : gt`Failed to archive project`,
         );
       },
     );
@@ -844,7 +842,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
           target.targetTag,
           target.position,
         );
-        showUndo(gt('Reordered bundle "{tag}"', { tag: drag.tag }), () =>
+        showUndo(gt`Reordered bundle "${{ tag: drag.tag }}"`, () =>
           applyTagSettingsSnapshot(snapshot),
         );
         return;
@@ -854,7 +852,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
 
       if (target.kind === "into-other") {
         removeProjectFromAllTags(drag.projectKey, props.tagCandidates);
-        showUndo(gt("Moved {project} to Other projects", { project: drag.displayName }), () =>
+        showUndo(gt`Moved ${{ project: drag.displayName }} to Other projects`, () =>
           applyTagSettingsSnapshot(snapshot),
         );
         return;
@@ -867,7 +865,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
             targetProjectKey: target.targetKey,
             position: target.position,
           });
-          showUndo(gt("Moved {project} to Other projects", { project: drag.displayName }), () =>
+          showUndo(gt`Moved ${{ project: drag.displayName }} to Other projects`, () =>
             applyTagSettingsSnapshot(snapshot),
           );
         } else {
@@ -877,7 +875,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
             target.targetKey,
             target.position,
           );
-          showUndo(gt("Reordered {project}", { project: drag.displayName }), () =>
+          showUndo(gt`Reordered ${{ project: drag.displayName }}`, () =>
             applyTagSettingsSnapshot(snapshot),
           );
         }
@@ -892,9 +890,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
           existingTags: sortedAllBundles.map((s) => s.tag),
         });
         startInlineRename(newTag);
-        showUndo(gt('Created bundle "{tag}"', { tag: newTag }), () =>
-          applyTagSettingsSnapshot(snapshot),
-        );
+        showUndo(gt`Created bundle "${{ tag: newTag }}"`, () => applyTagSettingsSnapshot(snapshot));
         return;
       }
 
@@ -911,9 +907,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
           projects: props.tagCandidates,
         });
         startInlineRename(newTag);
-        showUndo(gt('Created bundle "{tag}"', { tag: newTag }), () =>
-          applyTagSettingsSnapshot(snapshot),
-        );
+        showUndo(gt`Created bundle "${{ tag: newTag }}"`, () => applyTagSettingsSnapshot(snapshot));
         return;
       }
 
@@ -927,14 +921,8 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
         });
         showUndo(
           copyRequested && drag.sourceTag
-            ? gt('Shared {project} with "{tag}"', {
-                project: drag.displayName,
-                tag: target.targetTag,
-              })
-            : gt('Moved {project} to "{tag}"', {
-                project: drag.displayName,
-                tag: target.targetTag,
-              }),
+            ? gt`Shared ${{ project: drag.displayName }} with "${{ tag: target.targetTag }}"`
+            : gt`Moved ${{ project: drag.displayName }} to "${{ tag: target.targetTag }}"`,
           () => applyTagSettingsSnapshot(snapshot),
         );
         return;
@@ -953,7 +941,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
             target.targetKey,
             target.position,
           );
-          showUndo(gt("Reordered {project}", { project: drag.displayName }), () =>
+          showUndo(gt`Reordered ${{ project: drag.displayName }}`, () =>
             applyTagSettingsSnapshot(snapshot),
           );
         } else {
@@ -971,14 +959,8 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
           });
           showUndo(
             copyRequested && drag.sourceTag
-              ? gt('Shared {project} with "{tag}"', {
-                  project: drag.displayName,
-                  tag: target.targetTag,
-                })
-              : gt('Moved {project} to "{tag}"', {
-                  project: drag.displayName,
-                  tag: target.targetTag,
-                }),
+              ? gt`Shared ${{ project: drag.displayName }} with "${{ tag: target.targetTag }}"`
+              : gt`Moved ${{ project: drag.displayName }} to "${{ tag: target.targetTag }}"`,
             () => applyTagSettingsSnapshot(snapshot),
           );
         }
@@ -1415,7 +1397,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
           <button
             type="button"
             data-no-drag="true"
-            aria-label={gt("Edit icon and bundles for {project}", { project: group.displayName })}
+            aria-label={gt`Edit icon and bundles for ${{ project: group.displayName }}`}
             className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-foreground/10"
             onClick={(event) => {
               event.stopPropagation();
@@ -1465,7 +1447,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
           ) : null}
           {isMergeTarget ? (
             <span className="ml-auto shrink-0 rounded bg-primary px-1.5 py-0.5 text-3xs font-medium text-primary-foreground">
-              {gt("Drop to bundle")}
+              {gt`Drop to bundle`}
             </span>
           ) : null}
         </button>
@@ -1478,20 +1460,14 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
             {sourceTag !== null ? (
               <button
                 type="button"
-                aria-label={gt("Remove {project} from {tag}", {
-                  project: group.displayName,
-                  tag: sourceTag,
-                })}
+                aria-label={gt`Remove ${{ project: group.displayName }} from ${{ tag: sourceTag }}`}
                 className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
                 onClick={(event) => {
                   event.stopPropagation();
                   const snapshot = captureSnapshot();
                   removeProjectTag(group.projectKey, sourceTag, props.tagCandidates);
                   showUndo(
-                    gt('Removed {project} from "{tag}"', {
-                      project: group.displayName,
-                      tag: sourceTag,
-                    }),
+                    gt`Removed ${{ project: group.displayName }} from "${{ tag: sourceTag }}"`,
                     () => applyTagSettingsSnapshot(snapshot),
                   );
                 }}
@@ -1505,8 +1481,8 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                 type="button"
                 aria-label={
                   group.pinned
-                    ? gt("Unpin {project}", { project: group.displayName })
-                    : gt("Pin {project}", { project: group.displayName })
+                    ? gt`Unpin ${{ project: group.displayName }}`
+                    : gt`Pin ${{ project: group.displayName }}`
                 }
                 className={cn(
                   "inline-flex size-6 cursor-pointer items-center justify-center rounded hover:bg-foreground/10",
@@ -1528,7 +1504,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
             {!group.isScratch && props.canArchiveProject(group) ? (
               <button
                 type="button"
-                aria-label={gt("Archive {project}", { project: group.displayName })}
+                aria-label={gt`Archive ${{ project: group.displayName }}`}
                 className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
                 onClick={(event) => {
                   event.stopPropagation();
@@ -1541,7 +1517,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
 
             <button
               type="button"
-              aria-label={gt("Project settings for {project}", { project: group.displayName })}
+              aria-label={gt`Project settings for ${{ project: group.displayName }}`}
               className="inline-flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
               onClick={(event) => props.onOpenProjectSettings(event, group)}
             >
@@ -1586,8 +1562,8 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                 unstyled
                 size="sm"
                 value={props.query}
-                placeholder={gt("Search projects...")}
-                aria-label={gt("Search projects")}
+                placeholder={gt`Search projects...`}
+                aria-label={gt`Search projects`}
                 onChange={(event) => props.onQueryChange(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Escape") {
@@ -1615,7 +1591,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
             {props.query.length > 0 ? (
               <button
                 type="button"
-                aria-label={gt("Clear search")}
+                aria-label={gt`Clear search`}
                 className="inline-flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
                 onClick={() => props.onQueryChange("")}
               >
@@ -1636,7 +1612,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
               )}
               onClick={props.onToggleActiveOnly}
             >
-              {gt("Active only")}
+              {gt`Active only`}
             </button>
           ) : null}
 
@@ -1650,7 +1626,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
             }}
           >
             <FolderPlusIcon />
-            <span>{gt("Add project")}</span>
+            <span>{gt`Add project`}</span>
           </Button>
         </div>
 
@@ -1660,9 +1636,9 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
             <div className="flex min-w-0 items-center gap-1.5 text-foreground">
               <TagIcon className="size-3.5 shrink-0 text-primary" />
               <span className="truncate">
-                {gt("Suggested bundles: {bundles}", {
+                {gt`Suggested bundles: ${{
                   bundles: props.suggestedBundles.map((bundle) => bundle.tag).join(", "),
-                })}
+                }}`}
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -1672,7 +1648,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                 type="button"
                 onClick={props.onApplySuggestedBundles}
               >
-                {gt("Apply")}
+                {gt`Apply`}
               </Button>
               <Button
                 size="xs"
@@ -1680,7 +1656,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                 type="button"
                 onClick={props.onDismissSuggestedBundles}
               >
-                {gt("Dismiss")}
+                {gt`Dismiss`}
               </Button>
             </div>
           </div>
@@ -1703,7 +1679,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
             }}
           >
             <FolderIcon className="size-3.5" />
-            <span>{gt("All projects")}</span>
+            <span>{gt`All projects`}</span>
             <span className="opacity-75">({props.scopeGroups.length})</span>
           </button>
 
@@ -1711,7 +1687,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
             <>
               <span className="mx-1 h-4 w-px bg-border/80" aria-hidden />
               <span className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">
-                {gt("Pinned")}
+                {gt`Pinned`}
               </span>
               {pinnedGroups.map((group) => (
                 <div
@@ -1729,7 +1705,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                   {props.canPinProject(group) ? (
                     <button
                       type="button"
-                      aria-label={gt("Unpin {project}", { project: group.displayName })}
+                      aria-label={gt`Unpin ${{ project: group.displayName }}`}
                       className="inline-flex h-full cursor-pointer items-center justify-center pe-1.5 text-muted-foreground hover:text-foreground"
                       onClick={(event) => {
                         event.stopPropagation();
@@ -1765,7 +1741,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs font-semibold text-foreground">
-                    {gt("Other projects")}
+                    {gt`Other projects`}
                   </span>
                   <span className="text-2xs text-muted-foreground">
                     ({visibleStandaloneGroups.length})
@@ -1791,7 +1767,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                       }
                     }}
                   >
-                    <span>{gt("Untagged")}</span>
+                    <span>{gt`Untagged`}</span>
                     <span>({liveUntaggedProjectKeys.length})</span>
                   </button>
                 ) : null}
@@ -1813,10 +1789,10 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                 )}
               >
                 {isOtherColDropHighlighted
-                  ? gt("Drop to move out to Other projects")
+                  ? gt`Drop to move out to Other projects`
                   : visibleStandaloneGroups.length === 0
-                    ? gt("All active projects are bundled")
-                    : gt("Drag onto a project to bundle, or drop bundled here")}
+                    ? gt`All active projects are bundled`
+                    : gt`Drag onto a project to bundle, or drop bundled here`}
               </div>
             </div>
 
@@ -1825,10 +1801,10 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <LayersIcon className="size-3.5 text-muted-foreground" />
-                  <span className="text-xs font-semibold text-foreground">{gt("Bundles")}</span>
+                  <span className="text-xs font-semibold text-foreground">{gt`Bundles`}</span>
                   <span className="text-2xs text-muted-foreground">({visibleBundles.length})</span>
                 </div>
-                <span className="text-2xs text-muted-foreground">{gt("Hold Alt to share")}</span>
+                <span className="text-2xs text-muted-foreground">{gt`Hold Alt to share`}</span>
               </div>
 
               <div data-bundles-list="true" className="flex flex-col gap-2">
@@ -1885,7 +1861,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                           type="button"
                           draggable={false}
                           onDragStart={(event) => event.preventDefault()}
-                          aria-label={gt("Reorder bundle {tag}", { tag: summary.tag })}
+                          aria-label={gt`Reorder bundle ${{ tag: summary.tag }}`}
                           className="inline-flex size-5 shrink-0 cursor-grab select-none items-center justify-center rounded text-muted-foreground/70 hover:bg-accent hover:text-foreground active:cursor-grabbing"
                           onPointerDown={(event) => startBundlePointerDrag(event, summary.tag)}
                         >
@@ -1897,8 +1873,8 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                           data-no-drag="true"
                           aria-label={
                             expanded
-                              ? gt("Collapse bundle {tag}", { tag: summary.tag })
-                              : gt("Expand bundle {tag}", { tag: summary.tag })
+                              ? gt`Collapse bundle ${{ tag: summary.tag }}`
+                              : gt`Expand bundle ${{ tag: summary.tag }}`
                           }
                           aria-expanded={expanded}
                           className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -1917,7 +1893,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                         <button
                           type="button"
                           data-no-drag="true"
-                          aria-label={gt("Style bundle {tag}", { tag: summary.tag })}
+                          aria-label={gt`Style bundle ${{ tag: summary.tag }}`}
                           className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-accent"
                           onClick={(event) => {
                             event.stopPropagation();
@@ -1933,7 +1909,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                               autoFocus
                               size="sm"
                               value={renameDraft}
-                              aria-label={gt("Rename bundle {tag}", { tag: summary.tag })}
+                              aria-label={gt`Rename bundle ${{ tag: summary.tag }}`}
                               onFocus={(event) => event.currentTarget.select()}
                               onChange={(event) => setRenameDraft(event.target.value)}
                               onKeyDown={(event) => {
@@ -2065,9 +2041,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                             />
                           ) : null}
                           <span>
-                            {summary.count === 0
-                              ? gt("Empty")
-                              : gt("All {count}", { count: summary.count })}
+                            {summary.count === 0 ? gt`Empty` : gt`All ${{ count: summary.count }}`}
                           </span>
                         </button>
                       </div>
@@ -2083,7 +2057,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                             )
                           ) : (
                             <div className="flex items-center justify-between gap-2 rounded-md border border-dashed border-border/60 px-2.5 py-2 text-2xs text-muted-foreground">
-                              <span>{gt("Empty bundle - drag projects here")}</span>
+                              <span>{gt`Empty bundle - drag projects here`}</span>
                               <Button
                                 size="micro"
                                 variant="ghost-muted"
@@ -2091,12 +2065,12 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                                 onClick={() => {
                                   const snapshot = captureSnapshot();
                                   deleteEmptyBundle(summary.tag);
-                                  showUndo(gt('Removed bundle "{tag}"', { tag: summary.tag }), () =>
+                                  showUndo(gt`Removed bundle "${{ tag: summary.tag }}"`, () =>
                                     applyTagSettingsSnapshot(snapshot),
                                   );
                                 }}
                               >
-                                {gt("Remove")}
+                                {gt`Remove`}
                               </Button>
                             </div>
                           )}
@@ -2122,8 +2096,8 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                 <PlusIcon className="size-3.5" />
                 <span>
                   {dropTarget?.kind === "new-bundle"
-                    ? gt("Drop to create new bundle")
-                    : gt("New bundle")}
+                    ? gt`Drop to create new bundle`
+                    : gt`New bundle`}
                 </span>
               </button>
             </div>
@@ -2141,9 +2115,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
             >
               <span className="flex items-center gap-1.5">
                 <ArchiveIcon className="size-3.5" />
-                <span>
-                  {gt("Archived ({count})", { count: props.archivedProjectGroups.length })}
-                </span>
+                <span>{gt`Archived (${{ count: props.archivedProjectGroups.length }})`}</span>
               </span>
               {archivedOpen ? (
                 <ChevronDownIcon className="size-3.5" />
@@ -2166,7 +2138,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                           {group.displayName}
                         </div>
                         <div className="truncate text-2xs text-muted-foreground">
-                          {gt("Threads & files kept - hidden from pickers")}
+                          {gt`Threads & files kept - hidden from pickers`}
                         </div>
                       </div>
                     </div>
@@ -2179,7 +2151,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                         onClick={() => handleArchiveToggle(group, false)}
                       >
                         <ArchiveRestoreIcon />
-                        <span>{gt("Unarchive")}</span>
+                        <span>{gt`Unarchive`}</span>
                       </Button>
                     ) : null}
                   </div>
@@ -2213,11 +2185,11 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                 }}
               >
                 <RotateCcwIcon />
-                <span>{gt("Undo")}</span>
+                <span>{gt`Undo`}</span>
               </Button>
               <button
                 type="button"
-                aria-label={gt("Dismiss notice")}
+                aria-label={gt`Dismiss notice`}
                 className="inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:text-foreground"
                 onClick={() => setUndoBanner(null)}
               >
@@ -2237,7 +2209,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
             onChangeStyle={(nextStyle) => {
               const snapshot = captureSnapshot();
               setBundleStyle(editor.tag, nextStyle);
-              showUndo(gt('Updated style for "{tag}"', { tag: editor.tag }), () =>
+              showUndo(gt`Updated style for "${{ tag: editor.tag }}"`, () =>
                 applyTagSettingsSnapshot(snapshot),
               );
             }}
@@ -2256,17 +2228,14 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
               void props.updateProjectGroup(
                 editingProjectGroup.memberProjects,
                 { projectIcon },
-                gt("Failed to update project icon"),
+                gt`Failed to update project icon`,
               );
             }}
             onAddTag={(rawTag) => {
               const snapshot = captureSnapshot();
               addProjectTag(editingProjectGroup.projectKey, rawTag);
               showUndo(
-                gt('Added {project} to "{tag}"', {
-                  project: editingProjectGroup.displayName,
-                  tag: rawTag,
-                }),
+                gt`Added ${{ project: editingProjectGroup.displayName }} to "${{ tag: rawTag }}"`,
                 () => applyTagSettingsSnapshot(snapshot),
               );
             }}
@@ -2274,10 +2243,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
               const snapshot = captureSnapshot();
               removeProjectTag(editingProjectGroup.projectKey, tag, props.tagCandidates);
               showUndo(
-                gt('Removed {project} from "{tag}"', {
-                  project: editingProjectGroup.displayName,
-                  tag: tag,
-                }),
+                gt`Removed ${{ project: editingProjectGroup.displayName }} from "${{ tag }}"`,
                 () => applyTagSettingsSnapshot(snapshot),
               );
             }}
@@ -2300,7 +2266,7 @@ function ProjectScopeKanbanContent(props: ProjectScopeKanbanPopoverProps) {
                   <span>{activeDragVisual.displayName}</span>
                   {altHeld ? (
                     <span className="rounded bg-success/15 px-1.5 py-0.5 text-3xs font-semibold text-success">
-                      + {gt("Share")}
+                      + {gt`Share`}
                     </span>
                   ) : null}
                 </>

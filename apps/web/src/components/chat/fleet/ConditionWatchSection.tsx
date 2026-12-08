@@ -4,7 +4,7 @@ import type {
   EnvironmentId,
   ThreadId,
 } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import { AlertTriangleIcon, BellRingIcon, EyeIcon, PauseIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -65,13 +65,13 @@ function ObservationRow(props: {
 function statusLabel(watch: ConditionWatchView, gt: ReturnType<typeof useGT>) {
   switch (watch.status) {
     case "active":
-      return gt("Watching");
+      return gt`Watching`;
     case "fired":
-      return gt("Woke the thread");
+      return gt`Woke the thread`;
     case "expired":
-      return gt("Max wait reached");
+      return gt`Max wait reached`;
     case "cancelled":
-      return gt("Stopped", { $context: "condition watch status" });
+      return gt({ context: "condition watch status" })`Stopped`;
   }
 }
 
@@ -99,7 +99,7 @@ export function ConditionWatchSection(props: {
   return (
     <ThreadDetailsSection
       headingId="thread-details-condition-watch-heading"
-      title={gt("Condition watch")}
+      title={gt`Condition watch`}
       separated
       actions={
         watch.status === "active" ? (
@@ -107,7 +107,7 @@ export function ConditionWatchSection(props: {
             size="icon-xs"
             variant="ghost"
             part="icon"
-            aria-label={gt("Stop condition watch")}
+            aria-label={gt`Stop condition watch`}
             onClick={() =>
               void cancel({
                 environmentId: props.environmentId,
@@ -128,8 +128,8 @@ export function ConditionWatchSection(props: {
           />
           <span className="truncate text-3xs text-muted-foreground">
             {watch.judge === "frontier"
-              ? gt("Judged by a frontier model (finance)")
-              : gt("Judged by Sonnet")}
+              ? gt`Judged by a frontier model (finance)`
+              : gt`Judged by Sonnet`}
           </span>
         </div>
         <div className="flex items-start gap-1.5 text-2xs text-foreground">
@@ -138,9 +138,9 @@ export function ConditionWatchSection(props: {
         </div>
         {watch.status === "active" ? (
           <div className="text-3xs text-muted-foreground">
-            {gt("Wakes by {time} at the latest.", {
+            {gt`Wakes by ${{
               time: formatDateTimeTimestamp(watch.maxWaitUntil, timestampFormat),
-            })}
+            }} at the latest.`}
           </div>
         ) : null}
         {watch.lastError ? (
@@ -153,7 +153,7 @@ export function ConditionWatchSection(props: {
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-1 text-3xs font-medium text-foreground">
               <BellRingIcon className="size-3" aria-hidden />
-              {gt("What woke it")}
+              {gt`What woke it`}
             </div>
             <ObservationRow item={watch.fired} tone="fired" />
           </div>
@@ -163,9 +163,13 @@ export function ConditionWatchSection(props: {
             <div className="flex items-center justify-between gap-1 text-3xs text-muted-foreground">
               <span className="flex items-center gap-1">
                 <PauseIcon className="size-3" aria-hidden />
-                {gt("{count, plural, =1 {1 update held} other {{count} updates held}}", {
-                  count: watch.held.length,
-                })}
+                {gt`${plural(
+                  { count: watch.held.length },
+                  {
+                    one: part`1 update held`,
+                    other: part`${{ count: watch.held.length }} updates held`,
+                  },
+                )}`}
               </span>
               {watch.held.length > 3 ? (
                 <button
@@ -173,7 +177,7 @@ export function ConditionWatchSection(props: {
                   className="cursor-pointer hover:text-foreground"
                   onClick={() => setShowAllHeld((open) => !open)}
                 >
-                  {showAllHeld ? gt("Show less") : gt("Show all")}
+                  {showAllHeld ? gt`Show less` : gt`Show all`}
                 </button>
               ) : null}
             </div>

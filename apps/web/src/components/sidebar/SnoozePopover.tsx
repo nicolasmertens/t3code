@@ -156,8 +156,8 @@ export function SnoozePopover(props: SnoozePopoverProps) {
   } = props;
   const gt = useGT();
   const [openSequence, setOpenSequence] = useState(0);
-  const resolvedAriaLabel = ariaLabel ?? gt("Snooze thread");
-  const resolvedTooltipLabel = tooltipLabel ?? gt("Snooze thread");
+  const resolvedAriaLabel = ariaLabel ?? gt`Snooze thread`;
+  const resolvedTooltipLabel = tooltipLabel ?? gt`Snooze thread`;
 
   return (
     <Popover
@@ -389,10 +389,10 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
   };
 
   const tabItems: ReadonlyArray<{ readonly id: SnoozePickerTab; readonly label: string }> = [
-    { id: "hours", label: gt("Hours") },
-    { id: "interval", label: gt("Interval") },
-    { id: "calendar", label: gt("Calendar") },
-    { id: "trigger", label: gt("Trigger") },
+    { id: "hours", label: gt`Hours` },
+    { id: "interval", label: gt`Interval` },
+    { id: "calendar", label: gt`Calendar` },
+    { id: "trigger", label: gt`Trigger` },
   ];
 
   const hourOptions = resolveHourGridOptions(openedAt, formatTime, locale, messages);
@@ -435,11 +435,11 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
   );
   const selectedCalendarSummary = selectedCalendarIso
     ? formatWakeSummary(new Date(selectedCalendarIso), openedAt, formatTime, locale, messages)
-    : gt("Choose a valid date and time in the future.");
+    : gt`Choose a valid date and time in the future.`;
 
   const prSubtitle = linkedPullRequestLabel
-    ? gt("PR {pr}: CI, review, or merge", { pr: linkedPullRequestLabel })
-    : gt("CI pass/fail, comment, or merge");
+    ? gt`PR ${{ pr: linkedPullRequestLabel }}: CI, review, or merge`
+    : gt`CI pass/fail, comment, or merge`;
 
   const triggerEntries: ReadonlyArray<{
     readonly id: TriggerSubId;
@@ -455,59 +455,59 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
       case "pr":
         return {
           id,
-          title: gt("PR checks or review"),
+          title: gt`PR checks or review`,
           subtitle: prSubtitle,
           accent: hasLinkedPullRequest,
         };
       case "thread":
         return {
           id,
-          title: gt("Another thread finishes"),
-          subtitle: gt("Wake when a running task settles"),
+          title: gt`Another thread finishes`,
+          subtitle: gt`Wake when a running task settles`,
           accent: !hasLinkedPullRequest,
         };
       case "session":
         return {
           id,
-          title: gt("Next active session"),
-          subtitle: gt("Resurface next time you open Browne"),
+          title: gt`Next active session`,
+          subtitle: gt`Resurface next time you open Browne`,
           accent: false,
         };
       case "webhook":
         return {
           id,
-          title: gt("External or webhook"),
-          subtitle: gt("Email reply, message, or webhook ping"),
+          title: gt`External or webhook`,
+          subtitle: gt`Email reply, message, or webhook ping`,
           accent: false,
         };
       case "ai":
         return {
           id,
-          title: gt("Condition watch"),
-          subtitle: gt("Wake when a condition becomes true"),
+          title: gt`Condition watch`,
+          subtitle: gt`Wake when a condition becomes true`,
           accent: true,
         };
     }
   });
 
   const prChoices = [
-    { id: "checks-pass", label: gt("Checks pass (green)") },
-    { id: "checks-fail", label: gt("Checks fail") },
-    { id: "new-review", label: gt("New review or comment") },
-    { id: "merged", label: gt("PR merged") },
+    { id: "checks-pass", label: gt`Checks pass (green)` },
+    { id: "checks-fail", label: gt`Checks fail` },
+    { id: "new-review", label: gt`New review or comment` },
+    { id: "merged", label: gt`PR merged` },
   ] as const;
 
   const webhookChoices = [
-    { id: "email", label: gt("Email reply") },
-    { id: "message", label: gt("Connected channel message") },
-    { id: "webhook", label: gt("Inbound webhook ping") },
+    { id: "email", label: gt`Email reply` },
+    { id: "message", label: gt`Connected channel message` },
+    { id: "webhook", label: gt`Inbound webhook ping` },
   ] as const;
 
   const fallbackOptions: ReadonlyArray<{ readonly id: TriggerFallback; readonly label: string }> = [
-    { id: "none", label: gt("Off", { $context: "snooze fallback disabled" }) },
-    { id: "24h", label: gt("24h", { $context: "snooze duration, 24 hours" }) },
-    { id: "3d", label: gt("3d", { $context: "snooze duration, 3 days" }) },
-    { id: "1w", label: gt("1w", { $context: "snooze duration, 1 week" }) },
+    { id: "none", label: gt({ context: "snooze fallback disabled" })`Off` },
+    { id: "24h", label: gt({ context: "snooze duration, 24 hours" })`24h` },
+    { id: "3d", label: gt({ context: "snooze duration, 3 days" })`3d` },
+    { id: "1w", label: gt({ context: "snooze duration, 1 week" })`1w` },
   ];
   const activeFallbackLabel =
     fallbackOptions.find((item) => item.id === triggerFallback)?.label ?? "";
@@ -516,12 +516,12 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
 
   const defaultTabSummary =
     activeTab === "hours"
-      ? (hourOptions[4]?.wakeSummary ?? gt("Quick durations"))
+      ? (hourOptions[4]?.wakeSummary ?? gt`Quick durations`)
       : activeTab === "interval"
-        ? gt("Calendar milestones")
+        ? gt`Calendar milestones`
         : activeTab === "calendar"
           ? selectedCalendarSummary
-          : gt("Event wakeups (preview)");
+          : gt`Event wakeups (preview)`;
 
   const PrIcon = PullRequestGlyph.pullRequest;
   const renderTriggerIcon = (id: TriggerSubId) => {
@@ -547,7 +547,7 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
     >
       <div
         role="tablist"
-        aria-label={gt("Snooze mode")}
+        aria-label={gt`Snooze mode`}
         onKeyDown={handleTabListKeyDown}
         className="grid grid-cols-4 gap-0.5 border-b border-border/70 bg-muted/55 p-1"
       >
@@ -632,7 +632,7 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                 <Button
                   size="icon-micro"
                   variant="outline"
-                  aria-label={gt("Decrease duration")}
+                  aria-label={gt`Decrease duration`}
                   onClick={() => {
                     const step = customUnit === "minutes" ? 5 : 1;
                     const min = customUnit === "minutes" ? 5 : 1;
@@ -647,7 +647,7 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                 <Button
                   size="icon-micro"
                   variant="outline"
-                  aria-label={gt("Increase duration")}
+                  aria-label={gt`Increase duration`}
                   onClick={() => {
                     const step = customUnit === "minutes" ? 5 : 1;
                     const max = customUnit === "minutes" ? 90 : 48;
@@ -670,8 +670,8 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                   }}
                 >
                   {customUnit === "hours"
-                    ? gt("hr", { $context: "hours unit, abbreviated" })
-                    : gt("min", { $context: "minutes unit, abbreviated" })}
+                    ? gt({ context: "hours unit, abbreviated" })`hr`
+                    : gt({ context: "minutes unit, abbreviated" })`min`}
                 </Button>
               </div>
               <Button
@@ -710,8 +710,8 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                     if (Date.parse(item.snoozedUntil) <= Date.now()) {
                       toastManager.add({
                         type: "warning",
-                        title: gt("Could not snooze thread"),
-                        description: gt("That snooze time has passed. Choose another time."),
+                        title: gt`Could not snooze thread`,
+                        description: gt`That snooze time has passed. Choose another time.`,
                       });
                       setOpenedAt(new Date());
                       return;
@@ -757,7 +757,7 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                       <Button
                         size="icon-micro"
                         variant="ghost-muted"
-                        aria-label={gt("Edit snooze options")}
+                        aria-label={gt`Edit snooze options`}
                         onClick={() => {
                           onClose();
                           if (onOpenSnoozeSettings) {
@@ -792,7 +792,7 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                   <Button
                     size="icon-micro"
                     variant="ghost-muted"
-                    aria-label={gt("Previous month")}
+                    aria-label={gt`Previous month`}
                     onClick={() => {
                       if (calMonth === 0) {
                         setCalMonth(11);
@@ -807,7 +807,7 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                   <Button
                     size="icon-micro"
                     variant="ghost-muted"
-                    aria-label={gt("Next month")}
+                    aria-label={gt`Next month`}
                     onClick={() => {
                       if (calMonth === 11) {
                         setCalMonth(0);
@@ -847,7 +847,7 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                       messages,
                     );
                     return busyCount > 0
-                      ? gt("{summary} ({count} snoozed)", { summary, count: busyCount })
+                      ? gt`${{ summary }} (${{ count: busyCount }} snoozed)`
                       : summary;
                   })();
 
@@ -932,7 +932,7 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                     size="compact"
                     font="mono"
                     type="time"
-                    aria-label={gt("Snooze time")}
+                    aria-label={gt`Snooze time`}
                     value={calTime}
                     onChange={(event) => {
                       setCalTime(event.target.value);
@@ -949,7 +949,7 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                       new Date(),
                     );
                     if (!snoozedUntil) {
-                      setCalendarError(gt("Choose a valid date and time in the future."));
+                      setCalendarError(gt`Choose a valid date and time in the future.`);
                       return;
                     }
                     commitSnooze(snoozedUntil);
@@ -1130,8 +1130,8 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                     size="compact"
                     value={aiConditionText}
                     onChange={(event) => setAiConditionText(event.target.value)}
-                    placeholder={gt("Wake when...")}
-                    aria-label={gt("Wake condition")}
+                    placeholder={gt`Wake when...`}
+                    aria-label={gt`Wake condition`}
                   />
                   <p className="text-2xs leading-snug text-muted-foreground">
                     {threadId ? (
@@ -1191,10 +1191,8 @@ function SnoozePopoverContent(props: SnoozePopoverContentProps) {
                       if (result._tag === "Success") return;
                       toastManager.add({
                         type: "warning",
-                        title: gt("Snoozed, but the condition watch was not set"),
-                        description: gt(
-                          "The thread wakes at its max wait. Try the watch again later.",
-                        ),
+                        title: gt`Snoozed, but the condition watch was not set`,
+                        description: gt`The thread wakes at its max wait. Try the watch again later.`,
                       });
                     });
                   }}

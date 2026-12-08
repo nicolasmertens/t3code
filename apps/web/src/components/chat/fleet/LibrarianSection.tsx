@@ -29,7 +29,7 @@ export function LibrarianSection(props: {
   return (
     <FleetModuleSection
       headingId="thread-details-librarian-heading"
-      title={gt("Librarian & wiki")}
+      title={gt`Librarian & wiki`}
       status={props.data.status}
       note={props.data.note}
       actions={
@@ -39,17 +39,17 @@ export function LibrarianSection(props: {
           part="meta"
           disabled={props.busy}
           onClick={() => setComposing((open) => !open)}
-          aria-label={gt("Queue decision or event for Librarian remember.py")}
+          aria-label={gt`Queue decision or event for Librarian remember.py`}
         >
           <PlusIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-          <span>{gt("Commit")}</span>
+          <span>{gt`Commit`}</span>
         </ThreadDetailsControl>
       }
     >
       {props.data.financeFrontierRequired ? (
         <div className="flex items-center gap-1.5 rounded bg-warning-surface px-1.5 py-1 text-2xs font-medium text-warning-foreground">
           <LockIcon className="size-3 shrink-0" aria-hidden />
-          <span>{gt("Rule lock: finance & accounting require Opus 5.5, Astra, or Neon")}</span>
+          <span>{gt`Rule lock: finance & accounting require Opus 5.5, Astra, or Neon`}</span>
         </div>
       ) : null}
 
@@ -61,14 +61,14 @@ export function LibrarianSection(props: {
               onChange={(e) => setFactKind(e.target.value === "event" ? "event" : "decision")}
               className="h-7 rounded border border-input bg-background px-1.5 text-xs"
             >
-              <option value="decision">{gt("Decision")}</option>
-              <option value="event">{gt("Event")}</option>
+              <option value="decision">{gt`Decision`}</option>
+              <option value="event">{gt`Event`}</option>
             </select>
             <input
               type="text"
               value={fact}
               onChange={(e) => setFact(e.target.value)}
-              placeholder={gt("Verified fact for Librarian...")}
+              placeholder={gt`Verified fact for Librarian...`}
               className="h-7 min-w-0 flex-1 rounded border border-input bg-background px-2 text-xs"
             />
             <button
@@ -77,7 +77,7 @@ export function LibrarianSection(props: {
               onClick={() => void handleCommit()}
               className="h-7 rounded bg-primary px-2 text-2xs font-medium text-primary-foreground disabled:opacity-50"
             >
-              {gt("Send")}
+              {gt`Send`}
             </button>
           </div>
         </div>
@@ -107,10 +107,10 @@ export function LibrarianSection(props: {
             }
             label={
               card.freshness === "verified"
-                ? gt("Verified")
+                ? gt`Verified`
                 : card.freshness === "stale"
-                  ? gt("Stale")
-                  : gt("Unknown")
+                  ? gt`Stale`
+                  : gt`Unknown`
             }
           />
         </ThreadDetailsControl>

@@ -321,7 +321,7 @@ export function ScheduledCalendarView({
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={gt("Previous period")}
+              aria-label={gt`Previous period`}
               onClick={() => stepRange(-1)}
             >
               <ChevronLeftIcon className="size-3.5" />
@@ -332,7 +332,7 @@ export function ScheduledCalendarView({
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={gt("Next period")}
+              aria-label={gt`Next period`}
               onClick={() => stepRange(1)}
             >
               <ChevronRightIcon className="size-3.5" />
@@ -346,7 +346,7 @@ export function ScheduledCalendarView({
             <span className="text-muted-foreground">{timeZone}</span>
           </Badge>
           <ToggleGroup
-            aria-label={gt("Calendar granularity")}
+            aria-label={gt`Calendar granularity`}
             variant="segmented"
             value={[mode]}
             onValueChange={(next) => {
@@ -505,7 +505,7 @@ export function ScheduledCalendarView({
                           }}
                           className="cursor-pointer px-1 text-left text-2xs font-medium text-primary hover:underline"
                         >
-                          {gt("+{count} more", { count: dayItems.length - 3 })}
+                          {gt`+${{ count: dayItems.length - 3 }} more`}
                         </button>
                       ) : null}
                     </div>
@@ -751,7 +751,7 @@ export function ScheduledCalendarView({
                           <Button
                             size="icon-xs"
                             variant="ghost"
-                            aria-label={gt("Run {title} now", { title: item.task.title })}
+                            aria-label={gt`Run ${{ title: item.task.title }} now`}
                             onClick={(event) => {
                               event.stopPropagation();
                               void onRunNow(item.environmentId, item.task!);

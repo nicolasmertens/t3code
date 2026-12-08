@@ -9,8 +9,9 @@ import { AppState } from "react-native";
 import { environmentCatalog } from "../../connection/catalog";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { environmentShell, environmentShellSummaryAtom } from "../../state/shell";
+import { environmentShell } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
+import { environmentShellSummaryAtom } from "../../state/workspace";
 import {
   extractAgentNotificationDeepLink,
   extractNotificationPayloadData,

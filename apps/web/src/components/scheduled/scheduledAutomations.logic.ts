@@ -145,22 +145,22 @@ export function formatCompactScheduleBadge(
   resolve: MessageResolver = m,
   locale: string = getActiveLocale(),
 ): string {
-  if (schedule.type === "webhook") return resolve(msg("Webhook"));
+  if (schedule.type === "webhook") return resolve(msg`Webhook`);
   if (schedule.type === "interval") {
     const mins = Math.max(1, Math.round(schedule.everyMs / MINUTE_MS));
     if (mins % (24 * 60) === 0) {
       const days = mins / (24 * 60);
-      return resolve(msg("Every {days}d", { days }));
+      return resolve(msg`Every ${{ days }}d`);
     }
     if (mins % 60 === 0) {
       const hours = mins / 60;
-      return resolve(msg("Every {hours}h", { hours }));
+      return resolve(msg`Every ${{ hours }}h`);
     }
-    return resolve(msg("Every {minutes}m", { minutes: mins }));
+    return resolve(msg`Every ${{ minutes: mins }}m`);
   }
   if (schedule.type === "once") {
     const ms = Date.parse(schedule.runAt);
-    if (!Number.isFinite(ms)) return resolve(msg("Once"));
+    if (!Number.isFinite(ms)) return resolve(msg`Once`);
     const zone = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     const day = new Intl.DateTimeFormat(locale, {
       weekday: "short",
@@ -176,10 +176,10 @@ export function formatCompactScheduleBadge(
   const time = formatTimeOfDay(schedule.timeOfDay, timestampFormat);
   const weekdays = schedule.weekdays ?? [];
   if (weekdays.length === 0 || weekdays.length === 7) {
-    return resolve(msg("Daily {time}", { time }));
+    return resolve(msg`Daily ${{ time }}`);
   }
   if (weekdays.length === 5 && weekdays.every((day) => day >= 1 && day <= 5)) {
-    return resolve(msg("Weekdays {time}", { time }));
+    return resolve(msg`Weekdays ${{ time }}`);
   }
   const days = weekdays
     .filter((day) => day >= 0 && day <= 6)
@@ -572,19 +572,19 @@ export function formatScheduledRelativeLabel(
   nowMs: number,
   resolve: MessageResolver = m,
 ): string {
-  if (!value) return resolve(msg("Not scheduled"));
+  if (!value) return resolve(msg`Not scheduled`);
   const targetMs = Date.parse(value);
-  if (!Number.isFinite(targetMs)) return resolve(msg("Not scheduled"));
+  if (!Number.isFinite(targetMs)) return resolve(msg`Not scheduled`);
   const diffMs = targetMs - nowMs;
   if (diffMs <= 0) {
     const relative = formatRelativeTime(value, nowMs, resolve);
-    if (!relative) return resolve(msg("Not scheduled"));
+    if (!relative) return resolve(msg`Not scheduled`);
     return relative.label;
   }
   const minutes = Math.ceil(diffMs / 60_000);
-  if (minutes < 2) return resolve(msg("in under a minute"));
-  if (minutes < 60) return resolve(msg("in {minutes}m", { minutes }));
+  if (minutes < 2) return resolve(msg`in under a minute`);
+  if (minutes < 60) return resolve(msg`in ${{ minutes }}m`);
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return resolve(msg("in {hours}h", { hours }));
-  return resolve(msg("in {days}d", { days: Math.round(hours / 24) }));
+  if (hours < 24) return resolve(msg`in ${{ hours }}h`);
+  return resolve(msg`in ${{ days: Math.round(hours / 24) }}d`);
 }

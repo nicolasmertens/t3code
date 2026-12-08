@@ -44,7 +44,7 @@ export function ProjectIconColorPicker({
             size="sm"
             variant="outline"
             type="button"
-            aria-label={gt("Choose a project icon color")}
+            aria-label={gt`Choose a project icon color`}
           />
         }
       >
@@ -68,7 +68,7 @@ export function ProjectIconColorPicker({
               {isAutomatic && hasAutoFavicon ? (
                 <T>Automatic</T>
               ) : isAutomatic ? (
-                gt("{color} (Automatic)", { color: m(activeOption.label) })
+                gt`${{ color: m(activeOption.label) }} (Automatic)`
               ) : (
                 m(activeOption.label)
               )}
@@ -77,7 +77,7 @@ export function ProjectIconColorPicker({
           <div
             className="grid grid-cols-6 gap-1.5"
             role="group"
-            aria-label={gt("Project icon color")}
+            aria-label={gt`Project icon color`}
           >
             {PROJECT_ICON_COLORS.map((option) => {
               const selected = showSelectedSwatch && option.value === color;

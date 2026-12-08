@@ -63,25 +63,25 @@ function journalStatusBadge(
 ): { readonly label: string; readonly variant: JournalBadgeVariant } {
   switch (item.status) {
     case "running":
-      return { label: gt("Running"), variant: "default" };
+      return { label: gt`Running`, variant: "default" };
     case "succeeded":
-      return { label: gt("Succeeded"), variant: "success" };
+      return { label: gt`Succeeded`, variant: "success" };
     case "failed":
-      return { label: gt("Failed"), variant: "error" };
+      return { label: gt`Failed`, variant: "error" };
     case "needs_attention":
-      return { label: gt("Needs attention"), variant: "warning" };
+      return { label: gt`Needs attention`, variant: "warning" };
     case "queued":
-      return { label: gt("Queued"), variant: "info" };
+      return { label: gt`Queued`, variant: "info" };
     case "waiting":
-      return { label: gt("Waiting"), variant: "info" };
+      return { label: gt`Waiting`, variant: "info" };
     case "scheduled":
-      return { label: gt("Upcoming"), variant: "default" };
+      return { label: gt`Upcoming`, variant: "default" };
     case "paused":
-      return { label: gt("Paused"), variant: "secondary" };
+      return { label: gt`Paused`, variant: "secondary" };
     case "interrupted":
-      return { label: gt("Interrupted"), variant: "secondary" };
+      return { label: gt`Interrupted`, variant: "secondary" };
     case "cancelled":
-      return { label: gt("Cancelled"), variant: "secondary" };
+      return { label: gt`Cancelled`, variant: "secondary" };
   }
 }
 
@@ -130,8 +130,8 @@ export function ScheduledJournalView({
   const yesterdayYmd = addDaysToYmd(todayYmd, -1);
 
   const formatDayHeading = (ymd: string) => {
-    if (ymd === todayYmd) return gt("Today");
-    if (ymd === yesterdayYmd) return gt("Yesterday");
+    if (ymd === todayYmd) return gt`Today`;
+    if (ymd === yesterdayYmd) return gt`Yesterday`;
     const { year, month, day } = parseYmd(ymd);
     return new Intl.DateTimeFormat(locale, {
       weekday: "long",
@@ -187,22 +187,20 @@ export function ScheduledJournalView({
     onSelect({ kind: "run", item, timeZone });
   };
 
-  const triggerRunNow = async (environmentId: EnvironmentId, task: ScheduledTask) => {
+  const triggerRunNow = (environmentId: EnvironmentId, task: ScheduledTask) => {
     const key = `${environmentId}:${task.id}`;
     setRunningTaskId(key);
-    try {
-      await onRunNow(environmentId, task);
-    } finally {
+    return onRunNow(environmentId, task).finally(() => {
       setRunningTaskId((current) => (current === key ? null : current));
-    }
+    });
   };
 
   const filterOptions: ReadonlyArray<{ readonly id: JournalFilter; readonly label: string }> = [
-    { id: "all", label: gt("All") },
-    { id: "succeeded", label: gt("Succeeded") },
-    { id: "attention", label: gt("Needs attention") },
-    { id: "webhooks", label: gt("Webhooks") },
-    { id: "upcoming", label: gt("Upcoming") },
+    { id: "all", label: gt`All` },
+    { id: "succeeded", label: gt`Succeeded` },
+    { id: "attention", label: gt`Needs attention` },
+    { id: "webhooks", label: gt`Webhooks` },
+    { id: "upcoming", label: gt`Upcoming` },
   ];
 
   return (
@@ -232,7 +230,7 @@ export function ScheduledJournalView({
           variant="outline"
           disabled={refreshing}
           onClick={onRefresh}
-          aria-label={gt("Refresh journal")}
+          aria-label={gt`Refresh journal`}
         >
           <RefreshIcon refreshing={refreshing} />
           <span>
@@ -256,10 +254,8 @@ export function ScheduledJournalView({
                 </h2>
                 <span className="text-2xs tabular-nums text-muted-foreground">
                   {filter === "upcoming"
-                    ? gt("{count} upcoming runs", { count: upcomingItems.length })
-                    : gt("Next {count} scheduled", {
-                        count: Math.min(4, upcomingItems.length),
-                      })}
+                    ? gt`${{ count: upcomingItems.length }} upcoming runs`
+                    : gt`Next ${{ count: Math.min(4, upcomingItems.length) }} scheduled`}
                 </span>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -332,7 +328,7 @@ export function ScheduledJournalView({
                           size="icon-xs"
                           variant="ghost"
                           disabled={busy}
-                          aria-label={gt("Run {title} now", { title: item.taskTitle })}
+                          aria-label={gt`Run ${{ title: item.taskTitle }} now`}
                           onClick={(event) => {
                             event.stopPropagation();
                             void triggerRunNow(item.environmentId, taskRef.task);
@@ -390,18 +386,16 @@ export function ScheduledJournalView({
                   </h2>
                   <div className="flex flex-wrap items-center gap-1.5 text-2xs text-muted-foreground">
                     <span className="tabular-nums">
-                      {group.total === 1 ? gt("1 run") : gt("{count} runs", { count: group.total })}
+                      {group.total === 1 ? gt`1 run` : gt`${{ count: group.total }} runs`}
                     </span>
                     {group.succeeded > 0 ? (
                       <Badge variant="success" size="sm">
-                        {gt("{count} ok", { count: group.succeeded })}
+                        {gt`${{ count: group.succeeded }} ok`}
                       </Badge>
                     ) : null}
                     {group.failed + group.attention > 0 ? (
                       <Badge variant="warning" size="sm">
-                        {gt("{count} needs attention", {
-                          count: group.failed + group.attention,
-                        })}
+                        {gt`${{ count: group.failed + group.attention }} needs attention`}
                       </Badge>
                     ) : null}
                     {totalDurationLabel ? (
@@ -538,7 +532,7 @@ export function ScheduledJournalView({
                                   ) : (
                                     <ChevronRightIcon className="size-3" />
                                   )}
-                                  <span>{promptOpen ? gt("Hide prompt") : gt("Show prompt")}</span>
+                                  <span>{promptOpen ? gt`Hide prompt` : gt`Show prompt`}</span>
                                 </button>
                               ) : (
                                 <span />

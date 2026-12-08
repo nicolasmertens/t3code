@@ -58,23 +58,23 @@ const WAVEFORM_BARS = [
 function resolvePhaseLabel(gt: ReturnType<typeof useGT>, phase: TalkToFleetWebPhase): string {
   switch (phase) {
     case "connecting":
-      return gt("Connecting...");
+      return gt`Connecting...`;
     case "listening":
-      return gt("Listening");
+      return gt`Listening`;
     case "thinking":
-      return gt("Thinking...");
+      return gt`Thinking...`;
     case "speaking":
-      return gt("Speaking");
+      return gt`Speaking`;
     case "reconnecting":
-      return gt("Reconnecting...");
+      return gt`Reconnecting...`;
     case "paused":
-      return gt("Paused");
+      return gt`Paused`;
     case "ended":
-      return gt("Ended");
+      return gt`Ended`;
     case "error":
-      return gt("Error");
+      return gt`Error`;
     case "idle":
-      return gt("Ready");
+      return gt`Ready`;
   }
 }
 
@@ -175,15 +175,15 @@ export function TalkToFleetPanel() {
     connectedEnvironments[0] ??
     null;
   const targetEnvironmentId = state.environmentId ?? resolvedEnvironment?.environmentId ?? null;
-  const targetEnvironmentLabel = resolvedEnvironment?.label ?? gt("No environment");
+  const targetEnvironmentLabel = resolvedEnvironment?.label ?? gt`No environment`;
 
   const level = Math.max(levels.input, levels.output);
   const phaseLabel = state.statusDetail ?? resolvePhaseLabel(gt, state.phase);
   const selectedMicValue = state.selectedMicrophoneId || "__default__";
   const selectedMicLabel = state.selectedMicrophoneId
     ? (microphones.find((mic) => mic.deviceId === state.selectedMicrophoneId)?.label ??
-      gt("Saved mic"))
-    : gt("Default mic");
+      gt`Saved mic`)
+    : gt`Default mic`;
 
   const returnToScopedThread = () => {
     if (!targetEnvironmentId || !state.scopedThreadId) return;
@@ -223,7 +223,7 @@ export function TalkToFleetPanel() {
               type="button"
               size="icon-xs"
               variant="ghost"
-              aria-label={gt("Return to active thread voice sidechat")}
+              aria-label={gt`Return to active thread voice sidechat`}
               onClick={returnToScopedThread}
             >
               <ExternalLinkIcon />
@@ -233,7 +233,7 @@ export function TalkToFleetPanel() {
             type="button"
             size="icon-xs"
             variant={state.muted ? "destructive-outline" : "ghost"}
-            aria-label={state.muted ? gt("Unmute microphone") : gt("Mute microphone")}
+            aria-label={state.muted ? gt`Unmute microphone` : gt`Mute microphone`}
             onClick={() => talkToFleetController.toggleMute()}
           >
             {state.muted ? <MicOffIcon /> : <MicIcon />}
@@ -242,7 +242,7 @@ export function TalkToFleetPanel() {
             type="button"
             size="icon-xs"
             variant="ghost"
-            aria-label={gt("Expand Talk to Fleet")}
+            aria-label={gt`Expand Talk to Fleet`}
             onClick={() => {
               if (!state.panelOpen) {
                 talkToFleetController.openPanel();
@@ -257,7 +257,7 @@ export function TalkToFleetPanel() {
             type="button"
             size="icon-xs"
             variant="destructive"
-            aria-label={gt("End call")}
+            aria-label={gt`End call`}
             onClick={() => talkToFleetController.stop()}
           >
             <PhoneOffIcon />
@@ -269,14 +269,14 @@ export function TalkToFleetPanel() {
 
   return (
     <aside
-      aria-label={gt("Talk to Fleet")}
+      aria-label={gt`Talk to Fleet`}
       className="fixed right-4 bottom-4 z-50 flex max-h-[min(36rem,calc(100dvh-2rem))] w-[23rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-border bg-popover/95 shadow-xl backdrop-blur-md [-webkit-app-region:no-drag]"
     >
       <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <AudioLinesIcon className="size-4 shrink-0 text-primary" />
           <span className="truncate text-sm font-semibold text-foreground">
-            {gt("Talk to Fleet")}
+            {gt`Talk to Fleet`}
           </span>
           <Badge
             size="sm"
@@ -299,7 +299,7 @@ export function TalkToFleetPanel() {
               type="button"
               size="icon-xs"
               variant="ghost-muted"
-              aria-label={gt("Minimize Talk to Fleet")}
+              aria-label={gt`Minimize Talk to Fleet`}
               onClick={() => talkToFleetController.toggleMinimize()}
             >
               <MinusIcon />
@@ -309,7 +309,7 @@ export function TalkToFleetPanel() {
             type="button"
             size="icon-xs"
             variant="ghost-muted"
-            aria-label={gt("Close Talk to Fleet")}
+            aria-label={gt`Close Talk to Fleet`}
             onClick={() => talkToFleetController.closePanel()}
           >
             <XIcon />
@@ -327,7 +327,7 @@ export function TalkToFleetPanel() {
               }
             }}
           >
-            <SelectTrigger size="sm" aria-label={gt("Environment")} className="h-7 min-w-0 flex-1">
+            <SelectTrigger size="sm" aria-label={gt`Environment`} className="h-7 min-w-0 flex-1">
               <SelectValue>{targetEnvironmentLabel}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="start" alignItemWithTrigger={false}>
@@ -350,11 +350,11 @@ export function TalkToFleetPanel() {
             void talkToFleetController.setMicrophoneId(nextId);
           }}
         >
-          <SelectTrigger size="sm" aria-label={gt("Microphone")} className="h-7 w-32 shrink-0">
+          <SelectTrigger size="sm" aria-label={gt`Microphone`} className="h-7 w-32 shrink-0">
             <SelectValue>{selectedMicLabel}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
-            <SelectItem value="__default__">{gt("Default mic")}</SelectItem>
+            <SelectItem value="__default__">{gt`Default mic`}</SelectItem>
             {microphones.map((mic) => (
               <SelectItem key={mic.deviceId} value={mic.deviceId}>
                 {mic.label}
@@ -365,7 +365,7 @@ export function TalkToFleetPanel() {
         {state.degradedSources.length > 0 ? (
           <span className="inline-flex shrink-0 items-center gap-1 text-2xs text-warning-foreground">
             <AlertTriangleIcon className="size-3" />
-            {gt("Stale: {sources}", { sources: state.degradedSources.join(", ") })}
+            {gt`Stale: ${{ sources: state.degradedSources.join(", ") }}`}
           </span>
         ) : null}
       </div>
@@ -377,11 +377,11 @@ export function TalkToFleetPanel() {
             <p className="text-center text-xs text-muted-foreground">
               {active
                 ? state.muted
-                  ? gt("Microphone muted")
-                  : gt("Speak naturally anytime. Interrupt to steer.")
+                  ? gt`Microphone muted`
+                  : gt`Speak naturally anytime. Interrupt to steer.`
                 : state.phase === "ended"
-                  ? gt("Session ended")
-                  : gt("Start a hands-free voice session with Fleet.")}
+                  ? gt`Session ended`
+                  : gt`Start a hands-free voice session with Fleet.`}
             </p>
             {active && state.phase === "speaking" ? (
               <Button
@@ -391,7 +391,7 @@ export function TalkToFleetPanel() {
                 onClick={() => talkToFleetController.interruptAssistant()}
               >
                 <HandIcon />
-                {gt("Interrupt")}
+                {gt`Interrupt`}
               </Button>
             ) : null}
           </div>
@@ -407,7 +407,7 @@ export function TalkToFleetPanel() {
                 variant="outline"
                 onClick={() => void talkToFleetController.start(targetEnvironmentId)}
               >
-                {gt("Retry")}
+                {gt`Retry`}
               </Button>
             ) : null}
           </div>
@@ -437,7 +437,7 @@ export function TalkToFleetPanel() {
                         </p>
                       ) : card.sourceAge ? (
                         <p className="truncate text-2xs text-muted-foreground">
-                          {gt("Checked {age}", { age: card.sourceAge })}
+                          {gt`Checked ${{ age: card.sourceAge }}`}
                         </p>
                       ) : null}
                     </div>
@@ -511,7 +511,7 @@ export function TalkToFleetPanel() {
                           }
                         }}
                       >
-                        {gt("Approve")}
+                        {gt`Approve`}
                       </Button>
                       <Button
                         type="button"
@@ -537,12 +537,12 @@ export function TalkToFleetPanel() {
                           }
                         }}
                       >
-                        {gt("Decline")}
+                        {gt`Decline`}
                       </Button>
                     </div>
                   ) : (
                     <span className="text-2xs font-medium text-muted-foreground">
-                      {card.status === "approved" ? gt("Approved") : gt("Declined")}
+                      {card.status === "approved" ? gt`Approved` : gt`Declined`}
                     </span>
                   )}
                 </div>
@@ -562,7 +562,7 @@ export function TalkToFleetPanel() {
                 )}
               >
                 <span className="mr-1.5 font-semibold">
-                  {item.speaker === "you" ? gt("You:") : gt("Fleet:")}
+                  {item.speaker === "you" ? gt`You:` : gt`Fleet:`}
                 </span>
                 {item.text}
               </p>
@@ -578,7 +578,7 @@ export function TalkToFleetPanel() {
             size="icon-sm"
             variant={state.muted ? "destructive-outline" : "outline"}
             disabled={!active}
-            aria-label={state.muted ? gt("Unmute microphone") : gt("Mute microphone")}
+            aria-label={state.muted ? gt`Unmute microphone` : gt`Mute microphone`}
             onClick={() => talkToFleetController.toggleMute()}
           >
             {state.muted ? <MicOffIcon /> : <MicIcon />}
@@ -587,7 +587,7 @@ export function TalkToFleetPanel() {
             type="button"
             size="icon-sm"
             variant={state.showCaptions ? "secondary" : "outline"}
-            aria-label={state.showCaptions ? gt("Hide captions") : gt("Show captions")}
+            aria-label={state.showCaptions ? gt`Hide captions` : gt`Show captions`}
             onClick={() => talkToFleetController.toggleCaptions()}
           >
             <CaptionsIcon />
@@ -597,7 +597,7 @@ export function TalkToFleetPanel() {
             size="icon-sm"
             variant="outline"
             disabled={!targetEnvironmentId}
-            aria-label={gt("Start new session")}
+            aria-label={gt`Start new session`}
             onClick={() => talkToFleetController.newSession()}
           >
             <RotateCcwIcon />
@@ -612,7 +612,7 @@ export function TalkToFleetPanel() {
             onClick={() => talkToFleetController.stop()}
           >
             <PhoneOffIcon />
-            {gt("End call")}
+            {gt`End call`}
           </Button>
         ) : (
           <Button
@@ -626,7 +626,7 @@ export function TalkToFleetPanel() {
             }}
           >
             <PhoneIcon />
-            {gt("Start call")}
+            {gt`Start call`}
           </Button>
         )}
       </div>

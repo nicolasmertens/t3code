@@ -5,7 +5,7 @@ import type {
   ProjectTagSettings,
 } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 import { normalizeProjectPathForComparison } from "./projects.ts";
 
@@ -676,16 +676,16 @@ export function reorderStringList(
 
 export function createBundlePlaceholderName(
   existingTags: readonly string[],
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   const takenLower = new Set(normalizeProjectTags(existingTags).map((tag) => tag.toLowerCase()));
-  const firstCandidate = resolve(msg("New Bundle"));
+  const firstCandidate = resolve(msg`New Bundle`);
   if (!takenLower.has(firstCandidate.toLowerCase())) return firstCandidate;
   let suffix = 2;
-  while (takenLower.has(resolve(msg("New Bundle {number}", { number: suffix })).toLowerCase())) {
+  while (takenLower.has(resolve(msg`New Bundle ${{ number: suffix }}`).toLowerCase())) {
     suffix += 1;
   }
-  return resolve(msg("New Bundle {number}", { number: suffix }));
+  return resolve(msg`New Bundle ${{ number: suffix }}`);
 }
 
 export function removeProjectFromAllTags(input: {
@@ -927,7 +927,7 @@ export function mergeProjectsIntoNewBundle(input: {
   readonly autoRules: readonly ProjectTagAutoRule[];
   readonly bundleMemberOrders?: Readonly<Record<string, readonly string[]>>;
   readonly emptyBundles?: readonly string[];
-  readonly resolve?: MFunctionType;
+  readonly resolve?: M;
 }): {
   readonly newTag: string;
   readonly tagsByProjectKey: Record<string, string[]>;

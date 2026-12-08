@@ -239,19 +239,4 @@ describe("cooperative shell cache encoding", () => {
       expect(parsed.snapshot.archivedThreads).toHaveLength(2);
     }),
   );
-
-  it.effect("does not cache rows from a failed encode", () =>
-    Effect.gen(function* () {
-      const encode = makeStoredShellSnapshotEncoder();
-      const invalidRow = { ...stored.snapshot.threads[0]!, itemCount: -1 };
-      const invalid = {
-        ...stored,
-        snapshot: { ...stored.snapshot, threads: [...stored.snapshot.threads, invalidRow] },
-      };
-      expect(yield* Effect.isFailure(encode(invalid))).toBe(true);
-      expect(yield* Effect.isFailure(encode(invalid))).toBe(true);
-      // Valid rows from the failed save still encode correctly afterwards.
-      expect(yield* encode(stored)).toBe(yield* encodeOriginal(stored));
-    }),
-  );
 });

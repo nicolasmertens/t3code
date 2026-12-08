@@ -25,7 +25,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { CheckIcon, FolderIcon, PlusIcon } from "lucide-react";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { checkProjectAccess, reportProjectFailure } from "../../hooks/useProjectGroupUpdate";
@@ -40,6 +40,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
 import { sourceControlEnvironment } from "../../state/sourceControl";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { formatRelativeTimeLabel } from "../../timestampFormat";
 import { filterRemoteRepositories, getEnvironmentBrowsePlatform } from "../CommandPalette.logic";
@@ -81,10 +82,10 @@ const AddFolderSource = Schema.Literals(["disk", "repository"]);
 type AddFolderSource = typeof AddFolderSource.Type;
 const ADD_FOLDER_SOURCE_STORAGE_KEY = "t3code:project-settings:add-folder-source";
 
-const FOLDER_STATE_LABELS: Record<WorkspaceFolderState, string> = {
+const FOLDER_STATE_LABELS: Record<WorkspaceFolderState, string | Msg> = {
   git: msg("Git repository"),
-  plain: msg("Folder", { $context: "a plain folder that is not a Git repository" }),
-  missing: msg("Missing", { $context: "folder state: not found on disk" }),
+  plain: msg({ context: "a plain folder that is not a Git repository" })`Folder`,
+  missing: msg({ context: "folder state: not found on disk" })`Missing`,
 };
 
 const LIST_ROW_CLASS_NAME =
@@ -106,7 +107,7 @@ export function ProjectRepositoriesSettings({
   const gt = useGT();
   if (checkouts.length === 0) return null;
   return (
-    <SettingsSection id="project-repositories" title={gt("Repositories")}>
+    <SettingsSection id="project-repositories" title={gt`Repositories`}>
       {checkouts.map((member) => (
         <CheckoutRepositories key={member.physicalProjectKey} member={member} />
       ))}
@@ -129,6 +130,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
       ? filesystemEnvironment.listFolders({ environmentId, input: { projectId: member.id } })
       : null,
   );
+  const waitList = useAtomQueryRunner(filesystemEnvironment.listFolders, { reportFailure: false });
   const folders: ReadonlyArray<ProjectTrackedFolder & { state?: WorkspaceFolderState }> =
     listQuery.data?.folders ?? tracked;
   // Only a workspace file's folders are offered: the rest is found without asking.
@@ -182,7 +184,10 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
   };
 
   const addFolder = async (folder: ProjectTrackedFolder) => {
-    if (await save({ track: folder }, gt("Failed to add folder"))) setIsAddingFolder(false);
+    if (!(await save({ track: folder }, gt`Failed to add folder`))) return;
+    // Wait for save's refresh so Add folder is enabled when the dialog returns focus.
+    if (access.canReadFiles) await waitList({ environmentId, input: { projectId: member.id } });
+    setIsAddingFolder(false);
   };
 
   // The clone runs here rather than in the dialog, so closing the dialog does not drop the folder
@@ -191,9 +196,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
     repository: SourceControlRepositoryListItem,
     destinationPath: string,
   ) => {
-    const failureTitle = gt("Failed to clone {repository}", {
-      repository: repository.nameWithOwner,
-    });
+    const failureTitle = gt`Failed to clone ${{ repository: repository.nameWithOwner }}`;
     if (checkProjectAccess([member], failureTitle)) return;
     const remoteUrl = getDefaultCloneUrl(repository);
     setPendingClone({ nameWithOwner: repository.nameWithOwner, destinationPath });
@@ -214,7 +217,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
   return (
     <>
       <SettingsRow
-        title={member.environmentLabel ?? gt("Environment")}
+        title={member.environmentLabel ?? gt`Environment`}
         description={member.workspaceRoot}
         control={
           <Button
@@ -266,8 +269,8 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
                   size="xs"
                   variant="ghost"
                   disabled={disabled}
-                  aria-label={gt("Remove {name} from the project", { name: folder.name })}
-                  onClick={() => void save({ untrack: folder.path }, gt("Failed to remove folder"))}
+                  aria-label={gt`Remove ${{ name: folder.name }} from the project`}
+                  onClick={() => void save({ untrack: folder.path }, gt`Failed to remove folder`)}
                 >
                   <T>Remove</T>
                 </Button>
@@ -298,8 +301,8 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
               size="xs"
               variant="ghost"
               disabled={disabled}
-              aria-label={gt("Add {name} to the project", { name: folder.name })}
-              onClick={() => void save({ track: folder }, gt("Failed to add folder"))}
+              aria-label={gt`Add ${{ name: folder.name }} to the project`}
+              onClick={() => void save({ track: folder }, gt`Failed to add folder`)}
             >
               <T>Add</T>
             </Button>
@@ -364,7 +367,7 @@ function AddTrackedFolderDialog(props: AddTrackedFolderDialogProps) {
       : storedSource;
   const sourcePicker = props.canClone ? (
     <ToggleGroup
-      aria-label={gt("Add from")}
+      aria-label={gt`Add from`}
       className="w-full *:flex-1"
       value={[source]}
       disabled={props.pendingClone !== null}
@@ -426,6 +429,7 @@ function DiskFolderForm(props: AddTrackedFolderDialogProps & { readonly sourcePi
     query,
     listedDirectoryPath: browseQuery.data?.parentPath ?? null,
     exactEntryPath: exactEntry?.fullPath ?? null,
+    platform: props.platform,
   });
   const parentPath = browsePath.canBrowseUp ? browsePath.parentPath : null;
   const hiddenCount = Math.max(0, visibleEntries.length - BROWSE_SUGGESTION_LIMIT);
@@ -634,18 +638,18 @@ function RepositoryCloneForm(
 
   const statusMessage = (() => {
     if (pending !== null) {
-      return gt("Cloning {repository}…", { repository: pending.nameWithOwner });
+      return gt`Cloning ${{ repository: pending.nameWithOwner }}…`;
     }
     if (target === null || isCheckingDestination) return null;
     switch (target.kind) {
       case "invalid":
-        return gt("Enter an absolute path to clone into.");
+        return gt`Enter an absolute path to clone into.`;
       case "in-project":
-        return gt("This folder is already part of the project.");
+        return gt`This folder is already part of the project.`;
       case "existing":
-        return gt("A folder is already there. It is added as it is, without cloning.");
+        return gt`A folder is already there. It is added as it is, without cloning.`;
       case "new":
-        return gt("Clones into a new folder, then adds it to the project.");
+        return gt`Clones into a new folder, then adds it to the project.`;
     }
   })();
 
@@ -676,7 +680,7 @@ function RepositoryCloneForm(
             spellCheck={false}
             autoFocus
             disabled={isCloning}
-            placeholder={gt("Search your repositories")}
+            placeholder={gt`Search your repositories`}
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
@@ -703,7 +707,7 @@ function RepositoryCloneForm(
         <div
           ref={listRef}
           role="group"
-          aria-label={gt("Your repositories")}
+          aria-label={gt`Your repositories`}
           className="-mx-2 flex min-h-40 flex-col"
           onKeyDown={onListKeyDown}
         >
@@ -716,7 +720,7 @@ function RepositoryCloneForm(
               {listError}
             </p>
           ) : isLoading ? (
-            <div role="status" aria-label={gt("Loading repositories…")}>
+            <div role="status" aria-label={gt`Loading repositories…`}>
               {[0, 1, 2, 3].map((row) => (
                 <div key={row} className="flex items-center gap-2 px-2 py-2">
                   <Skeleton className="size-4 shrink-0" />

@@ -186,12 +186,7 @@ export function ScheduledTaskInspector({
               {watch.condition}
             </h2>
           </div>
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-label={gt("Close inspector")}
-            onClick={onClose}
-          >
+          <Button size="icon-xs" variant="ghost" aria-label={gt`Close inspector`} onClick={onClose}>
             <XIcon className="size-3.5" />
           </Button>
         </div>
@@ -225,9 +220,8 @@ export function ScheduledTaskInspector({
                 </div>
                 <div className="mt-0.5 font-medium">
                   {watch.lastCheckedAt
-                    ? formatRelativeTimeLabel(watch.lastCheckedAt, nowMs, messages) ||
-                      gt("Just now")
-                    : gt("Pending")}
+                    ? formatRelativeTimeLabel(watch.lastCheckedAt, nowMs, messages) || gt`Just now`
+                    : gt`Pending`}
                 </div>
               </div>
             </div>
@@ -240,7 +234,7 @@ export function ScheduledTaskInspector({
 
             <div className="space-y-2">
               <div className="font-medium text-muted-foreground">
-                {gt("Held signals ({count})", { count: watch.held.length })}
+                {gt`Held signals (${{ count: watch.held.length }})`}
               </div>
               {watch.held.length === 0 ? (
                 <p className="text-muted-foreground">
@@ -254,7 +248,7 @@ export function ScheduledTaskInspector({
                   >
                     <div className="flex items-center justify-between gap-2 text-2xs text-muted-foreground">
                       <span className="font-mono">{obs.source}</span>
-                      <span>{obs.eta ? gt("ETA: {eta}", { eta: obs.eta }) : obs.verdict}</span>
+                      <span>{obs.eta ? gt`ETA: ${{ eta: obs.eta }}` : obs.verdict}</span>
                     </div>
                     <div className="mt-1 font-medium text-foreground">{obs.summary}</div>
                     {obs.reason ? (
@@ -289,7 +283,7 @@ export function ScheduledTaskInspector({
   const threadId = task?.threadId ?? item?.threadId ?? null;
   const project = projectId ? (projectByKey.get(`${environmentId}:${projectId}`) ?? null) : null;
   const envLabel = environmentLabelById.get(environmentId);
-  const title = task?.title ?? item?.taskTitle ?? gt("Scheduled automation");
+  const title = task?.title ?? item?.taskTitle ?? gt`Scheduled automation`;
   const triggerKind = task?.schedule.type ?? item?.triggerKind ?? "fixed_time";
   const effectiveStatus: ScheduledTimelineStatus | "enabled" | "disabled" =
     item?.status ?? (task ? (task.enabled ? "enabled" : "disabled") : "scheduled");
@@ -330,7 +324,7 @@ export function ScheduledTaskInspector({
           </div>
           <h2 className="mt-1 line-clamp-2 text-sm font-semibold text-foreground">{title}</h2>
         </div>
-        <Button size="icon-xs" variant="ghost" aria-label={gt("Close inspector")} onClick={onClose}>
+        <Button size="icon-xs" variant="ghost" aria-label={gt`Close inspector`} onClick={onClose}>
           <XIcon className="size-3.5" />
         </Button>
       </div>
@@ -358,7 +352,7 @@ export function ScheduledTaskInspector({
                 {item?.kind === "run" ? <T>Run started</T> : <T>Last run</T>}
               </div>
               <div className="mt-0.5 font-medium text-foreground">
-                {lastRunIso ? formatDateTimeTimestamp(lastRunIso, timestampFormat) : gt("Never")}
+                {lastRunIso ? formatDateTimeTimestamp(lastRunIso, timestampFormat) : gt`Never`}
               </div>
             </div>
             <div>
@@ -371,8 +365,8 @@ export function ScheduledTaskInspector({
                   : nextRunIso
                     ? formatDateTimeTimestamp(nextRunIso, timestampFormat)
                     : triggerKind === "webhook"
-                      ? gt("On webhook")
-                      : gt("None")}
+                      ? gt`On webhook`
+                      : gt`None`}
               </div>
             </div>
             {task ? (
@@ -385,8 +379,8 @@ export function ScheduledTaskInspector({
                     {nextRunIso
                       ? formatScheduledRelativeLabel(nextRunIso, nowMs, messages)
                       : triggerKind === "webhook"
-                        ? gt("Event driven")
-                        : gt("Paused or finished")}
+                        ? gt`Event driven`
+                        : gt`Paused or finished`}
                   </div>
                 </div>
                 <div>
@@ -563,7 +557,7 @@ export function ScheduledTaskInspector({
                 size="xs"
                 variant="ghost"
                 disabled={!operable || busyAction !== null}
-                aria-label={gt("Delete scheduled task")}
+                aria-label={gt`Delete scheduled task`}
                 onClick={() => setConfirmDeleteId(`${environmentId}:${task.id}`)}
               >
                 <Trash2Icon className="size-3 text-destructive" />

@@ -29,7 +29,7 @@ export function OpenBotSection(props: {
   return (
     <FleetModuleSection
       headingId="thread-details-openbots-heading"
-      title={gt("OpenBot roster")}
+      title={gt`OpenBot roster`}
       status={props.data.status}
       note={props.data.note}
       actions={
@@ -39,10 +39,10 @@ export function OpenBotSection(props: {
           part="meta"
           disabled={props.busy}
           onClick={() => props.onToggleFreeze(!props.data.frozen)}
-          aria-label={gt("Pause or resume autonomous OpenBot dispatches")}
+          aria-label={gt`Pause or resume autonomous OpenBot dispatches`}
         >
           <SnowflakeIcon className={THREAD_DETAILS_PANEL_ICON_CLASS} aria-hidden />
-          <span>{props.data.frozen ? gt("Unfreeze") : gt("Freeze")}</span>
+          <span>{props.data.frozen ? gt`Unfreeze` : gt`Freeze`}</span>
         </ThreadDetailsControl>
       }
     >
@@ -61,9 +61,9 @@ export function OpenBotSection(props: {
             <BotIcon className="size-3 shrink-0" aria-hidden />
             <span>{bot.name}</span>
             {bot.lane === "finance-gate" ? (
-              <FleetStatusPill status="limited" label={gt("Gate")} />
+              <FleetStatusPill status="limited" label={gt`Gate`} />
             ) : bot.recommended ? (
-              <FleetStatusPill status="ok" label={gt("Fit")} />
+              <FleetStatusPill status="ok" label={gt`Fit`} />
             ) : null}
           </button>
         ))}
@@ -78,8 +78,8 @@ export function OpenBotSection(props: {
             disabled={props.data.frozen || props.busy}
             placeholder={
               props.data.frozen
-                ? gt("Frozen, bot dispatches paused")
-                : gt("Secret-scrubbed brief for {bot}...", { bot: activeBot.name })
+                ? gt`Frozen, bot dispatches paused`
+                : gt`Secret-scrubbed brief for ${{ bot: activeBot.name }}...`
             }
             className="h-7 min-w-0 flex-1 rounded border border-input bg-background px-2 text-xs disabled:opacity-60"
           />
@@ -90,7 +90,7 @@ export function OpenBotSection(props: {
             className="inline-flex h-7 items-center gap-1 rounded bg-primary px-2 text-2xs font-medium text-primary-foreground disabled:opacity-50"
           >
             <SendIcon className="size-3" aria-hidden />
-            <span>{gt("Ask")}</span>
+            <span>{gt`Ask`}</span>
           </button>
         </div>
       ) : null}

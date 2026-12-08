@@ -35,10 +35,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.fleetPanel.context")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationReadScope);
-          return yield* service.getContext(args.payload).pipe(
-            traceLocalHandlerWork,
-            Effect.catch((cause) => failEnvironmentInternal("internal_error", cause)),
-          );
+          return yield* service.getContext(args.payload).pipe(traceLocalHandlerWork);
         }),
       )
       .handle(
@@ -46,10 +43,7 @@ export const layer = HttpApiBuilder.group(
         Effect.fn("environment.fleetPanel.action")(function* (args) {
           yield* annotateEnvironmentRequest(args.endpoint.name);
           yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
-          return yield* service.runAction(args.payload).pipe(
-            traceLocalHandlerWork,
-            Effect.catch((cause) => failEnvironmentInternal("internal_error", cause)),
-          );
+          return yield* service.runAction(args.payload).pipe(traceLocalHandlerWork);
         }),
       )
       .handle(

@@ -38,23 +38,23 @@ function usePhaseLabel(phase: TalkToFleetClientPhase): string {
   const gt = useGT();
   switch (phase) {
     case "idle":
-      return gt("Ready");
+      return gt`Ready`;
     case "connecting":
-      return gt("Connecting...");
+      return gt`Connecting...`;
     case "listening":
-      return gt("Listening");
+      return gt`Listening`;
     case "thinking":
-      return gt("Thinking...");
+      return gt`Thinking...`;
     case "speaking":
-      return gt("Speaking");
+      return gt`Speaking`;
     case "reconnecting":
-      return gt("Reconnecting...");
+      return gt`Reconnecting...`;
     case "paused":
-      return gt("Paused");
+      return gt`Paused`;
     case "ended":
-      return gt("Ended");
+      return gt`Ended`;
     case "error":
-      return gt("Disconnected");
+      return gt`Disconnected`;
   }
 }
 
@@ -62,13 +62,13 @@ function useOfflineNoteStatusLabel(status: TalkToFleetOfflineNoteStatus): string
   const gt = useGT();
   switch (status) {
     case "queued":
-      return gt("Queued");
+      return gt`Queued`;
     case "sending":
-      return gt("Sending...");
+      return gt`Sending...`;
     case "sent":
-      return gt("Sent");
+      return gt`Sent`;
     case "failed":
-      return gt("Failed");
+      return gt`Failed`;
   }
 }
 
@@ -87,7 +87,7 @@ function OfflineNoteRow(props: {
         <Text className="flex-1 text-sm leading-5 text-foreground">{props.text}</Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Dismiss note")}
+          accessibilityLabel={gt`Dismiss note`}
           onPress={() => props.onDismiss(props.id)}
           className="rounded-full p-1 active:opacity-70"
         >
@@ -209,7 +209,7 @@ export function TalkToFleetRouteScreen() {
       <View className="flex-row items-center justify-between px-4 py-2">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Minimize Talk to Fleet")}
+          accessibilityLabel={gt`Minimize Talk to Fleet`}
           onPress={() => navigation.goBack()}
           className="flex-row items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 active:opacity-75"
         >
@@ -219,11 +219,11 @@ export function TalkToFleetRouteScreen() {
             tintColorClassName="accent-foreground"
             type="monochrome"
           />
-          <Text className="text-xs font-medium text-foreground">{gt("Minimize")}</Text>
+          <Text className="text-xs font-medium text-foreground">{gt`Minimize`}</Text>
         </Pressable>
 
         <View className="items-center">
-          <Text className="text-base font-semibold text-foreground">{gt("Talk to Fleet")}</Text>
+          <Text className="text-base font-semibold text-foreground">{gt`Talk to Fleet`}</Text>
           <Text className="text-xs text-foreground-muted" numberOfLines={1}>
             {state.scopedThreadTitle ? `${state.scopedThreadTitle} · ${state.route}` : state.route}
           </Text>
@@ -231,7 +231,7 @@ export function TalkToFleetRouteScreen() {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Start new session")}
+          accessibilityLabel={gt`Start new session`}
           onPress={newSession}
           className="flex-row items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 active:opacity-75"
         >
@@ -241,7 +241,7 @@ export function TalkToFleetRouteScreen() {
             tintColorClassName="accent-foreground"
             type="monochrome"
           />
-          <Text className="text-xs font-medium text-foreground">{gt("New")}</Text>
+          <Text className="text-xs font-medium text-foreground">{gt`New`}</Text>
         </Pressable>
       </View>
 
@@ -259,9 +259,9 @@ export function TalkToFleetRouteScreen() {
           />
           <Text className="text-xs font-semibold text-foreground">{phaseLabel}</Text>
           {state.lastResumedMode === "reseeded" && state.phase !== "reconnecting" ? (
-            <Text className="text-xs text-primary-text">{gt("Context restored")}</Text>
+            <Text className="text-xs text-primary-text">{gt`Context restored`}</Text>
           ) : state.contextBuiltAt ? (
-            <Text className="text-xs text-foreground-muted">{gt("Briefing live")}</Text>
+            <Text className="text-xs text-foreground-muted">{gt`Briefing live`}</Text>
           ) : null}
         </View>
 
@@ -280,7 +280,7 @@ export function TalkToFleetRouteScreen() {
               type="monochrome"
             />
             <Text className="text-xs text-foreground-muted">
-              {gt("Offline sources: {sources}", { sources: state.degradedSources.join(", ") })}
+              {gt`Offline sources: ${{ sources: state.degradedSources.join(", ") }}`}
             </Text>
           </View>
         ) : null}
@@ -288,7 +288,7 @@ export function TalkToFleetRouteScreen() {
 
       <Pressable
         accessibilityRole={state.phase === "speaking" ? "button" : undefined}
-        accessibilityLabel={state.phase === "speaking" ? gt("Interrupt assistant") : undefined}
+        accessibilityLabel={state.phase === "speaking" ? gt`Interrupt assistant` : undefined}
         disabled={state.phase !== "speaking"}
         onPress={interruptAssistant}
         className="mt-4 items-center"
@@ -296,7 +296,7 @@ export function TalkToFleetRouteScreen() {
         <TalkToFleetWaveform audioLevels={audioLevels} phase={state.phase} />
         {state.phase === "speaking" ? (
           <Text className="mt-1 text-[11px] font-medium text-foreground-muted">
-            {gt("Tap to interrupt")}
+            {gt`Tap to interrupt`}
           </Text>
         ) : null}
       </Pressable>
@@ -329,12 +329,12 @@ export function TalkToFleetRouteScreen() {
                 className="mt-3 items-center rounded-xl bg-primary py-2 active:opacity-80"
               >
                 <Text className="text-xs font-semibold text-primary-foreground">
-                  {gt("Reconnect")}
+                  {gt`Reconnect`}
                 </Text>
               </Pressable>
             ) : Platform.OS !== "ios" ? (
               <Text className="mt-1.5 text-xs text-foreground-muted">
-                {gt("Talk to Fleet is currently supported on iOS.")}
+                {gt`Talk to Fleet is currently supported on iOS.`}
               </Text>
             ) : null}
           </View>
@@ -351,14 +351,12 @@ export function TalkToFleetRouteScreen() {
               />
               <Text className="flex-1 text-sm font-semibold text-foreground">
                 {state.phase === "reconnecting"
-                  ? gt("Connection dropped - reconnecting")
-                  : gt("Offline - save a thought")}
+                  ? gt`Connection dropped - reconnecting`
+                  : gt`Offline - save a thought`}
               </Text>
             </View>
             <Text className="text-xs leading-4 text-foreground-muted">
-              {gt(
-                "Voice answers pause without signal. Save a note locally and Browne will send it automatically when reception returns.",
-              )}
+              {gt`Voice answers pause without signal. Save a note locally and Browne will send it automatically when reception returns.`}
             </Text>
 
             {canRecordOfflineVoice ? (
@@ -366,7 +364,7 @@ export function TalkToFleetRouteScreen() {
                 <View className="flex-row items-center gap-2">
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={gt("Save voice note")}
+                    accessibilityLabel={gt`Save voice note`}
                     onPress={() => void finishOfflineVoiceNote()}
                     className="flex-1 flex-row items-center justify-center gap-2 rounded-xl bg-danger py-2.5 active:opacity-80"
                   >
@@ -377,16 +375,16 @@ export function TalkToFleetRouteScreen() {
                       type="monochrome"
                     />
                     <Text className="text-xs font-semibold text-danger-foreground">
-                      {gt("Save voice note")}
+                      {gt`Save voice note`}
                     </Text>
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={gt("Cancel voice note")}
+                    accessibilityLabel={gt`Cancel voice note`}
                     onPress={cancelOfflineVoiceNote}
                     className="rounded-xl border border-border bg-screen px-3.5 py-2.5 active:opacity-75"
                   >
-                    <Text className="text-xs font-medium text-foreground">{gt("Cancel")}</Text>
+                    <Text className="text-xs font-medium text-foreground">{gt`Cancel`}</Text>
                   </Pressable>
                 </View>
               ) : state.offlineRecording === "transcribing" ? (
@@ -394,24 +392,22 @@ export function TalkToFleetRouteScreen() {
                   <View className="flex-row items-center gap-2">
                     <AppActivityIndicator size="small" colorClassName="accent-foreground" />
                     <Text className="text-xs font-medium text-foreground">
-                      {gt("Transcribing on device...")}
+                      {gt`Transcribing on device...`}
                     </Text>
                   </View>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={gt("Cancel transcription")}
+                    accessibilityLabel={gt`Cancel transcription`}
                     onPress={cancelOfflineVoiceNote}
                     className="px-2 py-1 active:opacity-75"
                   >
-                    <Text className="text-xs font-medium text-foreground-muted">
-                      {gt("Cancel")}
-                    </Text>
+                    <Text className="text-xs font-medium text-foreground-muted">{gt`Cancel`}</Text>
                   </Pressable>
                 </View>
               ) : (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={gt("Record offline voice note")}
+                  accessibilityLabel={gt`Record offline voice note`}
                   onPress={() => void startOfflineVoiceNote()}
                   className="flex-row items-center justify-center gap-2 rounded-xl bg-primary py-2.5 active:opacity-80"
                 >
@@ -422,7 +418,7 @@ export function TalkToFleetRouteScreen() {
                     type="monochrome"
                   />
                   <Text className="text-xs font-semibold text-primary-foreground">
-                    {gt("Hold a voice note")}
+                    {gt`Hold a voice note`}
                   </Text>
                 </Pressable>
               )
@@ -435,7 +431,7 @@ export function TalkToFleetRouteScreen() {
             <View className="flex-row items-end gap-2">
               <AppTextInput
                 className="min-h-10 flex-1 rounded-xl px-3 py-2 text-sm"
-                placeholder={gt("Or type a quick note...")}
+                placeholder={gt`Or type a quick note...`}
                 value={draftNoteText}
                 onChangeText={setDraftNoteText}
                 multiline
@@ -443,7 +439,7 @@ export function TalkToFleetRouteScreen() {
               />
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={gt("Queue note")}
+                accessibilityLabel={gt`Queue note`}
                 disabled={!trimmedDraft}
                 onPress={handleQueueTextNote}
                 className={cn(
@@ -451,7 +447,7 @@ export function TalkToFleetRouteScreen() {
                   !trimmedDraft && "opacity-40",
                 )}
               >
-                <Text className="text-xs font-semibold text-foreground">{gt("Queue note")}</Text>
+                <Text className="text-xs font-semibold text-foreground">{gt`Queue note`}</Text>
               </Pressable>
             </View>
           </View>
@@ -461,18 +457,16 @@ export function TalkToFleetRouteScreen() {
           <View className="gap-2 rounded-2xl border border-border bg-card px-4 py-3">
             <View className="flex-row items-center justify-between gap-2">
               <Text className="text-xs font-semibold uppercase text-foreground-muted">
-                {gt("Offline notes ({count})", { count: state.offlineNotes.length })}
+                {gt`Offline notes (${{ count: state.offlineNotes.length }})`}
               </Text>
               {hasFailedNotes ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={gt("Retry failed notes")}
+                  accessibilityLabel={gt`Retry failed notes`}
                   onPress={retryOfflineNotes}
                   className="rounded-lg bg-secondary px-2.5 py-1 active:opacity-75"
                 >
-                  <Text className="text-xs font-semibold text-foreground">
-                    {gt("Retry failed")}
-                  </Text>
+                  <Text className="text-xs font-semibold text-foreground">{gt`Retry failed`}</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -495,7 +489,7 @@ export function TalkToFleetRouteScreen() {
           <View className="rounded-2xl border border-border bg-card px-4 py-3">
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Toggle cached briefing")}
+              accessibilityLabel={gt`Toggle cached briefing`}
               onPress={() => setBriefingExpandedOverride(!briefingExpanded)}
               className="flex-row items-center justify-between gap-2 active:opacity-75"
             >
@@ -507,7 +501,7 @@ export function TalkToFleetRouteScreen() {
                   type="monochrome"
                 />
                 <Text className="text-xs font-semibold uppercase text-foreground-muted">
-                  {gt("Cached briefing")}
+                  {gt`Cached briefing`}
                 </Text>
               </View>
               <View className="flex-row items-center gap-1.5">
@@ -549,7 +543,7 @@ export function TalkToFleetRouteScreen() {
                 )}
               >
                 <Text className="mb-0.5 text-[11px] font-semibold uppercase text-foreground-muted">
-                  {item.speaker === "you" ? gt("You") : gt("Fleet")}
+                  {item.speaker === "you" ? gt`You` : gt`Fleet`}
                 </Text>
                 <Text className="text-sm leading-5 text-foreground">{item.text}</Text>
               </View>
@@ -563,7 +557,7 @@ export function TalkToFleetRouteScreen() {
           <>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={state.showCaptions ? gt("Hide captions") : gt("Show captions")}
+              accessibilityLabel={state.showCaptions ? gt`Hide captions` : gt`Show captions`}
               onPress={toggleCaptions}
               className={cn(
                 "items-center justify-center gap-1 rounded-2xl border border-border px-4 py-2.5 active:opacity-75",
@@ -576,12 +570,12 @@ export function TalkToFleetRouteScreen() {
                 tintColorClassName="accent-foreground"
                 type="monochrome"
               />
-              <Text className="text-xs font-medium text-foreground">{gt("Captions")}</Text>
+              <Text className="text-xs font-medium text-foreground">{gt`Captions`}</Text>
             </Pressable>
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Call again")}
+              accessibilityLabel={gt`Call again`}
               onPress={() =>
                 void start({
                   environmentId: targetEnvironmentId ?? state.environmentId ?? undefined,
@@ -597,13 +591,13 @@ export function TalkToFleetRouteScreen() {
                 type="monochrome"
               />
               <Text className="text-xs font-semibold text-primary-foreground">
-                {gt("Call again")}
+                {gt`Call again`}
               </Text>
             </Pressable>
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Close")}
+              accessibilityLabel={gt`Close`}
               onPress={() => navigation.goBack()}
               className="items-center justify-center gap-1 rounded-2xl border border-border bg-card px-5 py-2.5 active:opacity-80"
             >
@@ -613,14 +607,14 @@ export function TalkToFleetRouteScreen() {
                 tintColorClassName="accent-foreground"
                 type="monochrome"
               />
-              <Text className="text-xs font-semibold text-foreground">{gt("Close")}</Text>
+              <Text className="text-xs font-semibold text-foreground">{gt`Close`}</Text>
             </Pressable>
           </>
         ) : (
           <>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={state.muted ? gt("Unmute microphone") : gt("Mute microphone")}
+              accessibilityLabel={state.muted ? gt`Unmute microphone` : gt`Mute microphone`}
               onPress={toggleMute}
               disabled={!isActive}
               className={cn(
@@ -641,13 +635,13 @@ export function TalkToFleetRouteScreen() {
                   state.muted ? "text-danger-foreground" : "text-foreground",
                 )}
               >
-                {state.muted ? gt("Muted") : gt("Mute")}
+                {state.muted ? gt`Muted` : gt`Mute`}
               </Text>
             </Pressable>
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={state.speaker ? gt("Use earpiece") : gt("Use speakerphone")}
+              accessibilityLabel={state.speaker ? gt`Use earpiece` : gt`Use speakerphone`}
               onPress={toggleSpeaker}
               disabled={!isActive}
               className={cn(
@@ -670,13 +664,13 @@ export function TalkToFleetRouteScreen() {
                   state.speaker ? "text-primary-foreground" : "text-foreground",
                 )}
               >
-                {gt("Speaker")}
+                {gt`Speaker`}
               </Text>
             </Pressable>
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={state.showCaptions ? gt("Hide captions") : gt("Show captions")}
+              accessibilityLabel={state.showCaptions ? gt`Hide captions` : gt`Show captions`}
               onPress={toggleCaptions}
               className={cn(
                 "items-center justify-center gap-1 rounded-2xl border border-border px-4 py-2.5 active:opacity-75",
@@ -689,12 +683,12 @@ export function TalkToFleetRouteScreen() {
                 tintColorClassName="accent-foreground"
                 type="monochrome"
               />
-              <Text className="text-xs font-medium text-foreground">{gt("Captions")}</Text>
+              <Text className="text-xs font-medium text-foreground">{gt`Captions`}</Text>
             </Pressable>
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={isActive ? gt("End Talk to Fleet") : gt("Close")}
+              accessibilityLabel={isActive ? gt`End Talk to Fleet` : gt`Close`}
               onPress={() => {
                 if (isActive) {
                   hangup();
@@ -710,7 +704,7 @@ export function TalkToFleetRouteScreen() {
                 type="monochrome"
               />
               <Text className="text-xs font-semibold text-danger-foreground">
-                {isActive ? gt("End") : gt("Close")}
+                {isActive ? gt`End` : gt`Close`}
               </Text>
             </Pressable>
           </>

@@ -34,11 +34,11 @@ function privateWindowLabel(
 ): string {
   switch (label) {
     case "incognito":
-      return gt("Incognito window");
+      return gt`Incognito window`;
     case "inprivate":
-      return gt("InPrivate window");
+      return gt`InPrivate window`;
     case "private":
-      return gt("Private window");
+      return gt`Private window`;
   }
 }
 
@@ -48,11 +48,11 @@ function privateProfileSubLabel(
 ): string {
   switch (label) {
     case "incognito":
-      return gt("Incognito with profile");
+      return gt`Incognito with profile`;
     case "inprivate":
-      return gt("InPrivate with profile");
+      return gt`InPrivate with profile`;
     case "private":
-      return gt("Private with profile");
+      return gt`Private with profile`;
   }
 }
 
@@ -90,7 +90,7 @@ export function MarkdownUrlBrowserPicker({
       }}
     >
       <SharedTooltipTrigger
-        label={gt("Choose browser")}
+        label={gt`Choose browser`}
         render={
           <MenuTrigger
             render={
@@ -98,7 +98,7 @@ export function MarkdownUrlBrowserPicker({
                 type="button"
                 data-thread-find-ignore="true"
                 data-markdown-url-picker={variant}
-                aria-label={gt("Choose browser for link")}
+                aria-label={gt`Choose browser for link`}
                 className={cn(
                   "chat-markdown-url-globe-btn",
                   variant === "pill" && "chat-markdown-url-globe-btn-pill",
@@ -121,21 +121,21 @@ export function MarkdownUrlBrowserPicker({
         {canOpenInPreview ? (
           <MenuItem onClick={() => void onOpenInPreview(href)}>
             <AppWindowIcon />
-            {gt("Integrated browser")}
+            {gt`Integrated browser`}
           </MenuItem>
         ) : null}
         {canOpenInPreview && browsers.length > 0 ? <MenuSeparator /> : null}
         {browsers.length === 0 ? (
           <MenuItem onClick={() => void onOpenExternal(href)}>
             <ExternalLinkIcon />
-            {gt("System browser")}
+            {gt`System browser`}
           </MenuItem>
         ) : (
           <MenuGroup>
-            <MenuGroupLabel>{gt("Browsers")}</MenuGroupLabel>
+            <MenuGroupLabel>{gt`Browsers`}</MenuGroupLabel>
             {browsers.map((browser) => {
               const defaultDetail = browser.isDefault ? (
-                <MenuItemDetail>{gt("Default")}</MenuItemDetail>
+                <MenuItemDetail>{gt`Default`}</MenuItemDetail>
               ) : null;
               if (!browser.supportsPrivate && browser.profiles.length <= 1) {
                 return (
@@ -159,7 +159,7 @@ export function MarkdownUrlBrowserPicker({
                   <MenuSubPopup>
                     {browser.profiles.length > 1 ? (
                       <MenuGroup>
-                        <MenuGroupLabel>{gt("Profiles")}</MenuGroupLabel>
+                        <MenuGroupLabel>{gt`Profiles`}</MenuGroupLabel>
                         {browser.profiles.map((profile) => (
                           <MenuItem
                             key={profile.id}
@@ -181,7 +181,7 @@ export function MarkdownUrlBrowserPicker({
                         onClick={() => void onOpenInBrowser({ url: href, browserId: browser.id })}
                       >
                         <GlobeIcon />
-                        {gt("Normal window")}
+                        {gt`Normal window`}
                       </MenuItem>
                     )}
                     {browser.supportsPrivate ? (
@@ -236,7 +236,7 @@ export function MarkdownUrlBrowserPicker({
         <MenuSeparator />
         <MenuItem onClick={() => void onCopyLink(href)}>
           <CopyIcon />
-          {gt("Copy URL")}
+          {gt`Copy URL`}
         </MenuItem>
       </MenuPopup>
     </Menu>

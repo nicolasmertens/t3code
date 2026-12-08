@@ -114,7 +114,7 @@ export const SidebarShelfProjectHeader = memo(function SidebarShelfProjectHeader
                     data-testid="sidebar-shelf-folder-wake"
                     size="icon-xs"
                     variant="ghost-muted"
-                    aria-label={gt("Wake {project}", { project: group.displayName })}
+                    aria-label={gt`Wake ${{ project: group.displayName }}`}
                     onClick={(event) => {
                       event.stopPropagation();
                       props.onWake?.(group);
@@ -142,8 +142,8 @@ export const SidebarShelfProjectHeader = memo(function SidebarShelfProjectHeader
               triggerVariant="folder-header"
               actionForRowId={rowId}
               testId="sidebar-shelf-folder-snooze"
-              ariaLabel={gt("Snooze {project}", { project: group.displayName })}
-              tooltipLabel={gt("Snooze {project}", { project: group.displayName })}
+              ariaLabel={gt`Snooze ${{ project: group.displayName }}`}
+              tooltipLabel={gt`Snooze ${{ project: group.displayName }}`}
             />
           ) : null}
           {showNewThread ? (
@@ -155,7 +155,7 @@ export const SidebarShelfProjectHeader = memo(function SidebarShelfProjectHeader
                     data-testid="sidebar-shelf-folder-new-thread"
                     size="icon-xs"
                     variant="ghost-muted"
-                    aria-label={gt("New thread in {project}", { project: group.displayName })}
+                    aria-label={gt`New thread in ${{ project: group.displayName }}`}
                     onClick={(event) => {
                       event.stopPropagation();
                       props.onNewThread?.(group);

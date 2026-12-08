@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { MARKDOWN_IMAGE_MAX_WIDTH, resolveMarkdownImageDisplaySize } from "./markdownImageSize";
+import {
+  MARKDOWN_IMAGE_MAX_WIDTH,
+  resolveMarkdownImageDisplaySize,
+  resolveSvgImageSize,
+} from "./markdownImageSize";
 
 describe("resolveMarkdownImageDisplaySize", () => {
   it("exposes the updated 704px fallback max width", () => {
@@ -149,5 +153,18 @@ describe("resolveMarkdownImageDisplaySize", () => {
         availableWidth: Number.NaN,
       }),
     ).toBeNull();
+  });
+});
+
+describe("resolveSvgImageSize", () => {
+  it("derives the missing SVG dimension from the viewBox aspect ratio", () => {
+    expect(resolveSvgImageSize({ width: "48", viewBox: "0 0 24 24" })).toEqual({
+      width: 48,
+      height: 48,
+    });
+    expect(resolveSvgImageSize({ height: "100", viewBox: "0 0 200 50" })).toEqual({
+      width: 400,
+      height: 100,
+    });
   });
 });

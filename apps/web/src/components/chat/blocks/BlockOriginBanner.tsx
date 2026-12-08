@@ -70,7 +70,7 @@ export function BlockOriginBanner({ threadRef, messages }: BlockOriginBannerProp
     return null;
   }
 
-  const originTitle = sourceThread?.title?.trim() || gt("Origin thread");
+  const originTitle = sourceThread?.title?.trim() || gt`Origin thread`;
   const excerptPreview = assistantCitationLabel(originCitation);
 
   return (
@@ -86,7 +86,7 @@ export function BlockOriginBanner({ threadRef, messages }: BlockOriginBannerProp
         className="flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm px-1.5 py-0.5 text-left text-2xs text-muted-foreground transition-colors hover:bg-accent/70 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
       >
         <CornerUpLeftIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="shrink-0 font-medium text-foreground/85">{gt("From")}</span>
+        <span className="shrink-0 font-medium text-foreground/85">{gt`From`}</span>
         <span className="shrink-0 max-w-64 truncate font-medium text-foreground">
           {originTitle}
         </span>

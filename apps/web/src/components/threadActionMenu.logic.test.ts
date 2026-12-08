@@ -66,14 +66,16 @@ describe("buildThreadActionMenuItems", () => {
     },
   );
 
-  it("disables archive while keeping move and turn-into-project enabled when the thread is running", () => {
+  it("disables archive and continue-elsewhere while keeping move-to-project and turn-into-project enabled when the thread is running", () => {
     const items = buildThreadActionMenuItems({
       ...baseState,
       isRunning: true,
       canTurnIntoProject: true,
+      canContinueElsewhere: true,
       moveToProjectTargets: [{ id: "proj-2", name: "Beta" }],
     });
     expect(items.find((item) => item.id === "archive")?.disabled).toBe(true);
+    expect(items.find((item) => item.id === "continue-elsewhere")?.disabled).toBe(true);
     expect(items.find((item) => item.id === "turn-into-project")?.disabled).toBeUndefined();
     const moveItem = items.find((item) => item.id === "move-to-project");
     expect(moveItem?.disabled).toBeUndefined();

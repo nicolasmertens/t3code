@@ -42,14 +42,14 @@ const PUSH_DELAY_MS = 400;
 
 function dockLabels(): DockMenuLabels {
   return {
-    needsYou: m(msg("Needs you", { $context: "dock menu section header" })),
+    needsYou: m(msg({ context: "dock menu section header" })`Needs you`),
     newBlank: m(msg("New blank thread")),
     newFromClipboard: m(msg("New thread from clipboard")),
     discussEmails: m(msg("Discuss emails")),
     attention: {
-      approval: m(msg("approval", { $context: "dock menu, thread waits for an approval" })),
-      input: m(msg("question", { $context: "dock menu, thread waits for an answer" })),
-      request: m(msg("guest", { $context: "dock menu, a guest waits on the owner" })),
+      approval: m(msg({ context: "dock menu, thread waits for an approval" })`approval`),
+      input: m(msg({ context: "dock menu, thread waits for an answer" })`question`),
+      request: m(msg({ context: "dock menu, a guest waits on the owner" })`guest`),
     },
   };
 }

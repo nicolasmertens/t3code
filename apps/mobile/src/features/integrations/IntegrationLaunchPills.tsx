@@ -38,7 +38,7 @@ export function IntegrationLaunchPills(props: {
         return (
           <Chip
             key={integration.id}
-            label={busy ? gt("Loading…") : integration.shortTitle()}
+            label={busy ? gt`Loading…` : integration.shortTitle()}
             accessibilityLabel={title}
             icon={integration.icon}
             glass={Platform.OS === "ios"}

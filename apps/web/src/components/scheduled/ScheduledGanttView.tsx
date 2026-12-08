@@ -170,7 +170,7 @@ export function ScheduledGanttView({
         if (!bucket) {
           bucket = {
             key: projKey,
-            label: proj?.title ?? gt("Other project"),
+            label: proj?.title ?? gt`Other project`,
             project: proj,
             rows: [],
           };
@@ -180,10 +180,10 @@ export function ScheduledGanttView({
       } else {
         const tKind = ref.task.schedule.type;
         const triggerLabels: Record<ScheduledTask["schedule"]["type"], string> = {
-          fixed_time: gt("Recurring schedule"),
-          interval: gt("Interval polling"),
-          once: gt("One-time runs"),
-          webhook: gt("Webhook triggers"),
+          fixed_time: gt`Recurring schedule`,
+          interval: gt`Interval polling`,
+          once: gt`One-time runs`,
+          webhook: gt`Webhook triggers`,
         };
         let bucket = map.get(tKind);
         if (!bucket) {
@@ -204,7 +204,7 @@ export function ScheduledGanttView({
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={gt("Pan earlier")}
+              aria-label={gt`Pan earlier`}
               onClick={() => setOffsetSteps((s) => s - 1)}
             >
               <ChevronLeftIcon className="size-3.5" />
@@ -215,14 +215,14 @@ export function ScheduledGanttView({
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={gt("Pan later")}
+              aria-label={gt`Pan later`}
               onClick={() => setOffsetSteps((s) => s + 1)}
             >
               <ChevronRightIcon className="size-3.5" />
             </Button>
           </div>
           <ToggleGroup
-            aria-label={gt("Gantt grouping")}
+            aria-label={gt`Gantt grouping`}
             variant="segmented"
             value={[grouping]}
             onValueChange={(next) => {
@@ -247,7 +247,7 @@ export function ScheduledGanttView({
             </span>
           </label>
           <ToggleGroup
-            aria-label={gt("Gantt horizon")}
+            aria-label={gt`Gantt horizon`}
             variant="segmented"
             value={[windowKind]}
             onValueChange={(next) => {
@@ -274,7 +274,7 @@ export function ScheduledGanttView({
                   <T>Automation</T>
                 </span>
                 <span className="text-3xs text-muted-foreground tabular-nums">
-                  {gt("Peak load: {count} parallel", { count: maxLoad })}
+                  {gt`Peak load: ${{ count: maxLoad }} parallel`}
                 </span>
               </div>
               <div className="flex flex-col">
@@ -291,18 +291,17 @@ export function ScheduledGanttView({
                 </div>
                 <div
                   className="flex h-6 items-end gap-px px-0.5 py-1"
-                  aria-label={gt("Scheduled run concurrency")}
+                  aria-label={gt`Scheduled run concurrency`}
                 >
                   {loadBuckets.map((bucket) => {
                     const heightPct =
                       bucket.count === 0 ? 10 : Math.round((bucket.count / maxLoad) * 100);
-                    const bucketTooltip = gt("{time}: {count} active", {
+                    const bucketTooltip = gt`${{
                       time: formatDateTimeTimestamp(
                         new Date(bucket.startMs).toISOString(),
                         timestampFormat,
                       ),
-                      count: bucket.count,
-                    });
+                    }}: ${{ count: bucket.count }} active`;
                     return (
                       <Tooltip key={bucket.startMs}>
                         <TooltipTrigger
@@ -414,7 +413,7 @@ export function ScheduledGanttView({
                               <Button
                                 size="icon-xs"
                                 variant="ghost"
-                                aria-label={gt("Open thread")}
+                                aria-label={gt`Open thread`}
                                 onClick={() => onOpenThread(ref.environmentId, ref.task.threadId!)}
                               >
                                 <MessageSquareIcon className="size-3" />
@@ -423,7 +422,7 @@ export function ScheduledGanttView({
                             <Button
                               size="icon-xs"
                               variant="ghost"
-                              aria-label={gt("Run now")}
+                              aria-label={gt`Run now`}
                               disabled={!operable || ref.task.lastRunStatus === "running"}
                               onClick={() => void onRunNow(ref.environmentId, ref.task)}
                             >
@@ -433,7 +432,7 @@ export function ScheduledGanttView({
                           <Switch
                             checked={ref.task.enabled}
                             disabled={!operable}
-                            aria-label={gt("Toggle {title}", { title: ref.task.title })}
+                            aria-label={gt`Toggle ${{ title: ref.task.title }}`}
                             onCheckedChange={(checked) =>
                               void onToggleEnabled(ref.environmentId, ref.task, Boolean(checked))
                             }

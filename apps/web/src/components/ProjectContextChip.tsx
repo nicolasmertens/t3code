@@ -33,7 +33,7 @@ export function ProjectContextChip(props: {
             kind="project"
             {...(props.unreadable ? { state: "invalid" as const } : {})}
             tabIndex={0}
-            aria-label={gt("Project, {title}", { title })}
+            aria-label={gt`Project, ${{ title }}`}
             data-markdown-copy={props.copyMarkdown}
           >
             {project ? (
@@ -50,7 +50,7 @@ export function ProjectContextChip(props: {
           <div className="truncate font-mono text-xs">{workspaceRoot}</div>
           {props.unreadable ? (
             <div className="text-secondary-label text-xs">
-              {gt("On a machine this agent can't read")}
+              {gt`On a machine this agent can't read`}
             </div>
           ) : environment ? (
             <div className="text-secondary-label text-xs">{environment.label}</div>

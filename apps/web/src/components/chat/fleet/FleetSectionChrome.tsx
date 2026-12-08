@@ -13,14 +13,14 @@ export function FleetStatusPill(props: {
   const text =
     props.label ??
     (props.status === "ok"
-      ? gt("Live")
+      ? gt`Live`
       : props.status === "degraded"
-        ? gt("Degraded")
+        ? gt`Degraded`
         : props.status === "limited"
-          ? gt("Restricted")
+          ? gt`Restricted`
           : props.status === "offline"
-            ? gt("Offline")
-            : gt("Unknown"));
+            ? gt`Offline`
+            : gt`Unknown`);
   const toneClass =
     props.status === "ok"
       ? "bg-success/12 text-success-foreground"
