@@ -62,6 +62,14 @@ vi.mock("./sidebar/SidebarThreadRow", { spy: true });
 vi.mock("../state/session", { spy: true });
 vi.mock("../state/use-orchestration-command", { spy: true });
 vi.mock("../localApi", { spy: true });
+vi.mock("../state/scheduledTasks", () => ({
+  useConnectedScheduledTasks: () => ({
+    entries: [],
+    tasksByEnvironment: new Map(),
+    timeZoneByEnvironment: new Map(),
+    isLoading: false,
+  }),
+}));
 vi.mock(import("../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");

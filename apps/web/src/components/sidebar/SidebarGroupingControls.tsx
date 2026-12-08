@@ -42,12 +42,14 @@ export function SidebarGroupModeMenu(props: {
   autoCollapseDone: boolean;
   multilineRows: boolean;
   workingShelfEnabled: boolean;
+  scheduledShelfEnabled: boolean;
   oldestFirst: boolean;
   onModeChange: (mode: SidebarQueueGroupMode) => void;
   onUrgencyOrderChange: (enabled: boolean) => void;
   onAutoCollapseDoneChange: (enabled: boolean) => void;
   onMultilineRowsChange: (enabled: boolean) => void;
   onWorkingShelfEnabledChange: (enabled: boolean) => void;
+  onScheduledShelfEnabledChange: (enabled: boolean) => void;
   onOldestFirstChange: (enabled: boolean) => void;
   onExpandAll: () => void;
   onCollapseDone: () => void;
@@ -75,6 +77,15 @@ export function SidebarGroupModeMenu(props: {
       onCheckedChange={(checked) => props.onWorkingShelfEnabledChange(Boolean(checked))}
     >
       <T>Working section</T>
+    </MenuCheckboxItem>
+  );
+  const scheduledShelfSwitch = (
+    <MenuCheckboxItem
+      variant="switch"
+      checked={props.scheduledShelfEnabled}
+      onCheckedChange={(checked) => props.onScheduledShelfEnabledChange(Boolean(checked))}
+    >
+      <T>Scheduled section</T>
     </MenuCheckboxItem>
   );
 
@@ -189,6 +200,7 @@ export function SidebarGroupModeMenu(props: {
                 </MenuCheckboxItem>
               ) : null}
               {workingShelfSwitch}
+              {scheduledShelfSwitch}
             </MenuGroup>
           </>
         ) : (
@@ -197,6 +209,7 @@ export function SidebarGroupModeMenu(props: {
             <MenuGroup>
               {oldestFirstSwitch}
               {workingShelfSwitch}
+              {scheduledShelfSwitch}
             </MenuGroup>
           </>
         )}

@@ -2,6 +2,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   AudioLinesIcon,
+  CalendarIcon,
   ChartNoAxesColumnIcon,
   SettingsIcon,
   ZapIcon,
@@ -15,6 +16,7 @@ import { Link, useLocation, useNavigate, useParams } from "@tanstack/react-route
 import { useAtomValue } from "@effect/atom-react";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { talkToFleetController, useTalkToFleetActive } from "../../speech/talkToFleetClient";
+import { useConnectedScheduledTasks } from "../../state/scheduledTasks";
 import { readEnvironmentScope } from "../../state/session";
 import { resolveThreadRouteTarget } from "../../threadRoutes";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
@@ -248,6 +250,13 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   const pullRequestsSupported = usePullRequestsSupported();
   const issuesSupported = useIssuesSupported();
   const talkToFleetLive = useTalkToFleetActive();
+  const { entries: scheduledTaskEntries } = useConnectedScheduledTasks();
+  const hasRunningScheduledTask = scheduledTaskEntries.some(
+    ({ task }) => task.enabled && task.lastRunStatus === "running",
+  );
+  const hasFailedScheduledTask = scheduledTaskEntries.some(
+    ({ task }) => task.enabled && task.lastRunStatus === "failed",
+  );
   const fleetProvidersEnabled = useAnyBrowneExperimentalEnabled("browneFleetProvidersEnabled");
   const routeParams = useParams({ strict: false }) as Partial<
     Record<"environmentId" | "threadId" | "draftId", string | undefined>
@@ -305,6 +314,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/fleet" });
   };
 
+  const handleScheduledClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/scheduled" });
+  };
+
   const handleBackClick = () => {
     closeMobileSidebar();
     void navigateToMainApp();
@@ -360,6 +374,26 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
             }
             label={gt("Talk to Fleet")}
             onClick={handleTalkToFleetClick}
+          />
+          <SidebarUtilityItem
+            icon={
+              <span className="relative inline-flex">
+                <CalendarIcon />
+                {hasFailedScheduledTask ? (
+                  <span
+                    aria-hidden
+                    className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-destructive"
+                  />
+                ) : hasRunningScheduledTask ? (
+                  <span
+                    aria-hidden
+                    className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-primary animate-pulse"
+                  />
+                ) : null}
+              </span>
+            }
+            label={gt("Scheduled/Automations")}
+            onClick={handleScheduledClick}
           />
         </>
       )}

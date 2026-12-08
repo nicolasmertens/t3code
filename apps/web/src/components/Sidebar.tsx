@@ -64,6 +64,7 @@ import {
   AuthSettingsWriteScope,
   type ContextMenuSource,
   ProjectId,
+  type ScheduledTask,
   type ScopedThreadRef,
   type SidebarQueueGroupMode,
   type ThreadId,
@@ -75,7 +76,7 @@ import {
   type OlderSettledScope,
 } from "@t3tools/client-runtime/state/threads";
 
-import { ChevronDownIcon, FolderIcon, LayersIcon, PlusIcon } from "lucide-react";
+import { CalendarIcon, ChevronDownIcon, FolderIcon, LayersIcon, PlusIcon } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -162,6 +163,7 @@ import {
   useQuietThreadShells,
 } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
+import { useConnectedScheduledTasks } from "../state/scheduledTasks";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { environmentProjects } from "../state/projects";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
@@ -213,6 +215,7 @@ import {
   buildBulkUnpinContextMenuItem,
   deleteSelectedThreadEntries,
   firstValidTimestampMs,
+  isScheduledThreadNeedingAttention,
   isSidebarEmptySpaceClick,
   isSidebarNestedLinkClick,
   isTrailingDoubleClick,
@@ -275,7 +278,11 @@ import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { SidebarContent, SidebarGroup, useSidebar } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
-import { TooltipProvider } from "./ui/tooltip";
+import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
+import {
+  compareScheduledTasksSoonest,
+  formatCompactScheduleBadge,
+} from "./scheduled/scheduledAutomations.logic";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -397,6 +404,7 @@ const SETTLED_TAIL_PAGE_COUNT = 25;
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WAITING_ON_SHELF_EXPANDED_KEY = "t3code:sidebar:waiting-on-expanded";
+const SCHEDULED_SHELF_EXPANDED_KEY = "t3code:sidebar:scheduled-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
 
 const inboxReturns = createInboxReturnTracker();
@@ -428,6 +436,11 @@ interface SidebarThreadPartitionInput {
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly workingShelfEnabled: boolean;
+  readonly scheduledShelfEnabled: boolean;
+  readonly scheduledTaskByThreadKey: ReadonlyMap<
+    string,
+    { readonly task: ScheduledTask; readonly timeZone: string | undefined }
+  >;
   readonly oldestFirst: boolean;
   /** Boring mode: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
@@ -470,6 +483,11 @@ function resolveDraggedOrders(input: {
   readonly waitingOnThreads: readonly EnvironmentThreadShell[];
   readonly activeThreads: readonly EnvironmentThreadShell[];
   readonly workingShelfEnabled: boolean;
+  readonly scheduledShelfEnabled: boolean;
+  readonly scheduledTaskByThreadKey: ReadonlyMap<
+    string,
+    { readonly task: ScheduledTask; readonly timeZone: string | undefined }
+  >;
   readonly oldestFirst: boolean;
 }): typeof NO_DRAGGED_ORDERS {
   const {
@@ -528,6 +546,10 @@ function useSidebarThreads(input: {
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly threads: readonly EnvironmentThreadShell[];
+  readonly scheduledTaskByThreadKey: ReadonlyMap<
+    string,
+    { readonly task: ScheduledTask; readonly timeZone: string | undefined }
+  >;
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly routeRowThreadKey: string | null;
   readonly departingThreadKey: string | null;
@@ -556,6 +578,7 @@ function useSidebarThreads(input: {
     connectedEnvironmentIds,
     optimisticDrop,
     threads,
+    scheduledTaskByThreadKey,
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
@@ -571,6 +594,7 @@ function useSidebarThreads(input: {
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   const workingShelfEnabled = useClientSettings((s) => s.sidebarWorkingShelfEnabled);
+  const scheduledShelfEnabled = useClientSettings((s) => s.sidebarScheduledShelfEnabled);
   const inboxReturnsVersion = useSyncExternalStore(
     inboxReturns.subscribe,
     inboxReturns.getSnapshot,
@@ -590,6 +614,11 @@ function useSidebarThreads(input: {
   );
   const [waitingOnShelfExpanded, setWaitingOnShelfExpanded] = useLocalStorage(
     WAITING_ON_SHELF_EXPANDED_KEY,
+    false,
+    Schema.Boolean,
+  );
+  const [scheduledShelfExpanded, setScheduledShelfExpanded] = useLocalStorage(
+    SCHEDULED_SHELF_EXPANDED_KEY,
     false,
     Schema.Boolean,
   );
@@ -630,6 +659,8 @@ function useSidebarThreads(input: {
     connectedEnvironmentIds,
     optimisticDrop,
     workingShelfEnabled,
+    scheduledShelfEnabled,
+    scheduledTaskByThreadKey,
     oldestFirst,
     sortActiveBySend: groupMode === "project",
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
@@ -640,6 +671,7 @@ function useSidebarThreads(input: {
     activeThreads,
     workingThreads,
     waitingOnThreads,
+    scheduledThreads,
     snoozedThreads,
     settledThreads,
   } = partition;
@@ -699,6 +731,9 @@ function useSidebarThreads(input: {
   const visibleWaitingOnThreads = waitingOnShelfExpanded
     ? waitingOnThreads
     : routeThreadOnly(waitingOnThreads, shelfRouteThreadKey);
+  const visibleScheduledThreads = scheduledShelfExpanded
+    ? scheduledThreads
+    : routeThreadOnly(scheduledThreads, shelfRouteThreadKey);
   const visibleWorkingThreads = workingShelfExpanded
     ? workingThreads
     : routeThreadOnly(workingThreads, routeRowThreadKey);
@@ -766,6 +801,12 @@ function useSidebarThreads(input: {
     visibleWaitingOnThreads,
     shelfRouteThreadKey,
   );
+  const scheduledShelfFolders = buildShelfProjectFolders(
+    "scheduled",
+    scheduledShelfExpanded,
+    visibleScheduledThreads,
+    shelfRouteThreadKey,
+  );
   const settledShelfFolders = buildShelfProjectFolders(
     "settled",
     settledShelfExpanded,
@@ -786,6 +827,10 @@ function useSidebarThreads(input: {
   const shelfListedWaitingOnThreads = flattenShelfThreads(
     waitingOnShelfFolders,
     visibleWaitingOnThreads,
+  );
+  const shelfListedScheduledThreads = flattenShelfThreads(
+    scheduledShelfFolders,
+    visibleScheduledThreads,
   );
   const shelfListedSnoozedThreads = flattenShelfThreads(snoozedShelfFolders, visibleSnoozedThreads);
   const shelfListedSettledThreads = flattenShelfThreads(
@@ -878,6 +923,7 @@ function useSidebarThreads(input: {
         : filteredActiveThreads),
     ...shelfListedWorkingThreads,
     ...shelfListedWaitingOnThreads,
+    ...shelfListedScheduledThreads,
     ...shelfListedSnoozedThreads,
     ...shelfListedSettledThreads,
   ];
@@ -887,6 +933,7 @@ function useSidebarThreads(input: {
     [activeThreads, "active"],
     [workingThreads, "working"],
     [waitingOnThreads, "waiting-on"],
+    [scheduledThreads, "scheduled"],
     [snoozedThreads, "snoozed"],
     [settledThreads, "settled"],
   ] as const) {
@@ -896,6 +943,7 @@ function useSidebarThreads(input: {
     ...partition,
     threads,
     workingShelfEnabled,
+    scheduledShelfEnabled,
     triageCounts,
     filteredActiveThreads,
     searchableThreads: [
@@ -903,6 +951,7 @@ function useSidebarThreads(input: {
       ...activeThreads,
       ...workingThreads,
       ...waitingOnThreads,
+      ...scheduledThreads,
       ...snoozedThreads,
       ...settledThreads,
     ],
@@ -921,12 +970,15 @@ function useSidebarThreads(input: {
     toggleSnoozedShelf: () => setSnoozedShelfExpanded((value) => !value),
     waitingOnShelfExpanded,
     toggleWaitingOnShelf: () => setWaitingOnShelfExpanded((value) => !value),
+    scheduledShelfExpanded,
+    toggleScheduledShelf: () => setScheduledShelfExpanded((value) => !value),
     workingShelfExpanded,
     toggleWorkingShelf: () => setWorkingShelfExpanded((value) => !value),
     projectFolders,
     statusGroups,
     workingShelfFolders,
     waitingOnShelfFolders,
+    scheduledShelfFolders,
     snoozedShelfFolders,
     settledShelfFolders,
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
@@ -942,6 +994,7 @@ function useSidebarThreads(input: {
     },
     shelfListedSettledThreads,
     shelfListedWaitingOnThreads,
+    shelfListedScheduledThreads,
     shelfListedSnoozedThreads,
     shelfListedWorkingThreads,
     orderedThreadKeys: orderedThreads.map(threadShellKey),
@@ -949,6 +1002,7 @@ function useSidebarThreads(input: {
     settledThreadKeys: new Set(settledThreads.map(threadShellKey)),
     workingThreadKeys: new Set(workingThreads.map(threadShellKey)),
     waitingOnThreadKeys: new Set(waitingOnThreads.map(threadShellKey)),
+    scheduledThreadKeys: new Set(scheduledThreads.map(threadShellKey)),
     snoozedThreadKeys: new Set(snoozedThreads.map(threadShellKey)),
     sectionByThreadKey,
     pinnedKeys: pinnedThreads.map(threadShellKey),
@@ -974,6 +1028,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     serverConfigs,
     optimisticDrop,
     workingShelfEnabled,
+    scheduledShelfEnabled,
+    scheduledTaskByThreadKey,
     oldestFirst,
     sortActiveBySend,
   } = input;
@@ -997,6 +1053,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
       : active;
   const snoozed: EnvironmentThreadShell[] = [];
   const waitingOn: EnvironmentThreadShell[] = [];
+  const scheduled: EnvironmentThreadShell[] = [];
   const settled: EnvironmentThreadShell[] = [];
   const { draggableThreadKeys, activeReorderableThreadKeys } = resolveSidebarReorderableThreadKeys({
     threads: visible,
@@ -1006,7 +1063,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
   for (const thread of visible) {
     const serverConfig = serverConfigs.get(thread.environmentId);
     const configLoaded = serverConfig !== undefined;
-    const supportsWaitingOn = serverConfig?.environment.capabilities.threadWaitingOn === true;
+    const supportsWaitingOn = serverConfig?.environment?.capabilities?.threadWaitingOn === true;
     const threadKey = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
     if (optimisticDrop?.key === threadKey) {
       const projected = applySidebarThreadDrop(
@@ -1038,21 +1095,29 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
         })(),
       );
     } else {
+      const boundScheduled = scheduledTaskByThreadKey.get(threadKey);
+      const isScheduledCandidate =
+        scheduledShelfEnabled &&
+        boundScheduled !== undefined &&
+        !isScheduledThreadNeedingAttention(thread);
       const section = resolveSidebarThreadSection({
         snoozed: configLoaded && effectiveSnoozed(thread, { now: preciseNow }),
+        scheduled: isScheduledCandidate,
         waitingOn: supportsWaitingOn && effectiveWaitingOn(thread),
         settled: configLoaded && thread.settledOverride === "settled",
         pinned: thread.pinnedAt != null,
       });
       (section === "snoozed"
         ? snoozed
-        : section === "waiting-on"
-          ? waitingOn
-          : section === "settled"
-            ? settled
-            : section === "pinned"
-              ? pinned
-              : inbox(thread)
+        : section === "scheduled"
+          ? scheduled
+          : section === "waiting-on"
+            ? waitingOn
+            : section === "settled"
+              ? settled
+              : section === "pinned"
+                ? pinned
+                : inbox(thread)
       ).push(thread);
     }
   }
@@ -1088,6 +1153,15 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
           }),
     workingThreads: sortWorkingThreadsBySend(working),
     waitingOnThreads: sortWaitingOnThreads(waitingOn),
+    scheduledThreads: scheduled.toSorted((left, right) => {
+      const leftTask = scheduledTaskByThreadKey.get(threadShellKey(left))?.task;
+      const rightTask = scheduledTaskByThreadKey.get(threadShellKey(right))?.task;
+      if (leftTask && rightTask) {
+        const cmp = compareScheduledTasksSoonest(leftTask, rightTask);
+        if (cmp !== 0) return cmp;
+      }
+      return left.id.localeCompare(right.id);
+    }),
     snoozedThreads: snoozed.toSorted(
       (left, right) =>
         firstValidTimestampMs(left.snoozedUntil ?? null) -
@@ -1442,6 +1516,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const [threadSearchQuery, setThreadSearchQuery] = useState("");
   const [searchHighlightKey, setSearchHighlightKey] = useState<string | null>(null);
   const connectedEnvironmentIds = useConnectedEnvironmentIds();
+  const { entries: connectedScheduledTasks } = useConnectedScheduledTasks(connectedEnvironmentIds);
+  const scheduledTaskByThreadKey = new Map<
+    string,
+    { readonly task: ScheduledTask; readonly timeZone: string | undefined }
+  >();
+  for (const entry of connectedScheduledTasks) {
+    if (!entry.task.enabled || entry.task.threadId === null) continue;
+    const key = scopedThreadKey(scopeThreadRef(entry.environmentId, entry.task.threadId));
+    const existing = scheduledTaskByThreadKey.get(key);
+    if (!existing || compareScheduledTasksSoonest(entry.task, existing.task) < 0) {
+      scheduledTaskByThreadKey.set(key, { task: entry.task, timeZone: entry.timeZone });
+    }
+  }
   const projectsRef = useRef(projects);
   const serverConfigsRef = useRef(serverConfigs);
   const connectedEnvironmentIdsRef = useRef(connectedEnvironmentIds);
@@ -1928,6 +2015,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const {
     workingShelfEnabled,
+    scheduledShelfEnabled,
     triageCounts,
     pinnedThreads,
     draggableThreadKeys,
@@ -1935,6 +2023,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     activeThreads,
     workingThreads,
     waitingOnThreads,
+    scheduledThreads,
     snoozedThreads,
     settledThreads,
     snoozeNow,
@@ -1950,12 +2039,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleSnoozedShelf,
     waitingOnShelfExpanded,
     toggleWaitingOnShelf,
+    scheduledShelfExpanded,
+    toggleScheduledShelf,
     workingShelfExpanded,
     toggleWorkingShelf,
     projectFolders,
     statusGroups,
     workingShelfFolders,
     waitingOnShelfFolders,
+    scheduledShelfFolders,
     snoozedShelfFolders,
     settledShelfFolders,
     toggleProjectFolder,
@@ -1963,6 +2055,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleShelfProjectFolder,
     shelfListedSettledThreads,
     shelfListedWaitingOnThreads,
+    shelfListedScheduledThreads,
     shelfListedSnoozedThreads,
     shelfListedWorkingThreads,
     orderedThreadKeys,
@@ -1970,6 +2063,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledThreadKeys,
     workingThreadKeys,
     waitingOnThreadKeys,
+    scheduledThreadKeys,
     snoozedThreadKeys,
     sectionByThreadKey,
     pinnedKeys,
@@ -1989,6 +2083,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     connectedEnvironmentIds,
     optimisticDrop,
     threads: listedThreadsWithPendingTags,
+    scheduledTaskByThreadKey,
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
@@ -2049,6 +2144,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (remote.workingShelfEnabled !== undefined) {
       void updateClientSettings({ sidebarWorkingShelfEnabled: remote.workingShelfEnabled });
     }
+    if (remote.scheduledShelfEnabled !== undefined) {
+      void updateClientSettings({ sidebarScheduledShelfEnabled: remote.scheduledShelfEnabled });
+    }
     if (remote.oldestFirst !== undefined) {
       setSidebarOldestFirst(remote.oldestFirst);
     }
@@ -2067,6 +2165,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       readonly urgencyOrder?: boolean;
       readonly autoCollapseDone?: boolean;
       readonly workingShelfEnabled?: boolean;
+      readonly scheduledShelfEnabled?: boolean;
       readonly oldestFirst?: boolean;
     }) => {
       const updatedAt = new Date().toISOString();
@@ -2122,6 +2221,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     for (const [shelf, shelfFolders] of [
       ["working", workingShelfFolders],
       ["waiting-on", waitingOnShelfFolders],
+      ["scheduled", scheduledShelfFolders],
       ["snoozed", snoozedShelfFolders],
       ["settled", settledShelfFolders],
     ] as const) {
@@ -2299,6 +2399,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const settledThreadKeysRef = useRef(settledThreadKeys);
   const workingThreadKeysRef = useRef(workingThreadKeys);
   const waitingOnThreadKeysRef = useRef(waitingOnThreadKeys);
+  const scheduledThreadKeysRef = useRef(scheduledThreadKeys);
   const snoozedThreadKeysRef = useRef(snoozedThreadKeys);
 
   const { draftIds, routeDraftComposer } = useSidebarDrafts(
@@ -2582,6 +2683,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const settledKeys = settledThreadKeysRef.current;
     const workingKeys = workingThreadKeysRef.current;
     const waitingOnKeys = waitingOnThreadKeysRef.current;
+    const scheduledKeys = scheduledThreadKeysRef.current;
     const snoozedKeys = snoozedThreadKeysRef.current;
     const currentIndex = orderedKeys.indexOf(threadKey);
     const nextCardKey =
@@ -2592,6 +2694,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               !settledKeys.has(key) &&
               !workingKeys.has(key) &&
               !waitingOnKeys.has(key) &&
+              !scheduledKeys.has(key) &&
               !snoozedKeys.has(key) &&
               !coParkingKeys?.has(key),
           ) ?? null);
@@ -2940,6 +3043,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledThreadKeysRef.current = settledThreadKeys;
     workingThreadKeysRef.current = workingThreadKeys;
     waitingOnThreadKeysRef.current = waitingOnThreadKeys;
+    scheduledThreadKeysRef.current = scheduledThreadKeys;
     snoozedThreadKeysRef.current = snoozedThreadKeys;
     sectionByThreadKeyRef.current = sectionByThreadKey;
     projectFoldersRef.current = projectFolders;
@@ -3108,6 +3212,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         activeThreads.length +
         workingThreads.length +
         waitingOnThreads.length +
+        scheduledThreads.length +
         snoozedThreads.length +
         settledCount ===
         0
@@ -3128,6 +3233,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (showsWaitingOnShelfHeader) {
       items.push({ kind: "marker", marker: "waiting-on-header" });
       items.push(...rowsOf(shelfListedWaitingOnThreads, "waiting-on"));
+    }
+    if (scheduledThreads.length > 0) {
+      items.push({ kind: "marker", marker: "scheduled-header" });
+      items.push(...rowsOf(shelfListedScheduledThreads, "scheduled"));
     }
     if (snoozedThreads.length > 0) {
       items.push({ kind: "marker", marker: "snoozed-header" });
@@ -3177,6 +3286,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     statusGroups?.map((bucket) => `${bucket.key}:${bucket.threads.length}`).join("\n") ?? "",
     serializeShelfFolders(workingShelfFolders),
     serializeShelfFolders(waitingOnShelfFolders),
+    serializeShelfFolders(scheduledShelfFolders),
     serializeShelfFolders(snoozedShelfFolders),
     serializeShelfFolders(settledShelfFolders),
     visibleDraftSessionCount,
@@ -3189,6 +3299,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const shelfExpansionKey = [
     workingShelfExpanded,
     waitingOnShelfExpanded,
+    scheduledShelfExpanded,
     snoozedShelfExpanded,
     settledShelfExpanded,
   ].join(":");
@@ -3226,6 +3337,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         waitingOnThreads,
         activeThreads,
         workingShelfEnabled,
+        scheduledShelfEnabled,
+        scheduledTaskByThreadKey,
         oldestFirst: sidebarOldestFirst,
       });
   const sidebarSortingStrategy = createSidebarSortingStrategy({
@@ -3236,6 +3349,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     waitingOnOrder: draggedWaitingOnOrder,
     waitingOnExpanded: waitingOnShelfExpanded,
     waitingOnThreadCount: waitingOnThreads.length,
+    scheduledThreadCount: scheduledThreads.length,
     ...(draggedActiveOrder === undefined ? {} : { activeOrder: draggedActiveOrder }),
     settledExpanded: settledShelfExpanded,
     settledVisibleCount,
@@ -4723,6 +4837,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   autoCollapseDone={sidebarAutoCollapseDone}
                   multilineRows={folderRowsMultiline}
                   workingShelfEnabled={workingShelfEnabled}
+                  scheduledShelfEnabled={scheduledShelfEnabled}
                   oldestFirst={sidebarOldestFirst}
                   onModeChange={handleGroupModeChange}
                   onUrgencyOrderChange={(enabled) => {
@@ -4740,6 +4855,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   onWorkingShelfEnabledChange={(enabled) => {
                     void updateClientSettings({ sidebarWorkingShelfEnabled: enabled });
                     publishSidebarQueuePreferences({ workingShelfEnabled: enabled });
+                  }}
+                  onScheduledShelfEnabledChange={(enabled) => {
+                    void updateClientSettings({ sidebarScheduledShelfEnabled: enabled });
+                    publishSidebarQueuePreferences({ scheduledShelfEnabled: enabled });
                   }}
                   onOldestFirstChange={(enabled) => {
                     setSidebarOldestFirst(enabled);
@@ -5219,8 +5338,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           (section === "active" || section === "working") &&
                           hasMovableProjects &&
                           isScratchThread(thread, scratchProjectKeys) &&
-                          serverConfigs.get(thread.environmentId)?.environment.capabilities
-                            .threadProjectMove === true;
+                          serverConfigs.get(thread.environmentId)?.environment?.capabilities
+                            ?.threadProjectMove === true;
+                        const scheduledMeta =
+                          section === "scheduled"
+                            ? scheduledTaskByThreadKey.get(threadKey)
+                            : undefined;
+                        const scheduledLabel = scheduledMeta
+                          ? formatCompactScheduleBadge(
+                              scheduledMeta.task.schedule,
+                              timestampFormat,
+                              scheduledMeta.timeZone,
+                              m,
+                            )
+                          : null;
                         return (
                           <SortableThreadRow
                             key={threadKey}
@@ -5237,6 +5368,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               groupRow ??
                               (section === "working" ||
                               section === "waiting-on" ||
+                              section === "scheduled" ||
                               section === "snoozed" ||
                               section === "settled"
                                 ? `shelf:${section}`
@@ -5257,8 +5389,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             }
                             settlementSupported={serverConfigs.has(thread.environmentId)}
                             waitingOnSupported={
-                              serverConfigs.get(thread.environmentId)?.environment.capabilities
-                                .threadWaitingOn === true
+                              serverConfigs.get(thread.environmentId)?.environment?.capabilities
+                                ?.threadWaitingOn === true
                             }
                             snoozeSupported={serverConfigs.has(thread.environmentId)}
                             pinningSupported={serverConfigs.has(thread.environmentId)}
@@ -5283,6 +5415,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   )
                                 : null
                             }
+                            scheduledLabel={scheduledLabel}
+                            scheduledIsWebhook={scheduledMeta?.task.schedule.type === "webhook"}
                             wokeAt={threadWokeAt(thread, { now: snoozeNow })}
                             isActive={routeRowThreadKey === threadKey}
                             revealRef={
@@ -5428,6 +5562,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           if (
                             (item.section === "working" && workingShelfFolders !== null) ||
                             (item.section === "waiting-on" && waitingOnShelfFolders !== null) ||
+                            (item.section === "scheduled" && scheduledShelfFolders !== null) ||
                             (item.section === "snoozed" && snoozedShelfFolders !== null) ||
                             (item.section === "settled" && settledShelfFolders !== null)
                           ) {
@@ -5649,6 +5784,51 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               pushShelfProjectFolders("waiting-on", waitingOnShelfFolders);
                             }
                             break;
+                          case "scheduled-header":
+                            items.push(
+                              <SidebarSectionHeader
+                                key="scheduled-shelf-header"
+                                marker="scheduled-header"
+                                className={cn(
+                                  workingThreads.length === 0 &&
+                                    !showsWaitingOnShelfHeader &&
+                                    "mt-auto",
+                                )}
+                                label={gt("Scheduled", { $context: "sidebar section" })}
+                                count={scheduledThreads.length}
+                                toggle={{
+                                  expanded: scheduledShelfExpanded,
+                                  onToggle: toggleScheduledShelf,
+                                }}
+                                action={
+                                  <Tooltip>
+                                    <TooltipTrigger
+                                      render={
+                                        <button
+                                          type="button"
+                                          data-testid="sidebar-scheduled-shelf-open"
+                                          aria-label={gt("Open Scheduled/Automations")}
+                                          onClick={() => {
+                                            if (isMobile) setOpenMobile(false);
+                                            void router.navigate({ to: "/scheduled" });
+                                          }}
+                                          className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                                        />
+                                      }
+                                    >
+                                      <CalendarIcon aria-hidden className="size-3.5" />
+                                    </TooltipTrigger>
+                                    <TooltipPopup side="top">
+                                      <T>Scheduled/Automations</T>
+                                    </TooltipPopup>
+                                  </Tooltip>
+                                }
+                              />,
+                            );
+                            if (scheduledShelfFolders !== null) {
+                              pushShelfProjectFolders("scheduled", scheduledShelfFolders);
+                            }
+                            break;
                           case "snoozed-header":
                             items.push(
                               <SidebarSectionHeader
@@ -5657,6 +5837,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 className={cn(
                                   workingThreads.length === 0 &&
                                     !showsWaitingOnShelfHeader &&
+                                    scheduledThreads.length === 0 &&
                                     "mt-auto",
                                 )}
                                 label={gt("Snoozed", { $context: "sidebar section" })}
@@ -5677,7 +5858,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 key="settled-shelf-header"
                                 marker="settled-header"
                                 className={cn(
-                                  workingThreads.length + snoozedThreads.length === 0 &&
+                                  workingThreads.length +
+                                    scheduledThreads.length +
+                                    snoozedThreads.length ===
+                                    0 &&
                                     !showsWaitingOnShelfHeader &&
                                     "mt-auto",
                                 )}

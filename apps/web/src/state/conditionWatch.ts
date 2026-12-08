@@ -1,5 +1,6 @@
 import type {
   ConditionWatchCreateInput,
+  ConditionWatchListResult,
   ConditionWatchResult,
   ConditionWatchThreadInput,
 } from "@t3tools/contracts";
@@ -16,8 +17,25 @@ const CONDITION_WATCH_TIMEOUT_MS = 20_000;
 
 /** null when the server has no condition watches (upstream T3 Code, or an older Browne). */
 export type ConditionWatchQueryState = ConditionWatchResult | null;
+export type ConditionWatchListQueryState = ConditionWatchListResult | null;
 
 export const conditionWatchEnvironment = {
+  list: createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
+    label: "condition-watch:list",
+    staleTimeMs: 15_000,
+    idleTtlMs: 60_000,
+    execute: (_input: Record<string, never>) =>
+      executeConnectedEnvironmentHttpRequest({
+        group: "conditionWatch",
+        method: "GET",
+        url: (urls) => urls.list(),
+        timeoutMs: CONDITION_WATCH_TIMEOUT_MS,
+        request: ({ client, headers }) => client.list({ headers }),
+      }).pipe(
+        Effect.map((data): ConditionWatchListQueryState => data),
+        Effect.orElseSucceed((): ConditionWatchListQueryState => null),
+      ),
+  }),
   get: createEnvironmentQueryAtomFamily(connectionAtomRuntime, {
     label: "condition-watch:get",
     staleTimeMs: 15_000,

@@ -12,7 +12,9 @@ import {
   ProjectId,
   ProviderInstanceId,
   type ScopedThreadRef,
+  ScheduledTaskId,
   ThreadId,
+  type ScheduledTask,
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -28,6 +30,7 @@ import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { readLocalApi } from "../localApi";
 import { useProjects, useQuietThreadShells, useServerConfigs } from "../state/entities";
 import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../state/environments";
+import { useConnectedScheduledTasks } from "../state/scheduledTasks";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useUiStateStore } from "../uiStateStore";
@@ -43,6 +46,7 @@ vi.mock("../hooks/useNowMinute", { spy: true });
 vi.mock("../hooks/useThreadActions", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
 vi.mock("../localApi", { spy: true });
+vi.mock("../state/scheduledTasks", { spy: true });
 vi.mock("../state/session", { spy: true });
 vi.mock("../state/use-atom-command", { spy: true });
 vi.mock("../commandPaletteBus", () => ({
@@ -112,6 +116,12 @@ function setupSidebarMocks(
   vi.mocked(useNowMinute).mockReturnValue("2026-03-10T12:00");
   vi.mocked(usePrimaryEnvironmentId).mockReturnValue(ENV);
   vi.mocked(useConnectedEnvironmentIds).mockReturnValue([ENV]);
+  vi.mocked(useConnectedScheduledTasks).mockReturnValue({
+    entries: [],
+    tasksByEnvironment: new Map(),
+    timeZoneByEnvironment: new Map(),
+    isLoading: false,
+  });
   vi.mocked(useProjects).mockReturnValue(projects);
   vi.mocked(useQuietThreadShells).mockReturnValue(threads);
   vi.mocked(readEnvironmentScope).mockReturnValue(true);
@@ -1212,5 +1222,107 @@ describe("sidebar project folder snooze and wake", () => {
     await expect
       .element(page.getByRole("menuitemcheckbox", { name: /Oldest first/ }))
       .toBeVisible();
+  });
+
+  it("separates enabled scheduled-task threads into the Scheduled shelf and escalates attention-needed runs to the main inbox", async () => {
+    using stack = new DisposableStack();
+    const fleet = makeProject("fleet", "Fleet Architecture");
+
+    const regularThread = makeThreadFixture({
+      environmentId: ENV,
+      id: ThreadId.make("t-regular"),
+      projectId: fleet.id,
+      title: "Interactive Refactor",
+      createdAt: "2026-03-10T09:00:00.000Z",
+      updatedAt: "2026-03-10T09:00:00.000Z",
+    });
+    const calmScheduledThread = makeThreadFixture({
+      environmentId: ENV,
+      id: ThreadId.make("t-sched-calm"),
+      projectId: fleet.id,
+      title: "Calm Nightly Audit",
+      createdAt: "2026-03-10T08:00:00.000Z",
+      updatedAt: "2026-03-10T08:00:00.000Z",
+    });
+    const approvalScheduledThread = makeThreadFixture({
+      environmentId: ENV,
+      id: ThreadId.make("t-sched-approval"),
+      projectId: fleet.id,
+      title: "Escalated Scheduled Run",
+      createdAt: "2026-03-10T08:30:00.000Z",
+      updatedAt: "2026-03-10T08:30:00.000Z",
+      hasPendingApprovals: true,
+    });
+
+    setupSidebarMocks(
+      stack,
+      [fleet],
+      [regularThread, calmScheduledThread, approvalScheduledThread],
+      regularThread,
+    );
+
+    const calmTask: ScheduledTask = {
+      id: ScheduledTaskId.make("task-calm"),
+      title: "Nightly Audit",
+      prompt: "Audit repo",
+      enabled: true,
+      schedule: { type: "fixed_time", timeOfDay: "09:00" },
+      projectId: fleet.id,
+      threadId: calmScheduledThread.id,
+      threadMode: "fresh_session",
+      workspaceStrategy: { type: "root" },
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "user",
+      creationSource: "web",
+      createdAt: "2026-03-01T00:00:00.000Z",
+      updatedAt: "2026-03-10T00:00:00.000Z",
+      nextRunAt: "2026-03-10T14:00:00.000Z",
+      lastRunAt: "2026-03-09T14:00:00.000Z",
+      lastRunStatus: "succeeded",
+      lastRunError: null,
+      runCount: 4,
+    };
+    const escalatedTask: ScheduledTask = {
+      ...calmTask,
+      id: ScheduledTaskId.make("task-escalated"),
+      title: "Deploy Checker",
+      threadId: approvalScheduledThread.id,
+    };
+
+    vi.mocked(useConnectedScheduledTasks).mockReturnValue({
+      entries: [
+        { environmentId: ENV, task: calmTask, timeZone: "America/New_York" },
+        { environmentId: ENV, task: escalatedTask, timeZone: "America/New_York" },
+      ],
+      tasksByEnvironment: new Map([[ENV, [calmTask, escalatedTask]]]),
+      timeZoneByEnvironment: new Map([[ENV, "America/New_York"]]),
+      isLoading: false,
+    });
+
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarScheduledShelfEnabled: true,
+    });
+    useUiStateStore.getState().setSidebarGroupMode("flat");
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+      { router: `/local/${regularThread.id}` },
+    );
+
+    // Main inbox shows interactive + escalated thread; calm scheduled thread is on Scheduled shelf.
+    await expect.element(screen.getByText("Interactive Refactor")).toBeVisible();
+    await expect.element(screen.getByText("Escalated Scheduled Run")).toBeVisible();
+    expect(screen.container.textContent).not.toContain("Calm Nightly Audit");
+
+    // Expand Scheduled shelf and confirm calm scheduled thread appears there.
+    const scheduledHeader = screen.getByRole("button", { name: /^Scheduled/ });
+    await expect.element(scheduledHeader).toBeVisible();
+    await userEvent.click(scheduledHeader);
+    await expect.element(screen.getByText("Calm Nightly Audit")).toBeVisible();
   });
 });
