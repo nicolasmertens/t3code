@@ -36,7 +36,10 @@ import {
   canWaitOn,
   type SnoozePreset,
 } from "@t3tools/client-runtime/state/thread-settled";
-import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
+import {
+  hasUnseenSilentQuestion,
+  shouldRecedeThreadListRow,
+} from "@t3tools/client-runtime/state/thread-status";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
 import { StackActions, useNavigation } from "@react-navigation/native";
@@ -2309,6 +2312,24 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             >
               {thread.title}
             </Text>
+            {!pendingSync &&
+            !snoozedRow &&
+            !waitingOnRow &&
+            !props.searchMatch &&
+            hasUnseenSilentQuestion(thread) &&
+            thread.silentQuestionSnippet ? (
+              <Text
+                className={cn(
+                  "text-xs",
+                  selected
+                    ? selectedThreadRowColors.mutedForegroundClassName
+                    : "text-adaptive-indigo-600-300",
+                )}
+                numberOfLines={1}
+              >
+                {thread.silentQuestionSnippet}
+              </Text>
+            ) : null}
             {!inFolder && providerNameLabel ? (
               <Text
                 className={cn(

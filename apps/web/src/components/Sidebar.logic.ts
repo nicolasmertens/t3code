@@ -12,6 +12,7 @@ import {
 import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
 import {
   hasUnseenCompletion,
+  hasUnseenSilentQuestion,
   resolveThreadListRowStatus,
   resolveThreadListStatus,
   type ThreadListRowStatusInput,
@@ -871,6 +872,8 @@ type ThreadStatusInput = Pick<
   blockedOnThreadWait?: boolean | undefined;
   waitingOnAt?: string | null | undefined;
   waitingOnReason?: string | null | undefined;
+  silentQuestionSnippet?: string | null | undefined;
+  background?: boolean | undefined;
   pendingUserInputAt?: string | null | undefined;
   source?: Pick<SidebarThreadSummary["source"], "pendingRuntimeRequest"> | undefined;
 };
@@ -1218,10 +1221,7 @@ export function resolveSidebarRowStatus(
     : status;
 }
 
-export {
-  hasUnseenCompletion,
-  resolveThreadListStatus as resolveSidebarThreadStatus,
-} from "@t3tools/client-runtime/state/thread-status";
+export { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 export { sortActiveThreadsByOrderKey as sortThreadsForSidebar } from "@t3tools/client-runtime/state/thread-sort";
 export {
   sortInboxThreadsByReturn,
@@ -1285,7 +1285,11 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+  if (
+    thread.hasPendingUserInput ||
+    thread.pendingSubagentRequest === "user_input" ||
+    hasUnseenSilentQuestion(thread)
+  ) {
     return {
       label: msg("Awaiting Input"),
       colorClass: "text-indigo-600 dark:text-indigo-300/90",

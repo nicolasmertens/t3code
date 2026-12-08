@@ -7,9 +7,11 @@ import {
   OrchestratorMcpFailure,
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
+import { detectSilentStallQuestion } from "@t3tools/shared/silentStallQuestion";
 
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -417,7 +419,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
   ),
   t3_thread_organize: writesThread((input) =>
     Effect.gen(function* () {
-      const { threads, projection, caller } = yield* readThread(input.threadId);
+      const { threads, projection, caller } = yield* readThread(
+        input.threadId,
+        input.action === "settle" ? ["messages"] : [],
+      );
       if (input.action === "move_to_project") {
         if (input.projectId === undefined) {
           return yield* new OrchestratorMcpFailure({
@@ -440,9 +445,27 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       }
       const common = { commandId: yield* newCommandId(), threadId: projection.thread.id };
       if (input.action === "settle") {
-        return yield* threads
+        const settled = yield* threads
           .settleThread({ ...common, byOwnAgent: caller?.id === projection.thread.id })
           .pipe(Effect.mapError(dispatchFailure));
+        const latestAssistant = projection.messages
+          .filter((message) => message.role === "assistant")
+          .toSorted(
+            (left, right) =>
+              DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt) ||
+              right.id.localeCompare(left.id),
+          )[0];
+        const silentQuestion =
+          latestAssistant === undefined ? null : detectSilentStallQuestion(latestAssistant.text);
+        if (silentQuestion === null) {
+          return settled;
+        }
+        return {
+          ...settled,
+          hint: `The latest assistant message looks like it is waiting on the user (${
+            silentQuestion.phrase === "?" ? "it ends with a question" : `"${silentQuestion.phrase}"`
+          }). Settling hides the thread from the inbox; unsettle it or ask the user directly if they need to respond.`,
+        };
       }
       let command: OrchestrationV2Command;
       switch (input.action) {
@@ -484,6 +507,12 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           command = { ...common, type: `thread.${input.action}` };
       }
       const result = yield* threads.dispatch(command).pipe(Effect.mapError(dispatchFailure));
+      if (input.action === "wait_on" && !input.waitingOnReason?.trim()) {
+        return {
+          sequence: result.sequence,
+          hint: "Pass a short waitingOnReason (e.g. 'awaiting client reply' or 'waiting for CI') so the Waiting On shelf explains why this thread is parked.",
+        };
+      }
       return { sequence: result.sequence };
     }),
   ),

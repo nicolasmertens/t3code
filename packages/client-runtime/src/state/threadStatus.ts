@@ -33,7 +33,45 @@ export type ThreadUnseenCompletionInput = Pick<EnvironmentThreadShell, "latestRu
   readonly lastVisitedAt?: string | null | undefined;
 };
 
-export type ThreadListRowStatusInput = ThreadListStatusInput & ThreadUnseenCompletionInput;
+export type ThreadListRowStatusInput = ThreadListStatusInput &
+  ThreadUnseenCompletionInput & {
+    readonly silentQuestionSnippet?: string | null | undefined;
+    readonly waitingOnAt?: string | null | undefined;
+    readonly background?: boolean | undefined;
+  };
+
+export function hasUnseenSilentQuestion(
+  thread: Pick<
+    ThreadListRowStatusInput,
+    | "silentQuestionSnippet"
+    | "waitingOnAt"
+    | "background"
+    | "latestRun"
+    | "lastVisitedAt"
+    | "hasPendingApprovals"
+    | "hasPendingUserInput"
+    | "pendingSubagentRequest"
+  >,
+): boolean {
+  if (
+    typeof thread.silentQuestionSnippet !== "string" ||
+    thread.silentQuestionSnippet.trim().length === 0
+  ) {
+    return false;
+  }
+  if (thread.waitingOnAt != null) return false;
+  if (thread.background === true) return false;
+  if (thread.latestRun?.status !== "completed") return false;
+  if (!hasUnseenCompletion(thread)) return false;
+  if (
+    thread.hasPendingApprovals ||
+    thread.hasPendingUserInput ||
+    thread.pendingSubagentRequest != null
+  ) {
+    return false;
+  }
+  return true;
+}
 
 export function hasUnseenCompletion(thread: ThreadUnseenCompletionInput): boolean {
   const completedAt = thread.latestRun?.completedAt;
@@ -84,9 +122,10 @@ export function resolveThreadListStatus(thread: ThreadListStatusInput): ThreadLi
   return "ready";
 }
 
-/** Row status: a failure the user has already opened settles to ready, like Done. */
+/** Row status: unseen silent questions become input, and visited failures settle to ready. */
 export function resolveThreadListRowStatus(thread: ThreadListRowStatusInput): ThreadListStatus {
   const status = resolveThreadListStatus(thread);
+  if (status === "ready" && hasUnseenSilentQuestion(thread)) return "input";
   // A runtime failure without a failed run has nothing to date it, so it stays.
   if (status !== "failed" || thread.latestRun?.status !== "failed") return status;
   return hasUnseenRunFailure(thread) ? status : "ready";

@@ -64,8 +64,10 @@ import type {
 import {
   IDLE_COMPACTION_TEXT,
   idleCompactionOf,
+  isListedThreadLineage,
   isProviderNativeSubagentThread,
   isQueuedProviderThreadPlaceholder,
+  TrimmedNonEmptyString,
   OrchestrationV2AppThreadJson as OrchestrationV2AppThreadJsonSchema,
   OrchestrationV2CheckpointJson as OrchestrationV2CheckpointJsonSchema,
   OrchestrationV2CheckpointScopeJson as OrchestrationV2CheckpointScopeJsonSchema,
@@ -97,10 +99,12 @@ import {
 } from "@t3tools/contracts";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import {
+  backgroundWorkHoldsCompletion,
   deriveBlockedOnThreadWait,
   derivePendingBackgroundWork,
   deriveRunningSubagentCount,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { detectSilentStallQuestion } from "@t3tools/shared/silentStallQuestion";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -1418,6 +1422,7 @@ export type AgentAwarenessThread = ProjectThreadAwarenessV2Input["thread"] &
     | "snoozedUntil"
     | "snoozedAt"
     | "waitingOnAt"
+    | "silentQuestionSnippet"
     | "pendingGuestMessageCount"
     | "activeRunId"
     | "latestRunId"
@@ -1456,6 +1461,7 @@ type ShellThreadRow = {
   readonly latest_user_message_at: string | null;
   readonly latest_user_authored_message_at: string | null;
   readonly has_actionable_proposed_plan: number;
+  readonly latest_completed_assistant_text: string | null;
 };
 
 type ShellRunRow = {
@@ -2023,6 +2029,32 @@ function secretRequestAsPendingInput(
  * until the user writes in the thread again or a later run completes, either of
  * which moves past it. The shell SQL checks the later run in its link queries.
  */
+function resolveSilentQuestionSnippet(input: {
+  readonly lineage: OrchestrationV2ThreadShell["lineage"];
+  readonly latestRunStatus: OrchestrationV2ShellThreadStatus;
+  readonly activeRunId: RunId | null;
+  readonly activityRunStatus: ShellActivityRunStatus | null;
+  readonly latestRunStopRequested: boolean;
+  readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
+  readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
+  readonly latestCompletedAssistantText: string | null;
+}): (typeof TrimmedNonEmptyString)["Type"] | null {
+  if (
+    !isListedThreadLineage(input.lineage) ||
+    input.latestRunStatus !== "completed" ||
+    input.activeRunId !== null ||
+    input.activityRunStatus !== null ||
+    input.latestRunStopRequested ||
+    input.pendingRuntimeRequest !== null ||
+    backgroundWorkHoldsCompletion(input.pendingBackgroundTasks ?? []) ||
+    typeof input.latestCompletedAssistantText !== "string"
+  ) {
+    return null;
+  }
+  const match = detectSilentStallQuestion(input.latestCompletedAssistantText);
+  return match === null ? null : TrimmedNonEmptyString.make(match.snippet);
+}
+
 const waitsOnUser = (
   item: OrchestrationV2TurnItem,
   liveRunIds: ReadonlySet<RunId>,
@@ -2134,6 +2166,34 @@ export function threadShellFromProjection(
     activeProviderThreadId: projection.thread.activeProviderThreadId,
     runs,
   });
+  const latestRunStopRequested =
+    latestRun != null &&
+    projection.turnItems.some(
+      (item) =>
+        item.runId === latestRun.id &&
+        item.type === "run_interrupt_request" &&
+        item.status !== "cancelled",
+    );
+  const latestCompletedAssistantText =
+    latestRun != null && latestRun.status === "completed" && activeRun === null
+      ? (projection.messages
+          .filter((message) => message.runId === latestRun.id && message.role === "assistant")
+          .toSorted(
+            (left, right) =>
+              DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt) ||
+              right.id.localeCompare(left.id),
+          )[0]?.text ?? null)
+      : null;
+  const silentQuestionSnippet = resolveSilentQuestionSnippet({
+    lineage: projection.thread.lineage,
+    latestRunStatus: latestRun?.status ?? "idle",
+    activeRunId: activeRun?.id ?? null,
+    activityRunStatus: activityRun?.status ?? null,
+    latestRunStopRequested,
+    pendingRuntimeRequest,
+    pendingBackgroundTasks,
+    latestCompletedAssistantText,
+  });
   return {
     createdBy: projection.thread.createdBy,
     creationSource: projection.thread.creationSource,
@@ -2180,14 +2240,7 @@ export function threadShellFromProjection(
     latestRunRequestedAt: latestRun?.requestedAt ?? null,
     latestRunStartedAt: latestRun?.startedAt ?? null,
     latestRunCompletedAt: latestRun?.completedAt ?? null,
-    latestRunStopRequested:
-      latestRun != null &&
-      projection.turnItems.some(
-        (item) =>
-          item.runId === latestRun.id &&
-          item.type === "run_interrupt_request" &&
-          item.status !== "cancelled",
-      ),
+    latestRunStopRequested,
     latestRunBackgroundWake:
       latestRun != null && isBackgroundWakeRunForShell(latestRun, projection),
     activeRunId: activeRun?.id ?? null,
@@ -2210,6 +2263,7 @@ export function threadShellFromProjection(
     hasActionableProposedPlan: projection.plans.some(
       (plan) => plan.kind === "proposed_plan" && plan.status === "active",
     ),
+    ...(silentQuestionSnippet === null ? {} : { silentQuestionSnippet }),
     pendingBackgroundTasks: [...pendingBackgroundTasks],
     ...(runningSubagentCount > 0 || pendingBackgroundTasks.some((task) => task.kind === "subagent")
       ? { runningSubagentCount }
@@ -2349,6 +2403,7 @@ type ShellThreadState = {
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
+  readonly silentQuestionSnippet: (typeof TrimmedNonEmptyString)["Type"] | null;
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   readonly runningSubagentCount: number;
   readonly providerInstanceHistory: OrchestrationV2ThreadShell["providerInstanceHistory"];
@@ -2535,6 +2590,9 @@ function shellFromState(input: {
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
+    ...(input.state.silentQuestionSnippet === null
+      ? {}
+      : { silentQuestionSnippet: input.state.silentQuestionSnippet }),
     pendingBackgroundTasks: input.state.pendingBackgroundTasks,
     ...(input.state.runningSubagentCount > 0 ||
     (input.state.pendingBackgroundTasks?.some((task) => task.kind === "subagent") ?? false)
@@ -10634,7 +10692,17 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 WHERE plan.thread_id = t.thread_id
                   AND plan.kind = 'proposed_plan'
                   AND plan.status = 'active'
-              ) AS has_actionable_proposed_plan
+              ) AS has_actionable_proposed_plan,
+              (
+                SELECT json_extract(m.payload_json, '$.text')
+                FROM orchestration_v2_projection_messages m
+                WHERE presented.status = 'completed'
+                  AND active.run_id IS NULL
+                  AND m.run_id = presented.run_id
+                  AND m.role = 'assistant'
+                ORDER BY m.updated_at DESC, m.message_id DESC
+                LIMIT 1
+              ) AS latest_completed_assistant_text
             FROM orchestration_v2_projection_threads t
             LEFT JOIN orchestration_v2_projection_runs active ON active.run_id = (
               SELECT r.run_id
@@ -11390,6 +11458,24 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           turnItems: pendingTurnItems.filter((item) => item.owedDelivery !== true),
           activeProviderThreadId: thread.activeProviderThreadId,
         });
+        const activeRunId = row.active_run_id === null ? null : RunId.make(row.active_run_id);
+        const activityRunStatus =
+          row.activity_run_status === "preparing" ||
+          row.activity_run_status === "starting" ||
+          row.activity_run_status === "running" ||
+          row.activity_run_status === "waiting"
+            ? row.activity_run_status
+            : null;
+        const silentQuestionSnippet = resolveSilentQuestionSnippet({
+          lineage: thread.lineage,
+          latestRunStatus,
+          activeRunId,
+          activityRunStatus,
+          latestRunStopRequested,
+          pendingRuntimeRequest,
+          pendingBackgroundTasks,
+          latestCompletedAssistantText: row.latest_completed_assistant_text,
+        });
         return {
           thread,
           latestRunId,
@@ -11399,7 +11485,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           latestRunCompletedAt,
           latestRunStopRequested,
           latestRunBackgroundWake,
-          activeRunId: row.active_run_id === null ? null : RunId.make(row.active_run_id),
+          activeRunId,
           blockedOnThreadWait: deriveBlockedOnThreadWait({
             activeRun:
               row.active_run_id === null || row.active_run_status !== "running"
@@ -11411,13 +11497,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             row.activity_run_started_at === null
               ? null
               : DateTime.makeUnsafe(row.activity_run_started_at),
-          activityRunStatus:
-            row.activity_run_status === "preparing" ||
-            row.activity_run_status === "starting" ||
-            row.activity_run_status === "running" ||
-            row.activity_run_status === "waiting"
-              ? row.activity_run_status
-              : null,
+          activityRunStatus,
           ...threadErrorSummary(
             terminalFailureItem?.type === "error" ? terminalFailureItem.failure : null,
             row.last_error,
@@ -11429,6 +11509,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               : DateTime.makeUnsafe(row.latest_user_message_at),
           latestUserAuthoredMessageAt,
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
+          silentQuestionSnippet,
           pendingBackgroundTasks,
           runningSubagentCount,
           providerInstanceHistory: providerInstanceHistoryForShell({
@@ -11786,6 +11867,9 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               activeRunId: state.activeRunId,
               latestRunId: state.latestRunId,
               hasActionableProposedPlan: state.hasActionableProposedPlan,
+              ...(state.silentQuestionSnippet === null
+                ? {}
+                : { silentQuestionSnippet: state.silentQuestionSnippet }),
               title: state.thread.title,
               lineage: state.thread.lineage,
               ...(state.thread.delegatedFrom == null

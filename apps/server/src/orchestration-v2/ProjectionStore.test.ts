@@ -15387,4 +15387,324 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         assert.isFalse(selExpandedIds.has(String(selSignoff.itemId)));
       }),
   );
+
+  it.effect(
+    "projects silentQuestionSnippet across SQL, memory, and awareness shells only when idle and unblocked",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        const projectId = ProjectId.make("project:silent-stall");
+        const now = DateTime.makeUnsafe("2026-10-01T12:00:00.000Z");
+        let seq = 0;
+        const nextEvent = () => EventId.make(`event:silent-stall:${++seq}`);
+
+        const setupThread = (
+          threadId: ThreadId,
+          lineage: {
+            readonly parentThreadId: ThreadId | null;
+            readonly relationshipToParent: "subagent" | null;
+            readonly rootThreadId: ThreadId;
+            readonly sideChat?: true;
+          },
+          assistantText: string,
+          runStatus: "completed" | "running" = "completed",
+        ) =>
+          Effect.gen(function* () {
+            const runId = RunId.make(`run:${threadId}:1`);
+            const nodeId = NodeId.make(`node:${threadId}:1`);
+            const userMsgId = MessageId.make(`msg:${threadId}:u1`);
+            const assistantMsgId = MessageId.make(`msg:${threadId}:a1`);
+            yield* store.apply({
+              id: nextEvent(),
+              type: "thread.created",
+              threadId,
+              occurredAt: now,
+              payload: {
+                createdBy: "user",
+                creationSource: "web",
+                id: threadId,
+                projectId,
+                title: threadId,
+                providerInstanceId,
+                modelSelection,
+                runtimeMode: "full-access",
+                interactionMode: "default",
+                branch: null,
+                worktreePath: null,
+                activeProviderThreadId: null,
+                lineage,
+                forkedFrom: null,
+                createdAt: now,
+                updatedAt: now,
+                archivedAt: null,
+                settledOverride: null,
+                settledAt: null,
+                lastVisitedAt: null,
+                deletedAt: null,
+              },
+            });
+            yield* store.apply({
+              id: nextEvent(),
+              type: "message.updated",
+              threadId,
+              runId,
+              nodeId,
+              driver,
+              providerInstanceId,
+              occurredAt: now,
+              payload: {
+                id: userMsgId,
+                threadId,
+                runId,
+                nodeId,
+                role: "user",
+                text: "Check status",
+                attachments: [],
+                streaming: false,
+                createdBy: "user",
+                creationSource: "web",
+                createdAt: now,
+                updatedAt: now,
+              },
+            });
+            yield* store.apply({
+              id: nextEvent(),
+              type: "run.created",
+              threadId,
+              runId,
+              nodeId,
+              driver,
+              providerInstanceId,
+              occurredAt: now,
+              payload: {
+                id: runId,
+                threadId,
+                ordinal: 1,
+                providerInstanceId,
+                modelSelection,
+                providerThreadId: null,
+                userMessageId: userMsgId,
+                rootNodeId: nodeId,
+                activeAttemptId: null,
+                status: runStatus,
+                requestedAt: now,
+                startedAt: now,
+                completedAt: runStatus === "completed" ? now : null,
+                checkpointId: null,
+                contextHandoffId: null,
+              },
+            });
+            yield* store.apply({
+              id: nextEvent(),
+              type: "message.updated",
+              threadId,
+              runId,
+              nodeId,
+              driver,
+              providerInstanceId,
+              occurredAt: now,
+              payload: {
+                id: assistantMsgId,
+                threadId,
+                runId,
+                nodeId,
+                role: "assistant",
+                text: assistantText,
+                attachments: [],
+                streaming: false,
+                createdBy: "agent",
+                creationSource: "web",
+                createdAt: now,
+                updatedAt: now,
+              },
+            });
+            return { runId, nodeId };
+          });
+
+        const questionThread = ThreadId.make("thread:silent-stall:question");
+        const { runId: questionRunId, nodeId: questionNodeId } = yield* setupThread(
+          questionThread,
+          { parentThreadId: null, relationshipToParent: null, rootThreadId: questionThread },
+          "All 14 checks passed. Want me to deploy to staging?",
+        );
+
+        const statementThread = ThreadId.make("thread:silent-stall:statement");
+        yield* setupThread(
+          statementThread,
+          { parentThreadId: null, relationshipToParent: null, rootThreadId: statementThread },
+          "All 14 checks passed and staging is deployed.",
+        );
+
+        const subagentThread = ThreadId.make("thread:silent-stall:subagent");
+        yield* setupThread(
+          subagentThread,
+          {
+            parentThreadId: questionThread,
+            relationshipToParent: "subagent",
+            rootThreadId: questionThread,
+          },
+          "Should I proceed?",
+        );
+
+        const sideChatThread = ThreadId.make("thread:silent-stall:sidechat");
+        yield* setupThread(
+          sideChatThread,
+          {
+            parentThreadId: questionThread,
+            relationshipToParent: null,
+            rootThreadId: questionThread,
+            sideChat: true,
+          },
+          "Should I proceed?",
+        );
+
+        const readAll = Effect.gen(function* () {
+          const snapshot = yield* store.getShellSnapshot({ projectId });
+          const awareness = yield* store.getAgentAwarenessSnapshot(questionThread);
+          const memoryShell = ProjectionStore.threadShellFromProjection(
+            yield* store.getThreadProjection(questionThread),
+          );
+          return {
+            questionSql: snapshot.threads.find((t) => t.id === questionThread),
+            statementSql: snapshot.threads.find((t) => t.id === statementThread),
+            subagentSql: snapshot.threads.find((t) => t.id === subagentThread),
+            sideChatSql: snapshot.threads.find((t) => t.id === sideChatThread),
+            awarenessThread: awareness.threads[0],
+            memoryShell,
+          };
+        });
+
+        const initial = yield* readAll;
+        const expectedSnippet = "All 14 checks passed. Want me to deploy to staging?";
+        assert.equal(initial.questionSql?.silentQuestionSnippet, expectedSnippet);
+        assert.equal(initial.memoryShell.silentQuestionSnippet, expectedSnippet);
+        assert.equal(initial.awarenessThread?.silentQuestionSnippet, expectedSnippet);
+        assert.isUndefined(initial.statementSql?.silentQuestionSnippet);
+        assert.isUndefined(initial.subagentSql?.silentQuestionSnippet);
+        assert.isUndefined(initial.sideChatSql?.silentQuestionSnippet);
+
+        // Pending runtime request clears silentQuestionSnippet.
+        const reqId = RuntimeRequestId.make("req:silent-stall:1");
+        yield* store.apply({
+          id: nextEvent(),
+          type: "runtime-request.updated",
+          threadId: questionThread,
+          nodeId: questionNodeId,
+          driver,
+          occurredAt: now,
+          payload: {
+            id: reqId,
+            nodeId: questionNodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: now,
+            resolvedAt: null,
+          },
+        });
+        const withRequest = yield* readAll;
+        assert.isUndefined(withRequest.questionSql?.silentQuestionSnippet);
+        assert.isUndefined(withRequest.memoryShell.silentQuestionSnippet);
+        assert.isUndefined(withRequest.awarenessThread?.silentQuestionSnippet);
+
+        // Resolving request restores snippet, then stop request suppresses it.
+        yield* store.apply({
+          id: nextEvent(),
+          type: "runtime-request.updated",
+          threadId: questionThread,
+          nodeId: questionNodeId,
+          driver,
+          occurredAt: now,
+          payload: {
+            id: reqId,
+            nodeId: questionNodeId,
+            providerTurnId: null,
+            nativeRequestRef: null,
+            kind: "user_input",
+            status: "resolved",
+            responseCapability: { type: "message" },
+            createdAt: now,
+            resolvedAt: now,
+          },
+        });
+        assert.equal((yield* readAll).questionSql?.silentQuestionSnippet, expectedSnippet);
+
+        yield* store.apply({
+          id: nextEvent(),
+          type: "turn-item.updated",
+          threadId: questionThread,
+          runId: questionRunId,
+          nodeId: questionNodeId,
+          driver,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make("item:silent-stall:stop"),
+            threadId: questionThread,
+            runId: questionRunId,
+            nodeId: questionNodeId,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 2,
+            status: "completed",
+            title: "run_interrupt_request",
+            message: "Stopping",
+            startedAt: now,
+            completedAt: now,
+            updatedAt: now,
+            type: "run_interrupt_request",
+          },
+        });
+        const afterStop = yield* readAll;
+        assert.isUndefined(afterStop.questionSql?.silentQuestionSnippet);
+        assert.isUndefined(afterStop.memoryShell.silentQuestionSnippet);
+
+        // Starting a new active run on a question thread clears silentQuestionSnippet.
+        const activeThread = ThreadId.make("thread:silent-stall:newrun");
+        yield* setupThread(
+          activeThread,
+          { parentThreadId: null, relationshipToParent: null, rootThreadId: activeThread },
+          "Want me to deploy?",
+        );
+        const run2Id = RunId.make(`run:${activeThread}:2`);
+        yield* store.apply({
+          id: nextEvent(),
+          type: "run.created",
+          threadId: activeThread,
+          runId: run2Id,
+          nodeId: NodeId.make(`node:${activeThread}:2`),
+          driver,
+          providerInstanceId,
+          occurredAt: now,
+          payload: {
+            id: run2Id,
+            threadId: activeThread,
+            ordinal: 2,
+            providerInstanceId,
+            modelSelection,
+            providerThreadId: null,
+            userMessageId: MessageId.make(`msg:${activeThread}:u2`),
+            rootNodeId: null,
+            activeAttemptId: null,
+            status: "running",
+            requestedAt: now,
+            startedAt: now,
+            completedAt: null,
+            checkpointId: null,
+            contextHandoffId: null,
+          },
+        });
+        const newRunShell = (yield* store.getShellSnapshot({ projectId })).threads.find(
+          (t) => t.id === activeThread,
+        );
+        const newRunMemory = ProjectionStore.threadShellFromProjection(
+          yield* store.getThreadProjection(activeThread),
+        );
+        assert.isUndefined(newRunShell?.silentQuestionSnippet);
+        assert.isUndefined(newRunMemory.silentQuestionSnippet);
+      }),
+  );
 });

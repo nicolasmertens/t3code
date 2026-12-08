@@ -113,6 +113,30 @@ describe("createThreadNotificationGate", () => {
     ]);
   });
 
+  it("suppresses a duplicate completion notification after a silent-question input alert is visited", () => {
+    const { notify, observe } = harness();
+    observe(working);
+    observe({
+      ...working,
+      attention: "run-1:input",
+      requestId: null,
+      completedAt: 100,
+    });
+    expect(notify.mock.calls).toEqual([["thread", "input"]]);
+
+    // Visiting the thread clears the silent-question attention and marks the run settled at 100.
+    observe(completed(100));
+    expect(notify).toHaveBeenCalledTimes(1);
+
+    // A later run finishing cleanly at 200 still notifies completion.
+    observe(working);
+    observe(completed(200));
+    expect(notify.mock.calls).toEqual([
+      ["thread", "input"],
+      ["thread", "completion"],
+    ]);
+  });
+
   it("never notifies existing, archived or stopped completions, including when unarchived", () => {
     const { notify, observe } = harness();
     observe(completed(1));

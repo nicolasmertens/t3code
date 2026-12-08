@@ -57,8 +57,14 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
     projectId: Schema.optional(ProjectId),
   }),
   success: Schema.Union([
-    OrchestrationV2DispatchCommandResult,
-    Schema.Struct({ settlesWhenTurnEnds: Schema.Literal(true) }),
+    Schema.Struct({
+      ...OrchestrationV2DispatchCommandResult.fields,
+      hint: Schema.optionalKey(Schema.String),
+    }),
+    Schema.Struct({
+      settlesWhenTurnEnds: Schema.Literal(true),
+      hint: Schema.optionalKey(Schema.String),
+    }),
     Schema.Struct({
       projectId: ProjectId,
       scheduled: Schema.optionalKey(Schema.Boolean),

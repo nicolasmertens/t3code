@@ -16,7 +16,7 @@ import {
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 
-import { resolveSidebarThreadStatus } from "./components/Sidebar.logic";
+import { resolveSidebarRowStatus } from "./components/Sidebar.logic";
 import { stackedThreadToast, toastManager } from "./components/ui/toast";
 import { useComposerDraftStore } from "./composerDraftStore";
 import {
@@ -92,7 +92,7 @@ export function installDesktopDockMenu(router: AnyRouter): () => void {
       if (thread.archivedAt !== null) continue;
       const ref = { environmentId: thread.environmentId, threadId: thread.id };
       if (isShownUnderParent(ref, thread.lineage, delegatedUnderParent)) continue;
-      const status = resolveSidebarThreadStatus(thread);
+      const status = resolveSidebarRowStatus(thread);
       const activityAt = Date.parse(thread.latestUserMessageAt ?? thread.updatedAt);
       threads.push({
         environmentId: thread.environmentId,

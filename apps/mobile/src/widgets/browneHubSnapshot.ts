@@ -8,7 +8,7 @@ import type { WidgetConfigurationEnum, WidgetTimelineEntry } from "expo-widgets"
 import { msg } from "gt-react-native";
 
 import {
-  resolveThreadListV2Status,
+  resolveThreadListV2RowStatus,
   type ThreadListV2Status,
 } from "../features/threads/threadListV2";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -400,7 +400,7 @@ export function buildBrowneHubSnapshot(input: BuildBrowneHubSnapshotInput): Brow
   const classified: ClassifiedThread[] = eligibleThreads.map((thread) => {
     const projectKey = browneHubProjectKey(thread.environmentId, thread.projectId);
     const projectTitle = projectsByKey.get(projectKey)?.title.trim() || untitledProject;
-    const status = resolveThreadListV2Status(thread);
+    const status = resolveThreadListV2RowStatus(thread);
     const urgent = urgentRankForStatus(status, thread, nowIso);
     const running = urgent === null && isActivelyRunningStatus(status, thread);
     const waitingOn = urgent === null && effectiveWaitingOn(thread);

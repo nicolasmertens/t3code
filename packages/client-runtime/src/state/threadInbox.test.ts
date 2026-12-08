@@ -7,7 +7,11 @@ import {
   sortInboxThreadsByReturn,
   sortWorkingThreadsBySend,
 } from "./threadInbox.ts";
-import { resolveThreadListStatus } from "./threadStatus.ts";
+import {
+  hasUnseenSilentQuestion,
+  resolveThreadListRowStatus,
+  resolveThreadListStatus,
+} from "./threadStatus.ts";
 
 const environmentId = EnvironmentId.make("environment-1");
 
@@ -310,6 +314,49 @@ describe("resolveThreadListStatus", () => {
         runtime: { ...runtime, status: "idle" as const, lastError: "persisted" },
       }),
     ).toBe("waiting");
+  });
+
+  it("promotes unseen completed silent-question threads to input in resolveThreadListRowStatus", () => {
+    const completedRun = {
+      runId: RunId.make("run:silent"),
+      status: "completed" as const,
+      requestedAt: "2026-03-09T09:59:00.000Z",
+      startedAt: "2026-03-09T09:59:01.000Z",
+      completedAt: "2026-03-09T10:00:00.000Z",
+      assistantMessageId: null,
+    };
+    const unseen = {
+      ...idle,
+      runtime: { ...runtime, status: "completed" as const, activeRunId: null },
+      latestRun: completedRun,
+      lastVisitedAt: "2026-03-09T09:59:30.000Z",
+      silentQuestionSnippet: "Tests passed. Want me to open the PR?",
+      waitingOnAt: null,
+    };
+
+    expect(hasUnseenSilentQuestion(unseen)).toBe(true);
+    expect(resolveThreadListRowStatus(unseen)).toBe("input");
+
+    expect(
+      resolveThreadListRowStatus({
+        ...unseen,
+        lastVisitedAt: "2026-03-09T10:00:01.000Z",
+      }),
+    ).toBe("ready");
+
+    expect(
+      resolveThreadListRowStatus({
+        ...unseen,
+        waitingOnAt: "2026-03-09T10:00:01.000Z",
+      }),
+    ).toBe("ready");
+
+    expect(
+      resolveThreadListRowStatus({
+        ...unseen,
+        background: true,
+      }),
+    ).toBe("ready");
   });
 });
 

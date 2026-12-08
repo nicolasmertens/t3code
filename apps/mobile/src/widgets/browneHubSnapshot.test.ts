@@ -514,4 +514,45 @@ describe("browneHubSnapshot", () => {
     expect(snapshot.urgentTopics.map((topic) => topic.threadId)).toEqual([waitingApproval.id]);
     expect(snapshot.latestTopics.map((topic) => topic.threadId)).toEqual([waitingApproval.id]);
   });
+
+  it("surfaces unseen silent-question threads in urgentTopics until visited", () => {
+    const unseenQuestion = makeThreadShellFixture({
+      environmentId: ENV_1,
+      id: ThreadId.make("t-silent-unseen"),
+      projectId: PROJ_A,
+      title: "Deploy check",
+      silentQuestionSnippet: "All checks green. Deploy to production?",
+      lastVisitedAt: "2026-11-26T10:59:00.000Z",
+      latestRun: {
+        runId: RunId.make("r-silent-unseen"),
+        status: "completed",
+        requestedAt: "2026-11-26T11:00:00.000Z",
+        startedAt: "2026-11-26T11:00:01.000Z",
+        completedAt: "2026-11-26T11:00:10.000Z",
+        assistantMessageId: null,
+      },
+      updatedAt: "2026-11-26T11:00:10.000Z" as never,
+    });
+    const visitedQuestion = makeThreadShellFixture({
+      ...unseenQuestion,
+      id: ThreadId.make("t-silent-visited"),
+      title: "Visited question",
+      lastVisitedAt: "2026-11-26T11:00:15.000Z",
+    });
+
+    const snapshot = buildBrowneHubSnapshot({
+      threads: [unseenQuestion, visitedQuestion],
+      projects: [makeProject({ id: PROJ_A, title: "Browne" })],
+      environmentLabelsById: new Map([[ENV_1, "agents"]]),
+      savedEnvironmentIds: new Set([ENV_1]),
+      connectedEnvCount: 1,
+      totalEnvCount: 1,
+      nowMs: NOW_MS,
+    });
+
+    expect(snapshot.stats.inputCount).toBe(1);
+    expect(snapshot.urgentTopics.map((topic) => [topic.threadId, topic.kind])).toEqual([
+      [unseenQuestion.id, "input"],
+    ]);
+  });
 });

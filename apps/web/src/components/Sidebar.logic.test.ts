@@ -163,6 +163,24 @@ describe("resolveThreadStatusPill", () => {
     expect(
       resolveThreadStatusPill({ thread: { ...thread, hasPendingUserInput: true } })?.label,
     ).toBe("Awaiting Input");
+    expect(
+      resolveThreadStatusPill({
+        thread: {
+          ...baseThread,
+          runtime: { ...baseThread.runtime, status: "completed", activeRunId: null },
+          latestRun: {
+            runId: "run-silent" as never,
+            status: "completed",
+            requestedAt: "2026-03-09T09:59:00.000Z",
+            startedAt: "2026-03-09T09:59:01.000Z",
+            completedAt: "2026-03-09T10:00:00.000Z",
+            assistantMessageId: null,
+          },
+          lastVisitedAt: "2026-03-09T09:59:30.000Z",
+          silentQuestionSnippet: "Want me to deploy now?",
+        },
+      })?.label,
+    ).toBe("Awaiting Input");
     for (const status of ["failed", "completed", "cancelled", "interrupted", "idle"] as const) {
       const online = {
         ...baseThread,

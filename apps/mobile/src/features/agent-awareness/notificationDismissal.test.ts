@@ -331,4 +331,50 @@ describe("deliveredNotificationIdentifiersToDismiss", () => {
       "deleted-on-live-env",
     ]);
   });
+
+  it("keeps unseen silent-question waiting_for_input notifications until the thread is visited", () => {
+    const shells = new Map<string, DismissCheckThreadShell>([
+      [
+        `${ENV_1}:silent-unseen`,
+        makeShell({
+          id: ThreadId.make("silent-unseen"),
+          lastVisitedAt: "2026-11-25T11:54:00.000Z",
+          silentQuestionSnippet: "Tests passed. Want me to deploy?",
+        }),
+      ],
+      [
+        `${ENV_1}:silent-visited`,
+        makeShell({
+          id: ThreadId.make("silent-visited"),
+          lastVisitedAt: "2026-11-25T11:55:01.000Z",
+          silentQuestionSnippet: "Tests passed. Want me to deploy?",
+        }),
+      ],
+    ]);
+
+    const delivered = [
+      makePresented("silent-unseen-notif", {
+        environmentId: ENV_1,
+        threadId: "silent-unseen",
+        phase: "waiting_for_input",
+        updatedAt: "2026-11-25T11:55:00.000Z",
+      }),
+      makePresented("silent-visited-notif", {
+        environmentId: ENV_1,
+        threadId: "silent-visited",
+        phase: "waiting_for_input",
+        updatedAt: "2026-11-25T11:55:00.000Z",
+      }),
+    ];
+
+    expect(
+      deliveredNotificationIdentifiersToDismiss({
+        deliveredNotifications: delivered,
+        openDeepLink: null,
+        threadShellsByKey: shells,
+        liveEnvironmentIds: new Set([ENV_1]),
+        nowMs: NOW_MS,
+      }),
+    ).toEqual(["silent-visited-notif"]);
+  });
 });

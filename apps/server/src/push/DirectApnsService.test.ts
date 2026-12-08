@@ -15,7 +15,11 @@ import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
-import { makeAggregateState } from "./directApnsAggregate.ts";
+import {
+  alertForActivityRows,
+  makeAggregateState,
+  notificationForActivity,
+} from "./directApnsAggregate.ts";
 import {
   alertCollapseId,
   createApnsJwtSigner,
@@ -529,4 +533,36 @@ describe("DirectApnsService", () => {
         );
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
+
+  it("includes silent-question detail in waiting_for_input push notifications and live activity alerts", () => {
+    const snippet = "Want me to deploy to production?";
+    const inputRow = {
+      environmentId: ENV_ID,
+      threadId: THREAD_1,
+      projectTitle: "Browne",
+      threadTitle: "Deploy check",
+      modelTitle: "GPT-5",
+      phase: "waiting_for_input" as const,
+      status: "Input",
+      updatedAt: NOW_ISO,
+      deepLink: `/threads/${ENV_ID}/${THREAD_1}`,
+    };
+    const pushWithDetail = notificationForActivity(inputRow, snippet);
+    assert.equal(pushWithDetail.body, "Browne: Want me to deploy to production?");
+
+    const pushWithoutDetail = notificationForActivity(inputRow);
+    assert.equal(pushWithoutDetail.body, "Input: Browne");
+
+    const alertWithDetail = alertForActivityRows([inputRow], snippet);
+    assert.deepEqual(alertWithDetail, {
+      title: "Deploy check",
+      body: "Browne: Want me to deploy to production?",
+    });
+
+    const alertWithoutDetail = alertForActivityRows([inputRow]);
+    assert.deepEqual(alertWithoutDetail, {
+      title: "Deploy check",
+      body: "Input: Browne",
+    });
+  });
 });

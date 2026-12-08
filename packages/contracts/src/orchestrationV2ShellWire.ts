@@ -96,6 +96,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   latestUserMessageAt: "null",
   latestUserAuthoredMessageAt: "null",
   hasActionableProposedPlan: { default: false },
+  silentQuestionSnippet: "keep",
   pendingBackgroundTasks: "empty-array",
   runningSubagentCount: "keep",
   providerInstanceHistory: "empty-array",
