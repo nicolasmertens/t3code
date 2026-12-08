@@ -63,6 +63,8 @@ import * as PullRequestHttp from "./pullRequest/http.ts";
 import * as DirectApnsService from "./push/DirectApnsService.ts";
 import * as DirectApnsHttp from "./push/directApnsHttp.ts";
 import * as BrowneMetricsHttp from "./browne/browneMetricsHttp.ts";
+import * as ScheduledTaskActivityHttp from "./scheduledTasks/ScheduledTaskActivityHttp.ts";
+import * as ScheduledTaskActivityService from "./scheduledTasks/ScheduledTaskActivityService.ts";
 import * as ConditionWatchHttp from "./browne/ConditionWatchHttp.ts";
 import * as ConditionWatchService from "./browne/ConditionWatchService.ts";
 import * as SpeechModelStore from "./speech/SpeechModelStore.ts";
@@ -971,6 +973,11 @@ const layerMakeRoutes = Layer.mergeAll(
               Layer.provide(ProjectionStoreV2.layer),
             ),
           ),
+        ),
+      ),
+      Layer.provide(
+        ScheduledTaskActivityHttp.layer.pipe(
+          Layer.provide(ScheduledTaskActivityService.ScheduledTaskActivityService.layer),
         ),
       ),
       Layer.provide(speechHttpApiLayer),

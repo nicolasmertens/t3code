@@ -16,6 +16,7 @@ import {
   resolveScopedNewThreadProjectRef,
   deleteSelectedThreadEntries,
   getFallbackThreadIdAfterDelete,
+  isScheduledThreadNeedingAttention,
   pinOrderKeyBetween,
   resolveSidebarSweepKeys,
   resolveThreadStatusPill,
@@ -1253,6 +1254,54 @@ describe("Waiting On sidebar logic", () => {
         pinned: true,
       }),
     ).toBe("settled");
+  });
+
+  it("routes non-pinned, non-snoozed scheduled threads to scheduled and escalates attention items", () => {
+    expect(
+      resolveSidebarThreadSection({
+        snoozed: false,
+        scheduled: true,
+        waitingOn: true,
+        settled: true,
+        pinned: false,
+      }),
+    ).toBe("scheduled");
+    expect(
+      resolveSidebarThreadSection({
+        snoozed: false,
+        scheduled: true,
+        waitingOn: false,
+        settled: false,
+        pinned: true,
+      }),
+    ).toBe("pinned");
+    expect(
+      resolveSidebarThreadSection({
+        snoozed: true,
+        scheduled: true,
+        waitingOn: false,
+        settled: false,
+        pinned: false,
+      }),
+    ).toBe("snoozed");
+
+    const quietThread = makeThread({ id: ThreadId.make("sched-quiet") });
+    expect(isScheduledThreadNeedingAttention(quietThread)).toBe(false);
+
+    const approvalThread = makeThread({
+      id: ThreadId.make("sched-approval"),
+      hasPendingApprovals: true,
+    });
+    expect(isScheduledThreadNeedingAttention(approvalThread)).toBe(true);
+
+    const failedThread = makeThread({
+      id: ThreadId.make("sched-failed"),
+      latestRun: {
+        status: "failed",
+        completedAt: "2026-03-09T10:05:00.000Z",
+      } as never,
+    });
+    expect(isScheduledThreadNeedingAttention(failedThread)).toBe(true);
   });
 
   it("navigates away when parking a thread into Waiting On and skips Waiting On fallback on delete", () => {

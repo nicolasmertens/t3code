@@ -213,15 +213,38 @@ export const animateSidebarLayoutChanges: AnimateLayoutChanges = (args) =>
 
 // Snoozed rows cannot accept drops without a wake time. Working rows only drag out as chat context.
 
-export type SidebarSection = "pinned" | "active" | "working" | "waiting-on" | "snoozed" | "settled";
+export type SidebarSection =
+  | "pinned"
+  | "active"
+  | "working"
+  | "waiting-on"
+  | "scheduled"
+  | "snoozed"
+  | "settled";
+
+export function isScheduledThreadNeedingAttention(
+  thread: ThreadStatusInput & SidebarThreadStatusInput,
+): boolean {
+  const status = resolveSidebarRowStatus(thread);
+  return (
+    status === "approval" ||
+    status === "input" ||
+    status === "request" ||
+    status === "failed" ||
+    status === "limited" ||
+    thread.latestRun?.status === "failed"
+  );
+}
 
 export function resolveSidebarThreadSection(input: {
   readonly snoozed: boolean;
+  readonly scheduled?: boolean;
   readonly waitingOn?: boolean;
   readonly settled: boolean;
   readonly pinned: boolean;
 }): SidebarSection {
   if (input.snoozed) return "snoozed";
+  if (input.scheduled && !input.pinned) return "scheduled";
   if (input.waitingOn) return "waiting-on";
   if (input.settled) return "settled";
   if (input.pinned) return "pinned";
@@ -237,6 +260,7 @@ export type SidebarListMarker =
   | "pinned-divider"
   | "working-header"
   | "waiting-on-header"
+  | "scheduled-header"
   | "snoozed-header"
   | "settled-header";
 
@@ -260,6 +284,7 @@ function sectionAtSidebarSlot(items: readonly SidebarListItem[], index: number):
     if (item.marker === "pinned-divider") section = "active";
     else if (item.marker === "working-header") section = "working";
     else if (item.marker === "waiting-on-header") section = "waiting-on";
+    else if (item.marker === "scheduled-header") section = "scheduled";
     else if (item.marker === "snoozed-header") section = "snoozed";
     else if (item.marker === "settled-header") section = "settled";
   }
@@ -283,7 +308,7 @@ export function resolveSidebarDropTarget(
   const moved = items.filter((_, index) => index !== activeIndex);
   moved.splice(overIndex, 0, items[activeIndex]!);
   const section = sectionAtSidebarSlot(moved, overIndex);
-  if (section === "working" || section === "snoozed") return null;
+  if (section === "working" || section === "scheduled" || section === "snoozed") return null;
   const pinnedOrder: string[] = [];
   const activeOrder: string[] = [];
   let currentSection: SidebarSection = "pinned";
@@ -293,6 +318,7 @@ export function resolveSidebarDropTarget(
       else if (
         item.marker === "working-header" ||
         item.marker === "waiting-on-header" ||
+        item.marker === "scheduled-header" ||
         item.marker === "snoozed-header" ||
         item.marker === "settled-header"
       )
@@ -341,7 +367,9 @@ export function resolveSidebarDropVerb(
   from: SidebarSection,
   to: SidebarSection | null,
 ): SidebarDropVerb | null {
-  if (to === null || to === from || to === "working" || to === "snoozed") return null;
+  if (to === null || to === from || to === "working" || to === "scheduled" || to === "snoozed") {
+    return null;
+  }
   if (to === "pinned") return "pin";
   if (to === "waiting-on") return "wait-on";
   if (to === "settled") return "settle";
@@ -430,7 +458,7 @@ export function planSidebarThreadDrop(input: {
     activeKeysById,
     activeReorderableKeys,
   } = input;
-  if (activeSection === "working") return { kind: "none" };
+  if (activeSection === "working" || activeSection === "scheduled") return { kind: "none" };
   if (input.supportsSettlement === false && (target.section === "settled" || activeSettled)) {
     return { kind: "none" };
   }
@@ -1632,11 +1660,12 @@ export function isPointInSidebarEmptySpace(
 }
 
 const SIDEBAR_EMPTY_SPACE_EXCLUDED_SELECTOR =
-  'button, a, input, textarea, select, [role="button"], [role="textbox"], [role="option"], [role="menuitem"], [data-sidebar-row], [data-thread-item], [data-testid="sidebar-draft-row"], [data-testid="sidebar-pinned-strip"], [data-testid="sidebar-working-header"], [data-testid="sidebar-waiting-on-header"], [data-testid="sidebar-snoozed-header"], [data-testid="sidebar-settled-header"], [data-sidebar-empty-ignore]';
+  'button, a, input, textarea, select, [role="button"], [role="textbox"], [role="option"], [role="menuitem"], [data-sidebar-row], [data-thread-item], [data-testid="sidebar-draft-row"], [data-testid="sidebar-pinned-strip"], [data-testid="sidebar-working-header"], [data-testid="sidebar-waiting-on-header"], [data-testid="sidebar-scheduled-header"], [data-testid="sidebar-snoozed-header"], [data-testid="sidebar-settled-header"], [data-sidebar-empty-ignore]';
 
 const SIDEBAR_SHELF_HEADER_TEST_IDS = new Set([
   "sidebar-working-header",
   "sidebar-waiting-on-header",
+  "sidebar-scheduled-header",
   "sidebar-snoozed-header",
   "sidebar-settled-header",
 ]);

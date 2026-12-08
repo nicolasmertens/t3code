@@ -1178,3 +1178,159 @@ export function collectProviderUsageLimits(
   }
   return { createdAt: DateTime.formatIso(DateTime.makeUnsafe(now)), accounts, notices };
 }
+
+export interface SmartRouteModelQuota {
+  readonly remainingPct: number | null;
+  readonly resetsAtMs: number | null;
+  readonly exhausted: boolean;
+}
+
+function claudeScopeToken(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
+}
+
+function usageWindowAppliesToModel(
+  driver: ServerProvider["driver"],
+  window: ServerProviderUsageWindow,
+  model: string,
+  allWindows: readonly ServerProviderUsageWindow[],
+): boolean {
+  if (window.modelIds !== undefined && !window.modelIds.includes(model)) {
+    return false;
+  }
+  if (window.providerIds !== undefined && !window.providerIds.includes(model.split("/")[0] ?? "")) {
+    return false;
+  }
+  switch (driver) {
+    case "antigravity":
+      return antigravityWindowLimitsModel(window, model);
+    case "claudeAgent": {
+      if (
+        window.id === "monthly_spend" &&
+        allWindows.some((w) => w.id === "five_hour" || w.id === "seven_day")
+      ) {
+        return false;
+      }
+      if (window.id.startsWith("seven_day_")) {
+        return claudeScopeToken(model).includes(window.id.slice("seven_day_".length));
+      }
+      return true;
+    }
+    case "cursor":
+      if (window.id === "autoPercentUsed") {
+        return /^(auto|default|grok|composer)/.test(model);
+      }
+      return true;
+    case "codex":
+      if (
+        window.id === "individual" &&
+        allWindows.some((w) => w.id === "primary" || w.id === "secondary")
+      ) {
+        return false;
+      }
+      return true;
+    case "opencode":
+      return !window.id.startsWith("go_") || model.startsWith("opencode-go/");
+    default:
+      return true;
+  }
+}
+
+function summarizeAccountQuota(
+  driver: ServerProvider["driver"],
+  limits: ServerProviderUsageLimits | undefined,
+  model: string,
+  now: number,
+): SmartRouteModelQuota {
+  if (!limits || limits.unavailable !== undefined) {
+    return { remainingPct: null, resetsAtMs: null, exhausted: false };
+  }
+  const matching = limits.windows.filter((w) =>
+    usageWindowAppliesToModel(driver, w, model, limits.windows),
+  );
+  if (matching.length === 0) {
+    return { remainingPct: null, resetsAtMs: null, exhausted: false };
+  }
+  let maxUsed = 0;
+  let resetsAtMs: number | null = null;
+  for (const w of matching) {
+    const parsedReset = w.resetsAt ? Date.parse(w.resetsAt) : null;
+    const resetMs = parsedReset !== null && Number.isFinite(parsedReset) ? parsedReset : null;
+    let effectiveUsed: number;
+    let futureResetMs: number | null;
+    if (resetMs !== null && resetMs <= now) {
+      effectiveUsed = 0;
+      futureResetMs = null;
+    } else {
+      effectiveUsed = Math.max(0, Math.min(100, w.usedPercent));
+      futureResetMs = resetMs;
+    }
+    if (effectiveUsed > maxUsed) {
+      maxUsed = effectiveUsed;
+    }
+    if (futureResetMs !== null && (resetsAtMs === null || futureResetMs < resetsAtMs)) {
+      resetsAtMs = futureResetMs;
+    }
+  }
+  return {
+    remainingPct: Math.max(0, 100 - maxUsed),
+    resetsAtMs,
+    exhausted: maxUsed >= 100,
+  };
+}
+
+export function resolveSmartRouteModelQuota(input: {
+  readonly provider: ServerProvider;
+  readonly model: string;
+  readonly providers: readonly ServerProvider[];
+  readonly sources: UsageLimitSourceSnapshots;
+  readonly now: number;
+}): SmartRouteModelQuota {
+  const hubs = instanceHubs(input.provider, input.sources);
+  if (hubs.length === 0) {
+    return summarizeAccountQuota(
+      input.provider.driver,
+      input.provider.usageLimits,
+      input.model,
+      input.now,
+    );
+  }
+  const report = collectProviderUsageLimits(
+    input.provider.instanceId,
+    input.providers,
+    input.sources,
+    input.now,
+    input.model,
+  );
+  const accountQuotas =
+    report?.accounts
+      .map((account) =>
+        summarizeAccountQuota(account.driver, account.limits, input.model, input.now),
+      )
+      .filter((quota) => quota.remainingPct !== null) ?? [];
+  if (accountQuotas.length === 0) {
+    return summarizeAccountQuota(
+      input.provider.driver,
+      input.provider.usageLimits,
+      input.model,
+      input.now,
+    );
+  }
+  let best = accountQuotas[0]!;
+  for (const candidate of accountQuotas.slice(1)) {
+    const candidatePct = candidate.remainingPct ?? -1;
+    const bestPct = best.remainingPct ?? -1;
+    if (
+      candidatePct > bestPct ||
+      (candidatePct === bestPct &&
+        candidate.resetsAtMs !== null &&
+        (best.resetsAtMs === null || candidate.resetsAtMs < best.resetsAtMs))
+    ) {
+      best = candidate;
+    }
+  }
+  return {
+    ...best,
+    exhausted: accountQuotas.every((q) => q.exhausted),
+  };
+}

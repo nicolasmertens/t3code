@@ -81,6 +81,30 @@ function makeFleet(): SmartRouteCandidate[] {
       instanceId: "opencode_refuseless",
       driverKind: "opencode",
       displayName: "Refuseless",
+      model: "refuseless/deepseek-v4.1-flash-fast",
+      modelName: "DeepSeek V4.1 Flash 1017",
+      remainingPct: null,
+      resetsAtMs: null,
+      remainingCreditsUsd: 14.8,
+      rollingMedianSecPerItem: 2.8,
+      rollingMedianTurnSec: 18,
+    },
+    {
+      instanceId: "opencode_refuseless",
+      driverKind: "opencode",
+      displayName: "Refuseless",
+      model: "refuseless/qwen4-35b-abliterated",
+      modelName: "Qwen4 35B Abliterated",
+      remainingPct: null,
+      resetsAtMs: null,
+      remainingCreditsUsd: 14.8,
+      rollingMedianSecPerItem: 3.5,
+      rollingMedianTurnSec: 24,
+    },
+    {
+      instanceId: "opencode_refuseless",
+      driverKind: "opencode",
+      displayName: "Refuseless",
       model: "refuseless/deepseek-v4.1-flash-abliterated",
       modelName: "DeepSeek V4.1 Flash Abliterated",
       remainingPct: null,
@@ -117,8 +141,23 @@ describe("resolveSmartRoute", () => {
       "gemini-pro-orchestrator-neon",
     );
     expect(resolveSmartRoute({ intent: "unfiltered", candidates: fleet, nowMs: NOW })?.model).toBe(
-      "refuseless/deepseek-v4.1-flash-abliterated",
+      "refuseless/qwen4-35b-abliterated",
     );
+  });
+
+  it("falls back from Qwen4 to DS1017 abliterated (never non-abliterated DS1017) and then Venice", () => {
+    const withoutQwen = makeFleet().filter((c) => c.model !== "refuseless/qwen4-35b-abliterated");
+    expect(
+      resolveSmartRoute({ intent: "unfiltered", candidates: withoutQwen, nowMs: NOW })?.model,
+    ).toBe("refuseless/deepseek-v4.1-flash-abliterated");
+
+    const withoutRefuselessAblit = withoutQwen.filter(
+      (c) => c.model !== "refuseless/deepseek-v4.1-flash-abliterated",
+    );
+    expect(
+      resolveSmartRoute({ intent: "unfiltered", candidates: withoutRefuselessAblit, nowMs: NOW })
+        ?.model,
+    ).toBe("venice/deepseek-v4-1-flash-1017-uncensored");
   });
 
   it("prefers the pool whose 5h window expires soonest when both are healthy", () => {

@@ -111,13 +111,19 @@ export function SidebarDragBoundary(props: {
 }
 
 export function SidebarSectionHeader(props: {
-  marker: "working-header" | "waiting-on-header" | "snoozed-header" | "settled-header";
+  marker:
+    | "working-header"
+    | "waiting-on-header"
+    | "scheduled-header"
+    | "snoozed-header"
+    | "settled-header";
   label: string;
   /** A muted trailing count. */
   count: number;
   className?: string;
   dragging?: boolean;
   isDropTarget?: boolean;
+  action?: ReactNode;
   toggle: { expanded: boolean; onToggle: () => void };
 }) {
   const shelf =
@@ -125,25 +131,37 @@ export function SidebarSectionHeader(props: {
       ? "working"
       : props.marker === "waiting-on-header"
         ? "waiting-on"
-        : props.marker === "snoozed-header"
-          ? "snoozed"
-          : "settled";
+        : props.marker === "scheduled-header"
+          ? "scheduled"
+          : props.marker === "snoozed-header"
+            ? "snoozed"
+            : "settled";
+  const headerButton = (
+    <CollapsibleSectionHeader
+      data-sidebar-row={`shelf:${shelf}`}
+      onClick={props.toggle.onToggle}
+      expanded={props.toggle.expanded}
+      tone={props.isDropTarget ? "accent" : props.dragging ? "emphasized" : "muted"}
+      data-testid={`sidebar-${shelf}-shelf-toggle`}
+      accessory={<span className="font-normal tabular-nums">{props.count}</span>}
+    >
+      {props.label}
+    </CollapsibleSectionHeader>
+  );
   return (
     <SortableSidebarMarker
       marker={props.marker}
       data-testid={`sidebar-${props.marker}`}
       className={cn("relative mx-0.5 h-8", props.className)}
     >
-      <CollapsibleSectionHeader
-        data-sidebar-row={`shelf:${shelf}`}
-        onClick={props.toggle.onToggle}
-        expanded={props.toggle.expanded}
-        tone={props.isDropTarget ? "accent" : props.dragging ? "emphasized" : "muted"}
-        data-testid={`sidebar-${shelf}-shelf-toggle`}
-        accessory={<span className="font-normal tabular-nums">{props.count}</span>}
-      >
-        {props.label}
-      </CollapsibleSectionHeader>
+      {props.action ? (
+        <div className="flex h-8 w-full items-center gap-0.5">
+          <div className="min-w-0 flex-1">{headerButton}</div>
+          {props.action}
+        </div>
+      ) : (
+        headerButton
+      )}
     </SortableSidebarMarker>
   );
 }

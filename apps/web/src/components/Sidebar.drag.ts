@@ -17,6 +17,7 @@ const isShelfHeader = (item: SidebarListItem | undefined) =>
   item?.kind === "marker" &&
   (item.marker === "working-header" ||
     item.marker === "waiting-on-header" ||
+    item.marker === "scheduled-header" ||
     item.marker === "snoozed-header" ||
     item.marker === "settled-header");
 
@@ -58,7 +59,13 @@ export function createSidebarCollisionDetection(
         if (pointer.y < previousY && pointer.y <= boundary.bottom) boundarySection = "pinned";
         else if (pointer.y > previousY && pointer.y >= boundary.top) boundarySection = "active";
         const nextHeader = (
-          ["working-header", "waiting-on-header", "snoozed-header", "settled-header"] as const
+          [
+            "working-header",
+            "waiting-on-header",
+            "scheduled-header",
+            "snoozed-header",
+            "settled-header",
+          ] as const
         )
           .map((marker) =>
             args.droppableContainers.find((container) => container.id === sidebarMarkerId(marker)),
@@ -100,6 +107,7 @@ export function createSidebarSortingStrategy(input: {
   waitingOnOrder?: readonly string[];
   waitingOnExpanded?: boolean;
   waitingOnThreadCount?: number;
+  scheduledThreadCount?: number;
   settledExpanded: boolean;
   settledVisibleCount?: number;
   routeThreadKey?: string | null;
@@ -125,6 +133,7 @@ export function createSidebarSortingStrategy(input: {
       active: [],
       working: [],
       "waiting-on": [],
+      scheduled: [],
       snoozed: [],
       settled: [],
     };
@@ -208,6 +217,14 @@ export function createSidebarSortingStrategy(input: {
     ) {
       marker("waiting-on-header");
       projected.push(...groups["waiting-on"]);
+    }
+    if (
+      groups.scheduled.length > 0 ||
+      ((active.section !== "scheduled" || (input.scheduledThreadCount ?? 0) > 1) &&
+        items.some((item) => item.kind === "marker" && item.marker === "scheduled-header"))
+    ) {
+      marker("scheduled-header");
+      projected.push(...groups.scheduled);
     }
     if (
       groups.snoozed.length > 0 ||

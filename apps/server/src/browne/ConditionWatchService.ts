@@ -248,7 +248,7 @@ export class ConditionWatchService extends Context.Service<
           return { watch: yield* Effect.promise(() => engine.cancel(input.threadId)) };
         }),
         get: Effect.fn("ConditionWatchService.get")(function* (input) {
-          return { watch: engine.get(input.threadId) };
+          return yield* Effect.sync(() => ({ watch: engine.get(input.threadId) }));
         }),
         list: Effect.sync(() => ({ watches: engine.list() })),
       });

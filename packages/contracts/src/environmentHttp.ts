@@ -115,6 +115,7 @@ import {
   ConditionWatchResult,
   ConditionWatchThreadInput,
 } from "./conditionWatch.ts";
+import { ScheduledActivityQueryInput, ScheduledActivityResult } from "./scheduledActivity.ts";
 import {
   FleetPanelActionInput,
   FleetPanelActionResult,
@@ -1367,6 +1368,15 @@ class EnvironmentTalkToFleetHttpApi extends HttpApiGroup.make("talkToFleet").add
   }).middleware(EnvironmentAuthenticatedAuth),
 ) {}
 
+class EnvironmentScheduledActivityHttpApi extends HttpApiGroup.make("scheduledActivity").add(
+  HttpApiEndpoint.post("list", "/api/scheduled-tasks/activity", {
+    headers: OptionalBearerHeaders,
+    payload: ScheduledActivityQueryInput,
+    success: ScheduledActivityResult,
+    error: EnvironmentScopedOperationErrors,
+  }).middleware(EnvironmentAuthenticatedAuth),
+) {}
+
 export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMetadataHttpApi)
   .add(EnvironmentAuthHttpApi)
@@ -1380,4 +1390,5 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentWebhooksHttpApi)
   .add(EnvironmentPeerLinkHttpApi)
   .add(EnvironmentFleetPanelHttpApi)
-  .add(EnvironmentConditionWatchHttpApi) {}
+  .add(EnvironmentConditionWatchHttpApi)
+  .add(EnvironmentScheduledActivityHttpApi) {}

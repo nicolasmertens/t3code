@@ -22,6 +22,7 @@ import {
   paceRemainingPercent,
   resolveNewThreadModelSelection,
   unshownFailedHubAccounts,
+  resolveSmartRouteModelQuota,
 } from "./usageLimits.ts";
 
 const now = Date.parse("2026-09-03T12:00:00.000Z");
@@ -1223,5 +1224,300 @@ describe("sameUsageLimitCommandCoverage", () => {
     ];
     expect(sameUsageLimitCommandCoverage(withCodex, withCodexLater)).toBe(true);
     expect(sameUsageLimitCommandCoverage(withCodex, [{ ...base, accounts: [] }])).toBe(false);
+  });
+});
+
+describe("resolveSmartRouteModelQuota", () => {
+  it("separates Antigravity 3p-weekly from gemini pools per model", () => {
+    const agMax = provider({
+      instanceId: ProviderInstanceId.make("antigravity_max_antigravity"),
+      driver: ProviderDriverKind.make("antigravity"),
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [
+          {
+            id: "gemini-5h",
+            kind: "session",
+            label: "Gemini · 5-hour",
+            usedPercent: 10,
+            resetsAt: "2026-09-03T14:00:00.000Z",
+          },
+          {
+            id: "3p-weekly",
+            kind: "weekly",
+            label: "Claude & GPT · Weekly",
+            usedPercent: 100,
+            resetsAt: "2026-09-08T14:00:00.000Z",
+          },
+        ],
+      },
+    });
+
+    expect(
+      resolveSmartRouteModelQuota({
+        provider: agMax,
+        model: "claude-opus-5-5",
+        providers: [agMax],
+        sources: [],
+        now,
+      }),
+    ).toEqual({
+      remainingPct: 0,
+      resetsAtMs: Date.parse("2026-09-08T14:00:00.000Z"),
+      exhausted: true,
+    });
+
+    expect(
+      resolveSmartRouteModelQuota({
+        provider: agMax,
+        model: "gemini-4-neon",
+        providers: [agMax],
+        sources: [],
+        now,
+      }),
+    ).toEqual({
+      remainingPct: 90,
+      resetsAtMs: Date.parse("2026-09-03T14:00:00.000Z"),
+      exhausted: false,
+    });
+  });
+
+  it("keeps separate direct Antigravity instances independent", () => {
+    const agMax = provider({
+      instanceId: ProviderInstanceId.make("antigravity_max_antigravity"),
+      driver: ProviderDriverKind.make("antigravity"),
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [
+          {
+            id: "gemini-5h",
+            kind: "session",
+            label: "Gemini · 5-hour",
+            usedPercent: 100,
+            resetsAt: "2026-09-03T15:00:00.000Z",
+          },
+        ],
+      },
+    });
+    const agPersonal = provider({
+      instanceId: ProviderInstanceId.make("antigravity"),
+      driver: ProviderDriverKind.make("antigravity"),
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [
+          {
+            id: "gemini-5h",
+            kind: "session",
+            label: "Gemini · 5-hour",
+            usedPercent: 15,
+            resetsAt: "2026-09-03T16:00:00.000Z",
+          },
+        ],
+      },
+    });
+    const all = [agMax, agPersonal];
+
+    expect(
+      resolveSmartRouteModelQuota({
+        provider: agMax,
+        model: "gemini-4-neon",
+        providers: all,
+        sources: [],
+        now,
+      }).exhausted,
+    ).toBe(true);
+
+    expect(
+      resolveSmartRouteModelQuota({
+        provider: agPersonal,
+        model: "gemini-4-neon",
+        providers: all,
+        sources: [],
+        now,
+      }),
+    ).toEqual({
+      remainingPct: 85,
+      resetsAtMs: Date.parse("2026-09-03T16:00:00.000Z"),
+      exhausted: false,
+    });
+  });
+
+  it("handles claudeAgent weekly exhaustion, expired resets, scoped windows, and monthly_spend", () => {
+    const claudeExhausted = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [
+          {
+            id: "five_hour",
+            kind: "session",
+            label: "Session",
+            usedPercent: 20,
+            resetsAt: "2026-09-03T16:00:00.000Z",
+          },
+          {
+            id: "seven_day",
+            kind: "weekly",
+            label: "Weekly",
+            usedPercent: 100,
+            resetsAt: "2026-09-07T17:00:00.000Z",
+          },
+          {
+            id: "monthly_spend",
+            kind: "monthly",
+            label: "Monthly spend",
+            usedPercent: 0,
+          },
+        ],
+      },
+    });
+    expect(
+      resolveSmartRouteModelQuota({
+        provider: claudeExhausted,
+        model: "claude-opus-5-5",
+        providers: [claudeExhausted],
+        sources: [],
+        now,
+      }),
+    ).toEqual({
+      remainingPct: 0,
+      resetsAtMs: Date.parse("2026-09-03T16:00:00.000Z"),
+      exhausted: true,
+    });
+
+    // Expired reset treats window as 0% used and ignores past reset time.
+    const claudeResetPassed = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [
+          {
+            id: "five_hour",
+            kind: "session",
+            label: "Session",
+            usedPercent: 25,
+            resetsAt: "2026-09-03T15:00:00.000Z",
+          },
+          {
+            id: "seven_day",
+            kind: "weekly",
+            label: "Weekly",
+            usedPercent: 100,
+            resetsAt: "2026-09-03T11:30:00.000Z",
+          },
+        ],
+      },
+    });
+    expect(
+      resolveSmartRouteModelQuota({
+        provider: claudeResetPassed,
+        model: "claude-opus-5-5",
+        providers: [claudeResetPassed],
+        sources: [],
+        now,
+      }),
+    ).toEqual({
+      remainingPct: 75,
+      resetsAtMs: Date.parse("2026-09-03T15:00:00.000Z"),
+      exhausted: false,
+    });
+
+    // Model-scoped seven_day_sonnet blocks Sonnet but not Opus, and monthly_spend is ignored when plan windows exist.
+    const claudeScoped = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [
+          {
+            id: "five_hour",
+            kind: "session",
+            label: "Session",
+            usedPercent: 30,
+            resetsAt: "2026-09-03T15:00:00.000Z",
+          },
+          {
+            id: "seven_day_sonnet",
+            kind: "weekly",
+            label: "Weekly · Sonnet",
+            usedPercent: 100,
+            resetsAt: "2026-09-08T15:00:00.000Z",
+          },
+          {
+            id: "monthly_spend",
+            kind: "monthly",
+            label: "Monthly spend",
+            usedPercent: 100,
+          },
+        ],
+      },
+    });
+    expect(
+      resolveSmartRouteModelQuota({
+        provider: claudeScoped,
+        model: "claude-opus-5-5",
+        providers: [claudeScoped],
+        sources: [],
+        now,
+      }),
+    ).toEqual({
+      remainingPct: 70,
+      resetsAtMs: Date.parse("2026-09-03T15:00:00.000Z"),
+      exhausted: false,
+    });
+    expect(
+      resolveSmartRouteModelQuota({
+        provider: claudeScoped,
+        model: "claude-sonnet-5-5",
+        providers: [claudeScoped],
+        sources: [],
+        now,
+      }),
+    ).toEqual({
+      remainingPct: 0,
+      resetsAtMs: Date.parse("2026-09-03T15:00:00.000Z"),
+      exhausted: true,
+    });
+  });
+
+  it("picks the shortest future resetsAtMs when both 5h and weekly windows are active", () => {
+    const claude = provider({
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [
+          {
+            id: "seven_day",
+            kind: "weekly",
+            label: "Weekly",
+            usedPercent: 50,
+            resetsAt: "2026-09-09T12:00:00.000Z",
+          },
+          {
+            id: "five_hour",
+            kind: "session",
+            label: "Session",
+            usedPercent: 15,
+            resetsAt: "2026-09-03T13:30:00.000Z",
+          },
+        ],
+      },
+    });
+    expect(
+      resolveSmartRouteModelQuota({
+        provider: claude,
+        model: "claude-opus-5-5",
+        providers: [claude],
+        sources: [],
+        now,
+      }),
+    ).toEqual({
+      remainingPct: 50,
+      resetsAtMs: Date.parse("2026-09-03T13:30:00.000Z"),
+      exhausted: false,
+    });
   });
 });
