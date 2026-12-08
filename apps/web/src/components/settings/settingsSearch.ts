@@ -501,6 +501,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("hide fold running monitoring threads inbox sidebar shelf")],
   },
   {
+    id: "scheduled-shelf",
+    title: msg("Scheduled section"),
+    to: "/settings/general",
+    searchTerms: [msg("scheduled automations cron webhooks sidebar shelf group")],
+  },
+  {
     id: "boring-sidebar",
     title: msg("Boring sidebar (group by project)"),
     to: "/settings/labs",

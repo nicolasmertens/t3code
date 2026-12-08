@@ -43,6 +43,7 @@ import {
   AlarmClockIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
+  CalendarClockIcon,
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
@@ -60,6 +61,7 @@ import {
   TerminalIcon,
   Undo2Icon,
   UserRoundIcon,
+  WebhookIcon,
   XIcon,
 } from "lucide-react";
 import {
@@ -555,6 +557,8 @@ type SidebarThreadRowProps = {
   dragOverPinned: boolean;
   sweepAction: SidebarSweepAction | null;
   snoozeWakeLabelText: string | null;
+  scheduledLabel?: string | null | undefined;
+  scheduledIsWebhook?: boolean | undefined;
   wokeAt: string | null;
   isActive: boolean;
   // Set on the active row only; scrolls it into view when a reveal is owed.
@@ -1510,6 +1514,15 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         >
                           <TopStatusIcon icon={topStatus.icon} className="size-3" />
                           {topStatus.label}
+                        </span>
+                      ) : props.scheduledLabel ? (
+                        <span className="inline-flex max-w-36 items-center gap-1 text-xs text-muted-foreground">
+                          {props.scheduledIsWebhook ? (
+                            <WebhookIcon aria-hidden className="size-3 shrink-0" />
+                          ) : (
+                            <CalendarClockIcon aria-hidden className="size-3 shrink-0" />
+                          )}
+                          <span className="truncate">{props.scheduledLabel}</span>
                         </span>
                       ) : (
                         <span className="text-xs">

@@ -51,9 +51,12 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
-import { m, type MessageResolver } from "../../i18n/messages";
+import { m } from "../../i18n/messages";
 
-import { formatRelativeTime } from "../../timestampFormat";
+import {
+  formatScheduledRelativeLabel,
+  parseMinuteTickIso,
+} from "../scheduled/scheduledAutomations.logic";
 import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { getCustomModelOptionsByInstance } from "../../modelSelection";
 import { providerInstanceEntriesFor } from "../../providerInstances";
@@ -90,7 +93,11 @@ import { resolvePastedPath } from "@t3tools/shared/path";
 import { useManagedPolicy } from "~/state/managedPolicy";
 import { ManagedNotice } from "../ManagedPolicy";
 import { readEnvironmentScope } from "~/state/session";
-import { useSettingsScope } from "./SettingsScopeContext";
+import {
+  SettingsScopeProvider,
+  useOptionalSettingsScope,
+  useSettingsScope,
+} from "./SettingsScopeContext";
 import { EnvironmentRow, useEnvironmentTransportLabel } from "./EnvironmentRow";
 import { SettingsGroup } from "./SettingsGroup";
 import { settingsScopeEnvironmentLabel, settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
@@ -351,28 +358,11 @@ function splitModelKey(value: string): ModelSelection | null {
   };
 }
 
-/** formatRelativeTime handles only the past; upcoming runs need future labels. */
-function relativeLabel(value: string | null, nowMs: number, resolve: MessageResolver = m): string {
-  if (!value) return resolve(msg("Not scheduled"));
-  const diffMs = new Date(value).getTime() - nowMs;
-  if (diffMs <= 0) {
-    const relative = formatRelativeTime(value, nowMs, resolve);
-    if (!relative) return resolve(msg("Not scheduled"));
-    return relative.label;
-  }
-  const minutes = Math.ceil(diffMs / 60_000);
-  if (minutes < 2) return resolve(msg("in under a minute"));
-  if (minutes < 60) return resolve(msg("in {minutes}m", { minutes }));
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return resolve(msg("in {hours}h", { hours }));
-  return resolve(msg("in {days}d", { days: Math.round(hours / 24) }));
-}
-
 // Use the label's minute tick because the compiler caches render-time Date.now() on the timestamp.
 export function ScheduledRelativeLabel(props: { value: string | null }) {
   const messages = useMessages();
   const nowMinute = useNowMinute();
-  return relativeLabel(props.value, Date.parse(`${nowMinute}:00.000Z`), messages);
+  return formatScheduledRelativeLabel(props.value, parseMinuteTickIso(nowMinute), messages);
 }
 
 function deliveryOutcomeVariant(outcome: string) {
@@ -1257,16 +1247,37 @@ function WebhookDeliveryMode({ environmentId }: { readonly environmentId: Enviro
   );
 }
 
-function ScheduledTaskEditorDialog({
+export interface ScheduledTaskInitialSlot {
+  readonly scheduleMode?: ScheduleMode | undefined;
+  readonly runAt?: string | undefined;
+  readonly timeOfDay?: string | undefined;
+  readonly weekdays?: readonly number[] | undefined;
+  readonly projectId?: string | undefined;
+}
+
+export function ScheduledTaskEditorDialog({
   initialEnvironmentId,
   task,
+  initialSlot,
   onClose,
 }: {
   readonly initialEnvironmentId: EnvironmentId;
   readonly task: ScheduledTask | null;
+  readonly initialSlot?: ScheduledTaskInitialSlot | undefined;
   readonly onClose: () => void;
 }) {
   const [saving, setSaving] = useState(false);
+  const existingScope = useOptionalSettingsScope();
+  const form = (
+    <ScheduledTaskEditorForm
+      initialEnvironmentId={initialEnvironmentId}
+      task={task}
+      initialSlot={initialSlot}
+      saving={saving}
+      onSavingChange={setSaving}
+      onClose={onClose}
+    />
+  );
   return (
     <Dialog
       open
@@ -1278,13 +1289,13 @@ function ScheduledTaskEditorDialog({
     >
       {/* The form owns the draft so a keystroke re-renders it, not the dialog chrome. */}
       <DialogPopup className="max-w-xl">
-        <ScheduledTaskEditorForm
-          initialEnvironmentId={initialEnvironmentId}
-          task={task}
-          saving={saving}
-          onSavingChange={setSaving}
-          onClose={onClose}
-        />
+        {existingScope === null ? (
+          <SettingsScopeProvider search={{}} onChange={() => {}}>
+            {form}
+          </SettingsScopeProvider>
+        ) : (
+          form
+        )}
       </DialogPopup>
     </Dialog>
   );
@@ -1467,12 +1478,14 @@ function ScheduledTaskDestination({
 function ScheduledTaskEditorForm({
   initialEnvironmentId,
   task,
+  initialSlot,
   saving,
   onSavingChange: setSaving,
   onClose,
 }: {
   readonly initialEnvironmentId: EnvironmentId;
   readonly task: ScheduledTask | null;
+  readonly initialSlot?: ScheduledTaskInitialSlot | undefined;
   readonly saving: boolean;
   readonly onSavingChange: (saving: boolean) => void;
   readonly onClose: () => void;
@@ -1520,7 +1533,11 @@ function ScheduledTaskEditorForm({
       ? taskToDraft(task)
       : {
           ...EMPTY_DRAFT,
-          projectId: defaultScheduledTaskProjectId(scopedProjects, scope),
+          ...(initialSlot?.scheduleMode ? { scheduleMode: initialSlot.scheduleMode } : {}),
+          ...(initialSlot?.runAt ? { runAt: initialSlot.runAt } : {}),
+          ...(initialSlot?.timeOfDay ? { timeOfDay: initialSlot.timeOfDay } : {}),
+          ...(initialSlot?.weekdays ? { weekdays: new Set(initialSlot.weekdays) } : {}),
+          projectId: initialSlot?.projectId || defaultScheduledTaskProjectId(scopedProjects, scope),
         },
   );
   // Pinned first. The chosen project stays listed after it is archived.
