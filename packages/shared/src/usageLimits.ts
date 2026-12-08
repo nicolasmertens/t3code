@@ -24,6 +24,22 @@ import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
 
+/** Returns true when an Antigravity usage window meters the given model (or alias). */
+function antigravityWindowLimitsModel(
+  window: Pick<ServerProviderUsageWindow, "id">,
+  model: string,
+  models?: ServerProvider["models"],
+): boolean {
+  // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
+  // A saved default is an alias of the model the instance advertises as its default.
+  const slug = models?.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
+  const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
+  const pool = window.id.match(/^(gemini|3p)-/)?.[1];
+  return (
+    pool === undefined || family === undefined || (pool === "gemini") === (family === "gemini")
+  );
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
@@ -48,20 +64,10 @@ export function exhaustedUsageWindow(
       const auto = exhausted.find((window) => window.id === "autoPercentUsed");
       return /^(auto|default|grok|composer)/.test(model) ? auto && api : api;
     }
-    case "antigravity": {
-      // `agy usage` meters Gemini and Claude/GPT ("3p-") models in separate buckets.
-      // A saved default is an alias of the model the instance advertises as its default.
-      const slug = provider.models.find((entry) => entry.aliases?.includes(model))?.slug ?? model;
-      const family = slug.match(/^(gemini|claude|gpt)-/)?.[1];
-      return exhausted.find((window) => {
-        const pool = window.id.match(/^(gemini|3p)-/)?.[1];
-        return (
-          pool === undefined ||
-          family === undefined ||
-          (pool === "gemini") === (family === "gemini")
-        );
-      });
-    }
+    case "antigravity":
+      return exhausted.find((window) =>
+        antigravityWindowLimitsModel(window, model, provider.models),
+      );
     case "codex": {
       // Seat-based plans spend credits only past their plan windows, so the credit cap blocks only plans without them.
       const hasPlanWindows = windows.some(
@@ -1194,6 +1200,7 @@ function usageWindowAppliesToModel(
   window: ServerProviderUsageWindow,
   model: string,
   allWindows: readonly ServerProviderUsageWindow[],
+  models?: ServerProvider["models"],
 ): boolean {
   if (window.modelIds !== undefined && !window.modelIds.includes(model)) {
     return false;
@@ -1203,7 +1210,7 @@ function usageWindowAppliesToModel(
   }
   switch (driver) {
     case "antigravity":
-      return antigravityWindowLimitsModel(window, model);
+      return antigravityWindowLimitsModel(window, model, models);
     case "claudeAgent": {
       if (
         window.id === "monthly_spend" &&
@@ -1241,12 +1248,13 @@ function summarizeAccountQuota(
   limits: ServerProviderUsageLimits | undefined,
   model: string,
   now: number,
+  models?: ServerProvider["models"],
 ): SmartRouteModelQuota {
   if (!limits || limits.unavailable !== undefined) {
     return { remainingPct: null, resetsAtMs: null, exhausted: false };
   }
   const matching = limits.windows.filter((w) =>
-    usageWindowAppliesToModel(driver, w, model, limits.windows),
+    usageWindowAppliesToModel(driver, w, model, limits.windows, models),
   );
   if (matching.length === 0) {
     return { remainingPct: null, resetsAtMs: null, exhausted: false };
@@ -1293,6 +1301,7 @@ export function resolveSmartRouteModelQuota(input: {
       input.provider.usageLimits,
       input.model,
       input.now,
+      input.provider.models,
     );
   }
   const report = collectProviderUsageLimits(

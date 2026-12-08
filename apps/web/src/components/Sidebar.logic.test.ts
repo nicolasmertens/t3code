@@ -1358,6 +1358,7 @@ describe("Waiting On sidebar logic", () => {
       target: { section: "waiting-on", pinnedOrder: [], activeOrder: [] },
       pinnedOrder: [],
       pinnedKeysById: new Map(),
+      reorderableKeys: new Set(["a"]),
       activeOrder: ["a"],
       activeKeysById: new Map(),
     });
@@ -1371,6 +1372,7 @@ describe("Waiting On sidebar logic", () => {
       target: { section: "waiting-on", pinnedOrder: [], activeOrder: [] },
       pinnedOrder: [],
       pinnedKeysById: new Map(),
+      reorderableKeys: new Set(["a"]),
       activeOrder: ["a"],
       activeKeysById: new Map(),
     });
@@ -1382,6 +1384,7 @@ describe("Waiting On sidebar logic", () => {
       target: { section: "active", pinnedOrder: [], activeOrder: [] },
       pinnedOrder: [],
       pinnedKeysById: new Map(),
+      reorderableKeys: new Set(["w"]),
       activeOrder: [],
       activeKeysById: new Map(),
     });

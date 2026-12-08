@@ -1352,7 +1352,7 @@ export function useThreadListActions(): {
     const succeeded: {
       readonly thread: EnvironmentThreadShell;
       readonly claim: ReturnType<typeof ThreadUndo.begin>;
-      readonly plan: ThreadUndo.ThreadUndoPlan;
+      readonly plan: ThreadUndo.BrowneThreadUndoPlan;
     }[] = [];
     await Promise.all(
       eligible.map((thread) => {

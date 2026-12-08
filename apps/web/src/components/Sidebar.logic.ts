@@ -224,7 +224,7 @@ export type SidebarSection =
   | "settled";
 
 export function isScheduledThreadNeedingAttention(
-  thread: ThreadStatusInput & SidebarThreadStatusInput,
+  thread: ThreadStatusInput & ThreadListRowStatusInput,
 ): boolean {
   const status = resolveSidebarRowStatus(thread);
   return (
@@ -345,7 +345,7 @@ type SidebarThreadDropPlan =
     }
   | {
       readonly kind: "move-active";
-      readonly order: readonly string[];
+      readonly order: readonly string[] | null;
       readonly assignments: ReadonlyArray<{ readonly id: string; readonly orderKey: string }>;
       readonly unpin: boolean;
       readonly unsettle: boolean;
