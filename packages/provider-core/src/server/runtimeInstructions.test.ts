@@ -27,12 +27,17 @@ describe("buildRuntimeInstructions", () => {
     assert.notMatch(instructions, /<runtime_info>[^<]*\n/);
     assert.include(
       instructions,
+      "Always reply in clear, plain everyday language for a decision-maker",
+    );
+    assert.include(instructions, "unasked inventories of created or edited files");
+    assert.include(
+      instructions,
       "embed them inline with Markdown image syntax and absolute paths, as in ![Caption](/abs/path/preview.png)",
     );
     assert.include(instructions, "Put 2-4 related visuals in one image paragraph");
     assert.include(
       instructions,
-      "Link every other file (and secondary or bulk files) by its absolute path, as in [http.ts:42](/abs/path/http.ts:42)",
+      "Only link non-visual files that the user asked for or needs to open directly, using absolute paths as in [http.ts:42](/abs/path/http.ts:42)",
     );
     assert.include(
       instructions,
