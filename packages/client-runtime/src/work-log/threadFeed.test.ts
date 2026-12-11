@@ -1,6 +1,7 @@
 import {
   CheckpointId,
   CheckpointScopeId,
+  ContextHandoffId,
   MessageId,
   RuntimeRequestId,
   NodeId,
@@ -3722,3 +3723,184 @@ it.each(["hideAll", "hideSuccessful"] as const)(
     expect(legacyCollapsed.some((row) => row.type === "run-fold")).toBe(false);
   },
 );
+
+it("keeps a prior failed run's fold duration bounded when a later run begins with a handoff", () => {
+  const run1 = RunId.make("run-1");
+  const run2 = RunId.make("run-2");
+  const run1Prompt: OrchestrationV2TurnItem = {
+    ...userMessage("2026-06-20T00:00:00.000Z"),
+    id: TurnItemId.make("run1-user"),
+    messageId: MessageId.make("run1-user"),
+    runId: run1,
+    ordinal: 1000001,
+  };
+  const run1Cmd: OrchestrationV2TurnItem = {
+    ...command("2026-06-20T00:00:05.000Z"),
+    id: TurnItemId.make("run1-cmd"),
+    runId: run1,
+    ordinal: 1000002,
+  };
+  const run1Error: OrchestrationV2TurnItem = {
+    ...base("run1-err", "2026-06-20T00:00:31.000Z", 1000003),
+    runId: run1,
+    type: "error",
+    status: "failed",
+    failure: {
+      class: "provider_error",
+      message: "Request contains an invalid argument.",
+      code: "INVALID_ARGUMENT",
+      retryable: false,
+    },
+  };
+  const run2Handoff: OrchestrationV2TurnItem = {
+    ...base("run2-handoff", "2026-06-20T00:14:26.000Z", 2000001),
+    runId: run2,
+    type: "handoff",
+    contextHandoffId: ContextHandoffId.make("handoff-1"),
+    fromProviderThreadIds: [ProviderThreadId.make("pt-1")],
+    toProviderThreadId: ProviderThreadId.make("pt-2"),
+    fromProviderInstanceIds: [ProviderInstanceId.make("antigravity_max_antigravity")],
+    toProviderInstanceId: ProviderInstanceId.make("antigravity"),
+    strategy: "full_thread_summary",
+  };
+  const run2Prompt: OrchestrationV2TurnItem = {
+    ...userMessage("2026-06-20T00:14:26.000Z"),
+    id: TurnItemId.make("run2-user"),
+    messageId: MessageId.make("run2-user"),
+    runId: run2,
+    ordinal: 2000002,
+  };
+  const presented = deriveThreadFeedPresentation(
+    buildThreadFeed([
+      projected(run1Prompt, 0),
+      projected(run1Cmd, 1),
+      projected(run1Error, 2),
+      projected(run2Handoff, 3),
+      projected(run2Prompt, 4),
+    ]),
+    null,
+    new Set(),
+  );
+  const run1Fold = presented.find((entry) => entry.type === "run-fold");
+  expect(run1Fold).toMatchObject({ type: "run-fold", runId: run1, label: "Worked for 31s" });
+  expect(presented.map((entry) => entry.type)).toEqual([
+    "message",
+    "run-fold",
+    "activity-group",
+    "activity-group",
+    "message",
+  ]);
+});
+
+it("suppresses duplicate Antigravity inline error assistant messages when a failed error item exists", () => {
+  const run1 = RunId.make("run-1");
+  const run2 = RunId.make("run-2");
+  const run3 = RunId.make("run-3");
+  const warningText = "\n⚠ INVALID_ARGUMENT (code 400): Request contains an invalid argument.\n";
+
+  const presentedWithBoth = deriveThreadFeedPresentation(
+    buildThreadFeed([
+      projected({ ...userMessage("2026-06-20T00:00:00.000Z"), runId: run1 }, 0),
+      projected(
+        {
+          ...assistantMessage("2026-06-20T00:00:02.000Z"),
+          id: TurnItemId.make("dup-warning"),
+          messageId: MessageId.make("dup-warning"),
+          runId: run1,
+          text: warningText,
+        },
+        1,
+      ),
+      projected(
+        {
+          ...base("err-1", "2026-06-20T00:00:03.000Z", 2),
+          runId: run1,
+          type: "error",
+          status: "failed",
+          failure: {
+            class: "provider_error",
+            message: "Request contains an invalid argument.",
+            code: "INVALID_ARGUMENT",
+            retryable: false,
+          },
+        },
+        2,
+      ),
+    ]),
+    null,
+    new Set(),
+  );
+  expect(
+    presentedWithBoth.filter(
+      (entry) => entry.type === "message" && entry.message.role === "assistant",
+    ),
+  ).toHaveLength(0);
+  expect(
+    presentedWithBoth.some(
+      (entry) =>
+        entry.type === "activity-group" &&
+        entry.activities.some((activity) => activity.projectedItem.item.type === "error"),
+    ),
+  ).toBe(true);
+
+  const presentedWithoutErrorItem = deriveThreadFeedPresentation(
+    buildThreadFeed([
+      projected({ ...userMessage("2026-06-20T00:00:00.000Z"), runId: run2 }, 0),
+      projected(
+        {
+          ...assistantMessage("2026-06-20T00:00:02.000Z"),
+          id: TurnItemId.make("solo-warning"),
+          messageId: MessageId.make("solo-warning"),
+          runId: run2,
+          text: warningText,
+        },
+        1,
+      ),
+    ]),
+    null,
+    new Set(),
+  );
+  expect(
+    presentedWithoutErrorItem.filter(
+      (entry) => entry.type === "message" && entry.message.role === "assistant",
+    ),
+  ).toHaveLength(1);
+
+  const presentedWithNormalReplyAndError = deriveThreadFeedPresentation(
+    buildThreadFeed([
+      projected({ ...userMessage("2026-06-20T00:00:00.000Z"), runId: run3 }, 0),
+      projected(
+        {
+          ...assistantMessage("2026-06-20T00:00:02.000Z"),
+          id: TurnItemId.make("real-reply"),
+          messageId: MessageId.make("real-reply"),
+          runId: run3,
+          text: "Partial answer before failure.",
+        },
+        1,
+      ),
+      projected(
+        {
+          ...base("err-3", "2026-06-20T00:00:03.000Z", 2),
+          runId: run3,
+          type: "error",
+          status: "failed",
+          failure: {
+            class: "provider_error",
+            message: "Request contains an invalid argument.",
+            code: "INVALID_ARGUMENT",
+            retryable: false,
+          },
+        },
+        2,
+      ),
+    ]),
+    null,
+    new Set(),
+  );
+  expect(
+    presentedWithNormalReplyAndError.filter(
+      (entry) => entry.type === "message" && entry.message.role === "assistant",
+    ),
+  ).toHaveLength(1);
+});

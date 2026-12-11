@@ -1513,18 +1513,12 @@ describe("AcpRegistryAdapterV2", () => {
         new: stdio("Bearer opened-token"),
         load: stdio("Bearer rotated-token"),
       });
-      // Local agy / antigravity commands defer optional tools through tool_call, as the Antigravity provider does.
+      // Local agy / antigravity commands expose T3 MCP tools directly without deferred-proxy.
       const agyStdio = stdio("Bearer opened-token");
-      const expectedAgyStdio = [
-        {
-          ...agyStdio[0],
-          env: [...agyStdio[0]!.env, { name: "T3_ACP_MCP_TOOL_EXPOSURE", value: "deferred-proxy" }],
-        },
-      ];
       assert.deepEqual(
         (yield* sessionMcpServers({ source: "local", commandPath: "agy", commandArgs: ["acp"] }))
           .new,
-        expectedAgyStdio,
+        agyStdio,
       );
       assert.deepEqual(
         (yield* sessionMcpServers({
@@ -1532,7 +1526,7 @@ describe("AcpRegistryAdapterV2", () => {
           commandPath: "antigravity",
           commandArgs: ["acp"],
         })).new,
-        expectedAgyStdio,
+        agyStdio,
       );
       // Command Code cannot start the stdio bridge on Windows: it spawns MCP commands through
       // cmd.exe, which splits the unquoted T3 executable path at the space.

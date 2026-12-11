@@ -89,6 +89,13 @@ const STATUS_NOT_FOUND_ERROR = Buffer.concat([
     'NOT_FOUND (code 404): Requested entity was not found.\u001a\u0080\u0001HTTP 404 Not Found\n\n{"error":{"code":404,"message":"Requested entity was not found.","status":"NOT_FOUND"}}',
   ),
 ]);
+// Protobuf field 2 length 0x42 (66 bytes) is ASCII 'B' right before INVALID_ARGUMENT.
+const STATUS_INVALID_ARGUMENT_ERROR = Buffer.concat([
+  Buffer.from([0x12, 0x42]),
+  Buffer.from(
+    'INVALID_ARGUMENT (code 400): Request contains an invalid argument.\u001a\u00a8\u0001HTTP 400\n\n{"error":{"code":400,"message":"Request contains an invalid argument.","status":"INVALID_ARGUMENT"}}',
+  ),
+]);
 const STATUS_INVALID_MEDIA_ERROR = Buffer.concat([
   Buffer.from([0x12, 0x37]),
   Buffer.from(
@@ -279,6 +286,28 @@ describe("watchAntigravityPromptOutcome", () => {
           retryable: false,
         }),
       );
+      assert.deepEqual(
+        yield* turn([
+          [USER_INPUT, input],
+          [ERROR_MESSAGE, STATUS_INVALID_ARGUMENT_ERROR],
+        ]),
+        reusable({
+          class: "provider_error",
+          message: "Request contains an invalid argument.",
+          code: "INVALID_ARGUMENT",
+          retryable: false,
+        }),
+      );
+      const midTurnInvalidArgument = yield* turn([
+        [USER_INPUT, input],
+        [PLANNER_RESPONSE, reply],
+        [TOOL, reply],
+        [ERROR_MESSAGE, STATUS_INVALID_ARGUMENT_ERROR],
+      ]);
+      assert.equal(midTurnInvalidArgument?.failure.class, "provider_error");
+      assert.equal(midTurnInvalidArgument?.failure.code, "INVALID_ARGUMENT");
+      assert.equal(midTurnInvalidArgument?.failure.retryable, true);
+      assert.equal(midTurnInvalidArgument?.threadDisposition, "broken");
       assert.deepInclude(
         (yield* turn([
           [USER_INPUT, input],
@@ -522,6 +551,19 @@ describe("watchAntigravityPromptOutcome", () => {
       isAntigravityBrokenHistoryFailure({
         code: "INVALID_ARGUMENT",
         message: "Could not process image",
+      }),
+    );
+    assert.isTrue(
+      isAntigravityBrokenHistoryFailure({
+        code: "BINVALID_ARGUMENT",
+        message: "Request contains an invalid argument.",
+      }),
+    );
+    assert.isTrue(
+      isAntigravityBrokenHistoryFailure({
+        code: "INVALID_ARGUMENT",
+        message:
+          "Antigravity rejected this request mid-turn (INVALID_ARGUMENT). The next message starts a fresh Antigravity session with this thread's context.",
       }),
     );
     assert.isFalse(

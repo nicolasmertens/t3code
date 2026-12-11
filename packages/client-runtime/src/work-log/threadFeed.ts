@@ -449,6 +449,25 @@ export function isContextHandoffActivityGroup(entry: ThreadFeedActivityGroup): b
   );
 }
 
+const ANTIGRAVITY_INLINE_ERROR_MESSAGE =
+  /^\u26a0\s+(?:[A-Z_]+\s+\(code\s+\d{3}\)|Error\s+\d{3},\s+Message:)/;
+
+function isRedundantProviderErrorAssistantMessage(
+  entry: ThreadFeedEntry,
+  failedErrorRunIds: ReadonlySet<RunId>,
+): boolean {
+  if (
+    entry.type !== "message" ||
+    entry.message.role !== "assistant" ||
+    entry.message.runId === null ||
+    !failedErrorRunIds.has(entry.message.runId)
+  ) {
+    return false;
+  }
+  const trimmed = entry.message.text.trim();
+  return !trimmed.includes("\n") && ANTIGRAVITY_INLINE_ERROR_MESSAGE.test(trimmed);
+}
+
 export function isSecretRequestActivityGroup(entry: ThreadFeedActivityGroup): boolean {
   return (
     entry.activities.length === 1 &&
@@ -1658,6 +1677,8 @@ function groupFeedEntriesByRun(feed: ReadonlyArray<ThreadFeedEntry>): {
     }
     const ownRunId = feedEntryFoldRunId(entry, runlessKey);
     if (!ownRunId) continue;
+    // Context handoffs precede their run's user message as dividers and never belong to a run fold or timer.
+    if (entry.type === "activity-group" && isContextHandoffActivityGroup(entry)) continue;
     // Resumed subagents keep their original turn position and fold, leaving later run folds under their own prompts.
     const runId =
       responseKey !== null && (promptIndexByRunId.get(ownRunId) ?? -1) > index
@@ -2294,6 +2315,20 @@ export function deriveThreadFeedPresentation(
       }
     }
   }
+  const failedErrorRunIds = new Set<RunId>();
+  for (const entry of feed) {
+    if (
+      entry.type === "activity-group" &&
+      entry.runId !== null &&
+      entry.activities.some(
+        (activity) =>
+          activity.projectedItem.item.type === "error" &&
+          activity.projectedItem.item.status === "failed",
+      )
+    ) {
+      failedErrorRunIds.add(entry.runId);
+    }
+  }
   for (let index = start; index < feed.length; index += 1) {
     let entry = feed[index]!;
     if (
@@ -2303,6 +2338,7 @@ export function deriveThreadFeedPresentation(
       entry.type === "viewed-images"
     )
       continue;
+    if (isRedundantProviderErrorAssistantMessage(entry, failedErrorRunIds)) continue;
     const runId = feedEntryRunId(entry);
     if (runId !== null) {
       if (!firstEntryByRun.has(runId)) firstEntryByRun.set(runId, index);

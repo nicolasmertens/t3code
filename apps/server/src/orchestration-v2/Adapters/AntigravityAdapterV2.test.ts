@@ -1509,12 +1509,12 @@ describe("AntigravityAdapterV2 html_render pages", () => {
         Array.isArray(httpServer.headers)
           ? httpServer.headers
           : [];
-      assert.isTrue(
+      assert.isFalse(
         stdioEnv.some(
           (entry) => entry.name === "T3_ACP_MCP_TOOL_EXPOSURE" && entry.value === "deferred-proxy",
         ),
       );
-      assert.isTrue(
+      assert.isFalse(
         httpHeaders.some(
           (entry) =>
             typeof entry === "object" &&
