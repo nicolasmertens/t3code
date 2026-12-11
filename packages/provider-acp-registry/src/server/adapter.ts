@@ -281,7 +281,6 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
       ? {
           wakeOnDetachedRequest: true,
           replyEndsWithUsageUpdate: true,
-          deferMcpTools: "proxy" as const,
           extractElicitationForm: extractAntigravityElicitationForm,
         }
       : {}),

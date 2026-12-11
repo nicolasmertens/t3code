@@ -280,8 +280,9 @@ export function makeAntigravityAcpAdapterFlavor(
     supportsNativeGoals: options.supportsNativeGoals ?? Effect.succeed(false),
     // Agents that advertise HTTP MCP skip the stdio bridge process; others keep stdio.
     mcpOverHttp: true,
-    // Antigravity freezes its toolbox per turn, so optional T3 tools run through `tool_call`.
-    deferMcpTools: "proxy",
+    // Antigravity 1.5 natively lazy-loads MCP tool schemas on disk via `call_mcp_tool`, and
+    // double-proxying through `tool_search`/`tool_call` triggers mid-stream INVALID_ARGUMENT
+    // aborts on `gemini-pro-orchestrator-neon`.
     sessionCarriesPullRequestLinking: antigravityAppendsSystemPrompt,
     makeRuntime,
     buildAttachmentPrompt: ({ text, attachments, resolveAttachmentPath, promptCapabilities }) =>

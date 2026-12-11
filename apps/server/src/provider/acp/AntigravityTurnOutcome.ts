@@ -26,10 +26,15 @@ const MAX_ERROR_PAYLOAD_BYTES = 16_384;
 // stops at the next error, so each start scans its own span and the match stays linear.
 const API_ERROR =
   /Error (\d{3}), Message: ((?:(?!, Status: |Error \d{3}, Message: ).)+), Status: ([A-Z_]+|\d{3}[^,\n]*)/s;
+const GRPC_STATUS_CODE =
+  "CANCELLED|UNKNOWN|INVALID_ARGUMENT|DEADLINE_EXCEEDED|NOT_FOUND|ALREADY_EXISTS|PERMISSION_DENIED|RESOURCE_EXHAUSTED|FAILED_PRECONDITION|ABORTED|OUT_OF_RANGE|UNIMPLEMENTED|INTERNAL|UNAVAILABLE|DATA_LOSS|UNAUTHENTICATED";
 // Antigravity 1.5 with a Google account writes "STATUS (code NNN): message".
-const STATUS_ERROR = /(?<![A-Z_])([A-Z_]+) \(code (\d{3})\): (\P{Cc}+)/u;
+// Match canonical gRPC status names so a preceding protobuf length byte in A-Z (e.g. 0x42 'B') is not captured.
+const STATUS_ERROR = new RegExp(`(${GRPC_STATUS_CODE}) \\(code (\\d{3})\\): (\\P{Cc}+)`, "u");
 const ANTIGRAVITY_INVALID_THINKING_SIGNATURE_CODE = "INVALID_THINKING_SIGNATURE";
 const ANTIGRAVITY_INVALID_MEDIA_CODE = "INVALID_MEDIA";
+const ANTIGRAVITY_MID_TURN_INVALID_ARGUMENT_MESSAGE =
+  "Antigravity rejected this request mid-turn (INVALID_ARGUMENT). The next message starts a fresh Antigravity session with this thread's context.";
 // Newer Antigravity builds attach the HTTP JSON body (pretty-printed or compact) to the error step.
 const ERROR_JSON_START = /\{\s*"error"\s*:/g;
 const decodeVerificationError = Schema.decodeUnknownOption(
@@ -76,6 +81,9 @@ export function isAntigravityBrokenHistoryFailure(failure: {
   return (
     failure.code === ANTIGRAVITY_INVALID_MEDIA_CODE ||
     failure.code === ANTIGRAVITY_INVALID_THINKING_SIGNATURE_CODE ||
+    failure.code === "BINVALID_ARGUMENT" ||
+    (failure.code === "INVALID_ARGUMENT" &&
+      failure.message.includes("starts a fresh Antigravity session")) ||
     isAntigravityInvalidMediaText(failure.message) ||
     INVALID_THINKING_SIGNATURE.test(failure.message)
   );
@@ -308,6 +316,17 @@ function turnFailure(
     );
   }
   const [, httpStatus, message, status] = apiError;
+  if (httpStatus === "400" && status === "INVALID_ARGUMENT" && step?.reachedModel === true) {
+    return {
+      failure: makeProviderFailure({
+        class: "provider_error",
+        message: ANTIGRAVITY_MID_TURN_INVALID_ARGUMENT_MESSAGE,
+        code: "INVALID_ARGUMENT",
+        retryable: true,
+      }),
+      threadDisposition: "broken",
+    };
+  }
   const rateLimited = httpStatus === "429" || status === "RESOURCE_EXHAUSTED";
   // A 404 before the model answered is an unknown or unentitled model; after, a transient edge error.
   const transientNotFound = httpStatus === "404" && step?.reachedModel === true;
