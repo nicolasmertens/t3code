@@ -858,7 +858,7 @@ export const make = Effect.fn("DirectApnsService.make")(function* (
                   bundleId,
                   request: makePushNotificationRequest({
                     token: device.pushToken,
-                    notification: notificationForActivity(notificationRow),
+                    notification: notificationForActivity(notificationRow, input.state?.detail),
                   }),
                 });
                 if (res.ok) {
@@ -891,7 +891,10 @@ export const make = Effect.fn("DirectApnsService.make")(function* (
               if (device.activityPushToken && device.preferences.liveActivitiesEnabled) {
                 const liveActivityAlert = sentStandardPush
                   ? null
-                  : alertForActivityRows(notificationRow ? [notificationRow] : []);
+                  : alertForActivityRows(
+                      notificationRow ? [notificationRow] : [],
+                      input.state?.detail,
+                    );
                 if (nextAggregate === null || nextAggregate.activeCount === 0) {
                   const res = yield* client.sendLiveActivity({
                     environment: apsEnvironment,

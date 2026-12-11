@@ -105,6 +105,7 @@ import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
   hasUnseenCompletion,
+  hasUnseenSilentQuestion,
   resolveThreadListRowStatus,
   shouldRecedeThreadListRow,
 } from "@t3tools/client-runtime/state/thread-status";
@@ -321,6 +322,7 @@ function SidebarThreadTooltip({
   modelInstanceId,
   modelLabel,
   branchMismatch,
+  silentQuestionSnippet,
   terminalStatus,
   terminalProcessCount,
 }: {
@@ -339,9 +341,16 @@ function SidebarThreadTooltip({
     threadBranch: string;
     currentBranch: string;
   } | null;
+  silentQuestionSnippet?: string | null | undefined;
   terminalStatus: TerminalStatusIndicator | null;
   terminalProcessCount: number;
 }) {
+  const effectiveSilentQuestionSnippet =
+    silentQuestionSnippet !== undefined
+      ? silentQuestionSnippet
+      : hasUnseenSilentQuestion(thread)
+        ? (thread.silentQuestionSnippet ?? null)
+        : null;
   const driverKind = providerEntry?.driverKind ?? null;
   const worktreePath = thread.worktreePath?.trim();
   const previousProviderNames = thread.providerInstanceHistory
@@ -414,6 +423,15 @@ function SidebarThreadTooltip({
             <div className="min-w-0 flex-1 wrap-break-word">
               {thread.waitingOnReason ?? gt`Waiting On`}
             </div>
+          </div>
+        ) : null}
+        {effectiveSilentQuestionSnippet ? (
+          <div className="flex min-w-0 items-start gap-2 text-info-foreground">
+            <MessageCircleQuestionIcon
+              aria-hidden
+              className="mt-0.5 size-3 shrink-0 stroke-current"
+            />
+            <div className="min-w-0 flex-1 wrap-break-word">{effectiveSilentQuestionSnippet}</div>
           </div>
         ) : null}
         {driverKind ? (
@@ -883,6 +901,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   const isWaitingOnRow = variantAction === "clear-waiting-on";
   const isUnread = !isWaitingOnRow && hasUnseenCompletion({ ...thread, lastVisitedAt });
+  const silentQuestionSnippet =
+    !isWaitingOnRow && hasUnseenSilentQuestion({ ...thread, lastVisitedAt })
+      ? (thread.silentQuestionSnippet ?? null)
+      : null;
   const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
@@ -1008,6 +1030,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       modelInstanceId={modelInstanceId}
       modelLabel={modelLabel}
       branchMismatch={branchMismatch}
+      silentQuestionSnippet={silentQuestionSnippet}
       terminalStatus={terminalStatus}
       terminalProcessCount={terminalProcessCount}
     />
@@ -1776,6 +1799,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     reservesWrappedTitle: titleWraps && !titleGrows,
   })}rem`;
   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
+  const silentQuestionLine =
+    silentQuestionSnippet === null ? null : (
+      <div
+        data-testid="sidebar-silent-question-snippet"
+        className={cn(
+          "mt-0.5 flex min-w-0 items-center gap-1 text-xs text-info-foreground",
+          inFolderVariant && "ps-9",
+        )}
+      >
+        <MessageCircleQuestionIcon aria-hidden className="size-3 shrink-0" />
+        <span className="truncate">{silentQuestionSnippet}</span>
+      </div>
+    );
 
   if (variant !== "card") {
     const multiline = variant === "folder-multiline";
@@ -2158,6 +2194,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             </span>
           </div>
           {multiline ? metaLine : null}
+          {multiline ? silentQuestionLine : null}
         </ThreadHoverCardTrigger>
       </li>
     );
@@ -2215,7 +2252,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           className={cn(
             "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
             isAttachedActive && "md:pe-4.5",
-            titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
+            titleGrows || silentQuestionSnippet !== null
+              ? "min-h-(--sidebar-card-height)"
+              : "h-(--sidebar-card-height)",
           )}
           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
         >
@@ -2419,6 +2458,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             </div>
           )}
           {metaLine}
+          {silentQuestionLine}
         </div>
       </ThreadHoverCardTrigger>
     </li>

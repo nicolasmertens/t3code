@@ -1,6 +1,7 @@
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { effectiveSnoozed, effectiveWaitingOn } from "@t3tools/client-runtime/state/thread-settled";
+import { hasUnseenSilentQuestion } from "@t3tools/client-runtime/state/thread-status";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Notifications from "expo-notifications";
 import { useEffect } from "react";
@@ -52,6 +53,8 @@ export type DismissCheckThreadShell = Pick<
       | "waitingOnReason"
       | "pendingUserInputAt"
       | "pendingGuestMessageCount"
+      | "silentQuestionSnippet"
+      | "background"
       | "source"
     >
   >;
@@ -157,7 +160,10 @@ function shouldDismissForShellState(input: {
   }
 
   const hasApproval = shell.hasPendingApprovals || shell.pendingSubagentRequest === "approval";
-  const hasInput = shell.hasPendingUserInput || shell.pendingSubagentRequest === "user_input";
+  const hasInput =
+    shell.hasPendingUserInput ||
+    shell.pendingSubagentRequest === "user_input" ||
+    hasUnseenSilentQuestion(shell);
   if (phase === "waiting_for_approval" && !hasApproval) {
     return true;
   }

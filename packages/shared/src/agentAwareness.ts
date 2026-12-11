@@ -99,9 +99,39 @@ export interface ProjectThreadAwarenessV2Input {
     | "status"
     | "title"
     | "updatedAt"
-  >;
+  > &
+    Partial<
+      Pick<
+        OrchestrationV2ThreadShell,
+        | "silentQuestionSnippet"
+        | "waitingOnAt"
+        | "lastVisitedAt"
+        | "latestRunCompletedAt"
+        | "background"
+      >
+    >;
   /** What a live subagent below this thread is waiting on the user for. */
   readonly pendingSubagentRequest?: SubagentRequestAwareness | null;
+}
+
+export function isUnseenSilentQuestionAwareness(
+  thread: Pick<
+    ProjectThreadAwarenessV2Input["thread"],
+    | "silentQuestionSnippet"
+    | "waitingOnAt"
+    | "background"
+    | "lastVisitedAt"
+    | "latestRunCompletedAt"
+  >,
+): boolean {
+  const snippet = thread.silentQuestionSnippet?.trim();
+  if (!snippet) return false;
+  if (thread.waitingOnAt != null) return false;
+  if (thread.background === true) return false;
+  if (thread.lastVisitedAt != null && thread.latestRunCompletedAt != null) {
+    return DateTime.isGreaterThan(thread.latestRunCompletedAt, thread.lastVisitedAt);
+  }
+  return true;
 }
 
 export function projectThreadAwarenessV2(
@@ -130,19 +160,27 @@ export function projectThreadAwarenessV2(
   ) {
     return null;
   }
+  const silentQuestionSnippet =
+    phase === "completed" && isUnseenSilentQuestionAwareness(thread)
+      ? thread.silentQuestionSnippet?.trim() || undefined
+      : undefined;
+  const effectivePhase: AgentAwarenessPhase =
+    silentQuestionSnippet !== undefined ? "waiting_for_input" : phase;
   const detail =
-    phase === "completed"
-      ? "Review the completed task."
-      : phase === "failed"
-        ? "The agent run failed."
-        : undefined;
+    silentQuestionSnippet !== undefined
+      ? silentQuestionSnippet
+      : effectivePhase === "completed"
+        ? "Review the completed task."
+        : effectivePhase === "failed"
+          ? "The agent run failed."
+          : undefined;
   return {
     environmentId,
     threadId: thread.id,
     projectTitle: project.title,
     threadTitle: thread.title,
-    phase,
-    headline: headlineForPhase(phase),
+    phase: effectivePhase,
+    headline: headlineForPhase(effectivePhase),
     ...(detail === undefined ? {} : { detail }),
     modelTitle: thread.modelSelection.model,
     // A child's request leaves the parent's own timestamp alone. Alerts are

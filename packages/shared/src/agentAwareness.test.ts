@@ -31,6 +31,11 @@ describe("projectThreadAwarenessV2", () => {
         | "pendingRuntimeRequest"
         | "lineage"
         | "settledOverride"
+        | "silentQuestionSnippet"
+        | "waitingOnAt"
+        | "lastVisitedAt"
+        | "latestRunCompletedAt"
+        | "background"
       >
     > = {},
   ) => ({
@@ -216,5 +221,93 @@ describe("projectThreadAwarenessV2", () => {
         }),
       }),
     ).toMatchObject({ phase: "running", headline: "Agent is working" });
+  });
+
+  it("promotes an unseen completed silent question to waiting_for_input with its snippet", () => {
+    const completedAt = DateTime.makeUnsafe("2026-05-22T12:00:05.000Z");
+    const visitedBefore = DateTime.makeUnsafe("2026-05-22T11:59:00.000Z");
+    const visitedAfter = DateTime.makeUnsafe("2026-05-22T12:00:06.000Z");
+    const snippet = "All tests passed. Want me to open the PR now?";
+
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          status: "completed",
+          silentQuestionSnippet: snippet,
+          latestRunCompletedAt: completedAt,
+          lastVisitedAt: visitedBefore,
+        }),
+      }),
+    ).toMatchObject({
+      phase: "waiting_for_input",
+      headline: "Waiting for input",
+      detail: snippet,
+    });
+
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          status: "completed",
+          silentQuestionSnippet: snippet,
+          latestRunCompletedAt: completedAt,
+          lastVisitedAt: visitedAfter,
+        }),
+      }),
+    ).toMatchObject({
+      phase: "completed",
+      headline: "Agent finished",
+    });
+
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          status: "completed",
+          silentQuestionSnippet: snippet,
+          waitingOnAt: updatedAt,
+        }),
+      }),
+    ).toMatchObject({ phase: "completed" });
+
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          status: "completed",
+          silentQuestionSnippet: snippet,
+          background: true,
+        }),
+      }),
+    ).toMatchObject({ phase: "completed" });
+
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          status: "completed",
+          silentQuestionSnippet: snippet,
+          latestRunStopRequested: true,
+        }),
+      }),
+    ).toBeNull();
+
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          status: "completed",
+          silentQuestionSnippet: snippet,
+          settledOverride: "settled",
+        }),
+      }),
+    ).toBeNull();
   });
 });

@@ -35,6 +35,7 @@ import {
 } from "../threadNotifications";
 import { resolveBackgroundThreadRequest } from "./backgroundThreadAnnouncement";
 import {
+  hasUnseenSilentQuestion,
   resolveThreadListStatus,
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
@@ -171,6 +172,13 @@ export function startThreadNotifications(
       return;
     const { notificationMode: mode, inAppNotificationsEnabled } = getClientSettings();
     const active = activeThread();
+    const bodyText =
+      kind === "input" &&
+      status === "input" &&
+      hasUnseenSilentQuestion(thread) &&
+      thread.silentQuestionSnippet
+        ? `${thread.title}: ${thread.silentQuestionSnippet}`
+        : thread.title;
     const title =
       kind === "completion"
         ? m(msg("Thread completed"))
@@ -199,7 +207,7 @@ export function startThreadNotifications(
         onRemove: (): void => forgetToast(toastKey, toastId),
         type: kind === "completion" ? "success" : status === "failed" ? "error" : "warning",
         title,
-        description: thread.title,
+        description: bodyText,
         data: {
           hideCopyButton: true,
           leadingIcon:
@@ -240,7 +248,7 @@ export function startThreadNotifications(
     const tag = threadNotificationTag(environmentId, thread.id);
     try {
       const notification = new Notification(title, {
-        body: thread.title,
+        body: bodyText,
         // Windows closes a toast that reuses a tag as soon as it shows, so its click never fires;
         // trackNotification closes the thread's previous one instead.
         tag: windows ? `${tag}-${(notificationSequence += 1)}` : tag,
@@ -299,6 +307,17 @@ export function startThreadNotifications(
       const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
       let status = resolveThreadListStatus(thread);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
+      const parsedCompletedAt = Date.parse(thread.latestRun?.completedAt ?? "");
+      const completedAt = Number.isFinite(parsedCompletedAt) ? parsedCompletedAt : null;
+      const nowMs = Date.now();
+      const isSilentQuestion =
+        status === "ready" &&
+        hasUnseenSilentQuestion(thread) &&
+        rawThread.latestRunStopRequested !== true &&
+        rawThread.background !== true &&
+        !isSnoozedForNotification(thread, completedAt, nowMs) &&
+        !isWaitingOnForNotification(thread);
+      if (isSilentQuestion) status = "input";
       const needsAttention =
         status === "input" ||
         status === "request" ||
@@ -315,8 +334,6 @@ export function startThreadNotifications(
           : `${thread.latestRun?.runId ?? ""}:${status}`;
       const completed = status === "ready" && thread.latestRun?.status === "completed";
       const settled = completed && !monitorHoldsWakeCompletion(rawThread);
-      const parsedCompletedAt = Date.parse(thread.latestRun?.completedAt ?? "");
-      const completedAt = Number.isFinite(parsedCompletedAt) ? parsedCompletedAt : null;
       const state = {
         raw: rawThread,
         subagentRequest,
@@ -325,7 +342,7 @@ export function startThreadNotifications(
         attention,
         requestId,
         settled,
-        completedAt: settled ? completedAt : null,
+        completedAt: settled || isSilentQuestion ? completedAt : null,
         backgroundWake: rawThread.latestRunBackgroundWake === true,
       };
       next.set(thread.id, state);

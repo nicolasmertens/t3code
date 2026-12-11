@@ -912,3 +912,56 @@ it.effect("suppresses terminal completion alert when thread is marked Waiting On
     );
   }),
 );
+
+it.effect(
+  "holds silent-question waits for 5s confirmation and suppresses them when visited or snoozed",
+  () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe(NOW)));
+      const { relay, currentShell, publications } = yield* makeTestRelay();
+      yield* relay.publishThread(THREAD_ID);
+      assert.equal(publications.length, 1);
+      assert.equal(publications[0]?.state?.phase, "running");
+
+      const snippet = "Checks passed. Want me to merge now?";
+      yield* Ref.set(
+        currentShell,
+        shell({
+          status: "completed",
+          latestRunCompletedAt: DateTime.makeUnsafe("2026-09-04T12:00:01.000Z"),
+          silentQuestionSnippet: snippet,
+        }),
+      );
+      yield* relay.publishThread(THREAD_ID);
+      // Still within the 5s hold window: must not publish prematurely.
+      assert.equal(publications.length, 1);
+
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.equal(publications.length, 2);
+      assert.equal(publications[1]?.state?.phase, "waiting_for_input");
+      assert.equal(publications[1]?.state?.detail, snippet);
+
+      // Snoozing a new silent-question completion suppresses the alert.
+      yield* Ref.set(
+        currentShell,
+        shell({
+          status: "running",
+        }),
+      );
+      yield* relay.publishThread(THREAD_ID);
+      yield* Ref.set(
+        currentShell,
+        shell({
+          status: "completed",
+          latestRunCompletedAt: DateTime.makeUnsafe("2026-09-04T12:00:10.000Z"),
+          snoozedUntil: DateTime.makeUnsafe("2026-09-04T13:00:00.000Z"),
+          silentQuestionSnippet: snippet,
+        }),
+      );
+      yield* relay.publishThread(THREAD_ID);
+      yield* TestClock.adjust("5 seconds");
+      yield* relay.drain;
+      assert.equal(publications.at(-1)?.state ?? null, null);
+    }),
+);

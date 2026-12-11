@@ -8,6 +8,7 @@ import {
   ChatImageAttachment,
   CommandId,
   EnvironmentId,
+  MessageId,
   NodeId,
   OrchestratorMcpThreadReadResult,
   ProjectId,
@@ -1301,6 +1302,15 @@ it.effect("t3_thread_organize dispatches wait_on and clear_waiting_on", () => {
       { type: "thread.wait-on", reason: "awaiting CI webhook" },
       { type: "thread.clear-waiting-on", reason: "user" },
     ]);
+    expect(markResult.structuredContent).toEqual({ sequence: 1 });
+    expect(clearResult.structuredContent).toEqual({ sequence: 2 });
+
+    const bareWaitResult = yield* callTool({ action: "wait_on" });
+    expect(bareWaitResult.isError).toBe(false);
+    expect(bareWaitResult.structuredContent).toMatchObject({
+      sequence: 3,
+      hint: expect.stringContaining("waitingOnReason"),
+    });
   }).pipe(
     Effect.provide(
       layerThreadToolkit.pipe(
@@ -1323,3 +1333,73 @@ it.effect("t3_thread_organize dispatches wait_on and clear_waiting_on", () => {
     ),
   );
 });
+
+it.effect(
+  "t3_thread_organize settle returns a hint only when the latest assistant reply asks a question",
+  () => {
+    let latestAssistantText = "Deployed the update and verified health checks.";
+    return Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const callSettle = () =>
+        server
+          .callTool({ name: "t3_thread_organize", arguments: { action: "settle" } })
+          .pipe(
+            Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+            Effect.provideService(McpSchema.McpServerClient, client),
+          );
+
+      const quietResult = yield* callSettle();
+      expect(quietResult.isError).toBe(false);
+      expect(quietResult.structuredContent).toEqual({ sequence: 1 });
+
+      latestAssistantText = "Tests are green. Want me to open the pull request?";
+      const questionResult = yield* callSettle();
+      expect(questionResult.isError).toBe(false);
+      expect(questionResult.structuredContent).toMatchObject({
+        sequence: 2,
+        hint: expect.stringContaining("waiting on the user"),
+      });
+    }).pipe(
+      Effect.provide(
+        layerThreadToolkit.pipe(
+          Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(NodeCrypto.layer),
+          Layer.provide(
+            Layer.mock(ThreadManagement.ThreadManagementService)({
+              getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
+              getProjectThreadRecords: ({ threadId: id }) => {
+                const base = McpToolAccessTestkit.idleThreadProjection(
+                  McpToolAccessTestkit.liveThreadShell(id),
+                );
+                const now = DateTime.makeUnsafe("2026-10-18T00:00:00.000Z");
+                return Effect.succeed({
+                  ...base,
+                  messages: [
+                    {
+                      id: MessageId.make("msg:assistant:1"),
+                      threadId: id,
+                      runId: null,
+                      nodeId: null,
+                      role: "assistant",
+                      text: latestAssistantText,
+                      attachments: [],
+                      streaming: false,
+                      createdBy: "agent",
+                      creationSource: "web",
+                      createdAt: now,
+                      updatedAt: now,
+                    },
+                  ],
+                });
+              },
+              settleThread: () =>
+                Effect.succeed({
+                  sequence: latestAssistantText.includes("?") ? 2 : 1,
+                }),
+            }),
+          ),
+        ),
+      ),
+    );
+  },
+);

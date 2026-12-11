@@ -284,10 +284,18 @@ export function shouldDismissThreadNotification(input: {
 
 export function alertForActivityRows(
   rows: ReadonlyArray<RelayAgentActivityAggregateRow>,
+  detail?: string | null,
 ): DirectApnsLiveActivityAlert | null {
   const first = rows[0];
   if (!first) return null;
   if (rows.length === 1) {
+    const trimmedDetail = detail?.trim();
+    if (first.phase === "waiting_for_input" && trimmedDetail) {
+      return {
+        title: first.threadTitle,
+        body: truncateText(`${first.projectTitle}: ${trimmedDetail}`, 160),
+      };
+    }
     return { title: first.threadTitle, body: `${first.status}: ${first.projectTitle}` };
   }
   return {
@@ -298,11 +306,17 @@ export function alertForActivityRows(
 
 export function notificationForActivity(
   row: RelayAgentActivityAggregateRow,
+  detail?: string | null,
 ): DirectApnsNotificationPayload {
   const activity = sanitizeAgentActivityAggregateRow(row);
+  const trimmedDetail = detail?.trim();
+  const body =
+    row.phase === "waiting_for_input" && trimmedDetail
+      ? truncateText(`${activity.projectTitle}: ${trimmedDetail}`, 160)
+      : truncateText(`${activity.status}: ${activity.projectTitle}`, MAX_SUMMARY_TEXT_LENGTH);
   return {
     title: truncateText(activity.threadTitle, MAX_SUMMARY_TEXT_LENGTH),
-    body: truncateText(`${activity.status}: ${activity.projectTitle}`, MAX_SUMMARY_TEXT_LENGTH),
+    body,
     environmentId: activity.environmentId,
     threadId: activity.threadId,
     deepLink: sanitizeDeepLink(activity.deepLink),

@@ -767,6 +767,10 @@
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"
+    },
+    "./silentStallQuestion": {
+      "types": "./src/silentStallQuestion.ts",
+      "import": "./src/silentStallQuestion.ts"
     }
   },
   "scripts": {

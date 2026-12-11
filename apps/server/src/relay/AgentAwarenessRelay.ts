@@ -17,6 +17,7 @@ import {
 } from "@t3tools/contracts/relay";
 import {
   type SubagentRequestAwareness,
+  isUnseenSilentQuestionAwareness,
   projectThreadAwarenessV2,
   subagentAwaitsUser,
   turnItemCanChangeUserWait,
@@ -362,6 +363,7 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
   readonly state: RelayAgentActivityState | null;
   /** The child request behind the state's wait, when the parent isn't waiting itself. */
   readonly subagentWait: SubagentRequestAwareness | null;
+  readonly silentQuestionWait: boolean;
   readonly reason: "snapshot" | "thread-not-found" | "project-not-found";
 } {
   if (Option.isNone(input.thread)) {
@@ -369,6 +371,7 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
       projectId: null,
       state: null,
       subagentWait: null,
+      silentQuestionWait: false,
       reason: "thread-not-found",
     };
   }
@@ -377,6 +380,7 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
       projectId: input.thread.value.projectId,
       state: null,
       subagentWait: null,
+      silentQuestionWait: false,
       reason: "project-not-found",
     };
   }
@@ -392,26 +396,45 @@ function resolveAgentAwarenessRelayPublishSnapshot(input: {
   const childDrivesWait =
     input.pendingSubagentRequest !== null &&
     state?.phase !== projectThreadAwarenessV2(awarenessInput)?.phase;
+  const silentQuestionWait =
+    state?.phase === "waiting_for_input" &&
+    input.thread.value.pendingRuntimeRequest === null &&
+    !childDrivesWait &&
+    isUnseenSilentQuestionAwareness(input.thread.value);
   return {
     projectId: input.thread.value.projectId,
     state:
-      snoozedCompletion(input.thread.value, state) ||
-      waitingOnCompletion(input.thread.value, state) ||
-      backgroundCompletion(input.thread.value, state) ||
-      visitedTerminal(input.thread.value, state)
+      snoozedCompletion(input.thread.value, state, silentQuestionWait) ||
+      waitingOnCompletion(input.thread.value, state, silentQuestionWait) ||
+      backgroundCompletion(input.thread.value, state, silentQuestionWait) ||
+      visitedTerminal(input.thread.value, state, silentQuestionWait)
         ? null
         : sanitizeRelayAgentActivityState(state),
     subagentWait: childDrivesWait ? input.pendingSubagentRequest : null,
+    silentQuestionWait,
     reason: "snapshot",
   };
+}
+
+function isCompletedOrSilentQuestion(
+  state: { readonly phase: string } | null,
+  silentQuestionWait: boolean,
+): boolean {
+  return state?.phase === "completed" || silentQuestionWait;
 }
 
 // Checked at completion time, so a completion processed after the wake stays silent too.
 function snoozedCompletion(
   thread: AgentAwarenessThread,
   state: { readonly phase: string } | null,
+  silentQuestionWait: boolean,
 ): boolean {
-  if (state?.phase !== "completed" || thread.latestRunCompletedAt == null) return false;
+  if (
+    !isCompletedOrSilentQuestion(state, silentQuestionWait) ||
+    thread.latestRunCompletedAt == null
+  ) {
+    return false;
+  }
   const completedAt = DateTime.toEpochMillis(thread.latestRunCompletedAt);
   if (thread.snoozedAt != null && completedAt < DateTime.toEpochMillis(thread.snoozedAt)) {
     return false;
@@ -422,16 +445,18 @@ function snoozedCompletion(
 function waitingOnCompletion(
   thread: AgentAwarenessThread,
   state: { readonly phase: string } | null,
+  silentQuestionWait: boolean,
 ): boolean {
-  if (state?.phase !== "completed") return false;
+  if (!isCompletedOrSilentQuestion(state, silentQuestionWait)) return false;
   return isWaitingOn(thread);
 }
 
 function backgroundCompletion(
   thread: AgentAwarenessThread,
   state: { readonly phase: string } | null,
+  silentQuestionWait: boolean,
 ): boolean {
-  return state?.phase === "completed" && thread.background === true;
+  return isCompletedOrSilentQuestion(state, silentQuestionWait) && thread.background === true;
 }
 
 // A terminal result the user already read (e.g. while watching the thread during the 5s hold)
@@ -439,9 +464,10 @@ function backgroundCompletion(
 function visitedTerminal(
   thread: AgentAwarenessThread,
   state: { readonly phase: string } | null,
+  silentQuestionWait: boolean,
 ): boolean {
   if (
-    (state?.phase !== "completed" && state?.phase !== "failed") ||
+    (state?.phase !== "completed" && state?.phase !== "failed" && !silentQuestionWait) ||
     thread.lastVisitedAt == null ||
     thread.latestRunCompletedAt == null
   ) {
@@ -482,7 +508,13 @@ export function resolveAgentAwarenessRelayActiveThreadIds(input: {
       });
       return (
         state !== null &&
-        (state.phase !== "completed" && state.phase !== "failed"
+        (state.phase !== "completed" &&
+        state.phase !== "failed" &&
+        !(
+          state.phase === "waiting_for_input" &&
+          thread.pendingRuntimeRequest === null &&
+          isUnseenSilentQuestionAwareness(thread)
+        )
           ? true
           : terminalWorkSinceStart(thread, input.startedAt))
       );
@@ -733,7 +765,9 @@ export const make = Effect.gen(function* () {
     const publishIdentity = agentAwarenessPublishIdentity(snapshot.state, snapshot.subagentWait);
     const publishedStateByThread = yield* Ref.get(publishedStateByThreadRef);
     if (
-      (snapshot.state?.phase === "completed" || snapshot.state?.phase === "failed") &&
+      (snapshot.state?.phase === "completed" ||
+        snapshot.state?.phase === "failed" ||
+        snapshot.silentQuestionWait) &&
       !hasLivePublishedState(publishedStateByThread, threadId)
     ) {
       if (Option.isNone(thread) || !terminalWorkSinceStart(thread.value, startedAt)) return;
@@ -757,9 +791,14 @@ export const make = Effect.gen(function* () {
     // Confirm tombstones over live state to avoid removing active cards.
     // Confirm completion: a run can end moments before its continuation starts, and the relay
     // alerts on every move into completed.
-    const requiresConfirmation = snapshot.state === null || snapshot.state?.phase === "completed";
+    const requiresConfirmation =
+      snapshot.state === null ||
+      snapshot.state?.phase === "completed" ||
+      snapshot.silentQuestionWait;
     if (requiresConfirmation) {
-      if (snapshot.state?.phase === "completed") heldCompletions.add(threadId);
+      if (snapshot.state?.phase === "completed" || snapshot.silentQuestionWait) {
+        heldCompletions.add(threadId);
+      }
       const nowMs = (yield* DateTime.now).epochMilliseconds;
       const deadline = publishConfirmDeadlines.get(threadId);
       if (deadline === undefined) {
@@ -798,7 +837,11 @@ export const make = Effect.gen(function* () {
               pendingSubagentRequest: null,
             })
           : null;
-      if (unsettled?.state?.phase === "completed") {
+      if (
+        unsettled?.state !== null &&
+        unsettled !== null &&
+        (unsettled.state.phase === "completed" || unsettled.silentQuestionWait)
+      ) {
         const completion = unsettled.state;
         yield* publishState({
           projectId: unsettled.projectId,
