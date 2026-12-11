@@ -29,7 +29,12 @@ import type { useMissingWorkspace } from "./useThreadWorkspace";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
 import { ThreadHandoffCard } from "./ThreadHandoffCard";
-import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
+import {
+  StackActions,
+  useFocusEffect,
+  useIsFocused,
+  useNavigation,
+} from "@react-navigation/native";
 import { useAppActive } from "../../lib/appState";
 import {
   effectiveSnoozed,
@@ -61,6 +66,7 @@ import {
 import type {
   EnvironmentId,
   MessageId,
+  ModelSelection,
   RuntimeRequestId,
   ScopedThreadRef,
   ServerConfig as T3ServerConfig,
@@ -332,7 +338,7 @@ export interface ThreadDetailScreenProps {
   readonly onRemoveDraftImage: (imageId: string) => void;
   readonly onStopThread: () => void;
   /** Present while the thread's queue is held. */
-  readonly onResumeQueue: (() => Promise<void>) | null;
+  readonly onResumeQueue: ((modelSelectionOverride?: ModelSelection) => Promise<void>) | null;
   readonly missingWorkspace?: ReturnType<typeof useMissingWorkspace>;
   readonly offersSideChat: boolean;
   readonly onSendMessage: (
@@ -1954,6 +1960,22 @@ function ThreadDetailBody(
                       key={props.selectedThread.latestRun?.runId}
                       thread={props.selectedThread}
                       environmentId={props.environmentId}
+                      serverConfig={props.serverConfig}
+                      {...(props.onResumeQueue
+                        ? { onSwitchModelAndContinue: props.onResumeQueue }
+                        : {})}
+                      {...(props.canOperateThread
+                        ? {
+                            onChooseModel: () =>
+                              navigation.dispatch(
+                                StackActions.push("ThreadSettingsSheet", {
+                                  environmentId: props.environmentId,
+                                  threadId: props.selectedThread.id,
+                                  draftKey: props.composerDraftKey ?? selectedThreadKey,
+                                }),
+                              ),
+                          }
+                        : {})}
                     />
                     <ChildThreadApprovals
                       threadRef={props.selectedThreadDetailRef}

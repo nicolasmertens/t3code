@@ -1,3 +1,4 @@
+import { USAGE_LIMIT_AWARENESS_HEADLINE } from "@t3tools/shared/agentAwareness";
 import type {
   RelayAgentActivityAggregateRow,
   RelayAgentActivityAggregateState,
@@ -131,6 +132,10 @@ function activityPhasePriority(phase: RelayAgentActivityState["phase"]): number 
   return 3;
 }
 
+function isUsageLimitFailure(state: Pick<RelayAgentActivityState, "phase" | "headline">): boolean {
+  return state.phase === "failed" && state.headline === USAGE_LIMIT_AWARENESS_HEADLINE;
+}
+
 function aggregateRowForState(state: RelayAgentActivityState): RelayAgentActivityAggregateRow {
   return {
     environmentId: state.environmentId,
@@ -139,7 +144,7 @@ function aggregateRowForState(state: RelayAgentActivityState): RelayAgentActivit
     threadTitle: state.threadTitle,
     modelTitle: state.modelTitle,
     phase: state.phase,
-    status: statusForPhase(state.phase),
+    status: isUsageLimitFailure(state) ? "Usage limit" : statusForPhase(state.phase),
     updatedAt: state.updatedAt,
     deepLink: state.deepLink,
   };
@@ -173,8 +178,11 @@ export function makeAggregateState(input: {
     if (input.terminalState !== null) {
       return sanitizeAgentActivityAggregateState({
         title,
-        subtitle:
-          input.terminalState.phase === "failed" ? "Agent work failed" : "Agent work completed",
+        subtitle: isUsageLimitFailure(input.terminalState)
+          ? USAGE_LIMIT_AWARENESS_HEADLINE
+          : input.terminalState.phase === "failed"
+            ? "Agent work failed"
+            : "Agent work completed",
         activeCount: 0,
         updatedAt: input.terminalState.updatedAt,
         activities: [aggregateRowForState(input.terminalState)],
@@ -189,7 +197,11 @@ export function makeAggregateState(input: {
     }
     return sanitizeAgentActivityAggregateState({
       title,
-      subtitle: newest.phase === "failed" ? "Agent work failed" : "Agent work completed",
+      subtitle: isUsageLimitFailure(newest)
+        ? USAGE_LIMIT_AWARENESS_HEADLINE
+        : newest.phase === "failed"
+          ? "Agent work failed"
+          : "Agent work completed",
       activeCount: 0,
       updatedAt: newest.updatedAt,
       activities: recentTerminal.slice(0, MAX_ACTIVITY_ROWS).map(aggregateRowForState),

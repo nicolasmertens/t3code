@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   registry: vi.fn(),
   drafts: vi.fn(),
   snapshot: vi.fn(),
+  stickyModel: vi.fn(),
   createDraft: vi.fn(),
   retargetDraft: vi.fn(),
   writeSettings: vi.fn(),
@@ -96,7 +97,7 @@ vi.mock("../../state/use-composer-drafts", () => ({
   retargetNewTaskDraft: mocks.retargetDraft,
   updateComposerDraftSettings: mocks.writeSettings,
   setComposerDraftText: mocks.writeText,
-  useStickyComposerModelSelection: () => null,
+  useStickyComposerModelSelection: () => mocks.stickyModel() ?? null,
   isNewTaskDraftKey: (key: string) => key.startsWith("new-task:"),
   clearComposerDraft: vi.fn(),
   appendComposerDraftAttachments: vi.fn(),
@@ -536,6 +537,101 @@ it("exposes draft tags, normalizes setTags, and attaches tags to queued thread c
       tags: undefined,
     });
   } finally {
+    mocks.serverConfig.mockReturnValue(undefined);
+  }
+});
+
+it("auto-switches away from an exhausted sticky model to a healthy sibling on mobile", async () => {
+  using screen = setup();
+  const maxAntigravity = decodeServerProvider({
+    instanceId: "antigravity_max_antigravity",
+    driver: "antigravity",
+    displayName: "Max Antigravity",
+    enabled: true,
+    installed: true,
+    version: "1.5.22",
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-12-11T00:00:00.000Z",
+    usageLimits: {
+      checkedAt: "2026-12-11T00:00:00.000Z",
+      windows: [
+        {
+          id: "gemini-weekly",
+          kind: "weekly",
+          label: "Gemini Models · Weekly",
+          usedPercent: 100,
+          resetsAt: "2026-12-13T00:00:00.000Z",
+        },
+      ],
+    },
+    models: [
+      {
+        slug: "gemini-pro-orchestrator-neon",
+        name: "Orchestrator (Neon)",
+        isCustom: false,
+        capabilities: null,
+      },
+    ],
+  });
+  const mainAntigravity = decodeServerProvider({
+    instanceId: "antigravity",
+    driver: "antigravity",
+    displayName: "Antigravity",
+    enabled: true,
+    installed: true,
+    version: "1.5.22",
+    status: "ready",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-12-11T00:00:00.000Z",
+    usageLimits: {
+      checkedAt: "2026-12-11T00:00:00.000Z",
+      windows: [
+        {
+          id: "gemini-weekly",
+          kind: "weekly",
+          label: "Gemini Models · Weekly",
+          usedPercent: 52,
+          resetsAt: "2026-12-13T00:00:00.000Z",
+        },
+      ],
+    },
+    models: [
+      {
+        slug: "gemini-pro-orchestrator-neon",
+        name: "Orchestrator (Neon)",
+        isCustom: false,
+        capabilities: null,
+      },
+    ],
+  });
+  mocks.stickyModel.mockReturnValue({
+    instanceId: "antigravity_max_antigravity",
+    model: "gemini-pro-orchestrator-neon",
+  });
+  mocks.serverConfig.mockReturnValue({
+    scratchWorkspaceRoot: "/a",
+    providers: [maxAntigravity, mainAntigravity],
+    settings: {
+      ...DEFAULT_SERVER_SETTINGS,
+      providerInstances: {
+        ...DEFAULT_SERVER_SETTINGS.providerInstances,
+        antigravity: { driver: "antigravity", enabled: true },
+        antigravity_max_antigravity: { driver: "antigravity", enabled: true },
+      },
+    },
+  });
+  try {
+    await screen.render(true);
+    expect(screen.current.selectedModel).toEqual({
+      instanceId: "antigravity",
+      model: "gemini-pro-orchestrator-neon",
+    });
+    expect(screen.current.selectedModelFallback?.provider.instanceId).toBe(
+      "antigravity_max_antigravity",
+    );
+  } finally {
+    mocks.stickyModel.mockReturnValue(null);
     mocks.serverConfig.mockReturnValue(undefined);
   }
 });

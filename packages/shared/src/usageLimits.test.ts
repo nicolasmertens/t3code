@@ -179,6 +179,123 @@ describe("new thread model fallback", () => {
       ).toEqual(usesFallback ? fallback : defaultSelection);
     },
   );
+
+  it("treats 99.88% used windows as exhausted", () => {
+    const subOnePercent = provider({
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [{ ...window, usedPercent: 99.88 }],
+      },
+    });
+    expect(exhaustedUsageWindow(subOnePercent, now)).toBeDefined();
+  });
+
+  it("auto-switches an exhausted Antigravity account to its healthy sibling even without a configured fallback", () => {
+    const antigravity = ProviderDriverKind.make("antigravity");
+    const maxAgy = ProviderInstanceId.make("antigravity_max_antigravity");
+    const mainAgy = ProviderInstanceId.make("antigravity");
+    const model = {
+      slug: "gemini-pro-orchestrator-neon",
+      name: "Orchestrator (Neon)",
+      isCustom: false,
+      capabilities: null,
+    };
+    const exhaustedMax = provider({
+      instanceId: maxAgy,
+      driver: antigravity,
+      displayName: "Max Antigravity",
+      models: [model],
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [{ ...window, id: "gemini-weekly", kind: "weekly", usedPercent: 99.88 }],
+      },
+    });
+    const healthySibling = provider({
+      instanceId: mainAgy,
+      driver: antigravity,
+      displayName: "Antigravity",
+      models: [model],
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [{ ...window, id: "gemini-weekly", kind: "weekly", usedPercent: 52 }],
+      },
+    });
+    const resolved = resolveNewThreadModelSelection({
+      defaultSelection: { instanceId: maxAgy, model: model.slug },
+      fallbackSelection: null,
+      providers: [exhaustedMax, healthySibling],
+      now,
+    });
+    expect(resolved.selection).toEqual({ instanceId: mainAgy, model: model.slug });
+    expect(resolved.fallback?.provider.instanceId).toBe(maxAgy);
+  });
+
+  it("skips exhausted configured fallback and abliterated models unless original was unfiltered", () => {
+    const antigravity = ProviderDriverKind.make("antigravity");
+    const claude = ProviderDriverKind.make("claudeAgent");
+    const refuseless = ProviderDriverKind.make("opencode");
+    const maxAgyId = ProviderInstanceId.make("antigravity_max_antigravity");
+    const claudeId = ProviderInstanceId.make("claudeAgent");
+    const refuselessId = ProviderInstanceId.make("opencode_refuseless");
+
+    const maxAgy = provider({
+      instanceId: maxAgyId,
+      driver: antigravity,
+      models: [
+        { slug: "gemini-4-neon", name: "Gemini 4 Neon", isCustom: false, capabilities: null },
+      ],
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [{ ...window, id: "gemini-weekly", kind: "weekly", usedPercent: 100 }],
+      },
+    });
+    const claudeProvider = provider({
+      instanceId: claudeId,
+      driver: claude,
+      displayName: "Claude",
+      models: [
+        { slug: "claude-opus-5-5", name: "Claude Opus 5.5", isCustom: false, capabilities: null },
+      ],
+      usageLimits: {
+        checkedAt: "2026-09-03T11:00:00.000Z",
+        windows: [{ ...window, id: "five_hour", kind: "session", usedPercent: 20 }],
+      },
+    });
+    const refuselessProvider = provider({
+      instanceId: refuselessId,
+      driver: refuseless,
+      displayName: "Refuseless",
+      models: [
+        {
+          slug: "refuseless/qwen4-35b-abliterated",
+          name: "Qwen4 35B Abliterated",
+          isCustom: false,
+          capabilities: null,
+        },
+        {
+          slug: "refuseless/deepseek-v4.1-flash-fast",
+          name: "DeepSeek V4.1 Flash",
+          isCustom: false,
+          capabilities: null,
+        },
+      ],
+    });
+    const settings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      favorites: [
+        { provider: refuselessId, model: "refuseless/qwen4-35b-abliterated" },
+        { provider: claudeId, model: "claude-opus-5-5" },
+      ],
+    };
+    const resolved = resolveNewThreadModelSelection({
+      defaultSelection: { instanceId: maxAgyId, model: "gemini-4-neon" },
+      fallbackSelection: { instanceId: maxAgyId, model: "gemini-4-neon" },
+      providers: [maxAgy, refuselessProvider, claudeProvider],
+      settings,
+      now,
+    });
+    expect(resolved.selection).toEqual({ instanceId: claudeId, model: "claude-opus-5-5" });
+  });
 });
 
 describe("pace", () => {

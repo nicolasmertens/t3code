@@ -196,6 +196,10 @@ type NewTaskFlowContextValue = {
   readonly isScratchDraft: boolean;
   readonly modelOptions: ReadonlyArray<ModelOption>;
   readonly selectedModel: ModelSelection | null;
+  readonly selectedModelFallback: {
+    readonly provider: ServerProvider;
+    readonly resetsAt: string | null;
+  } | null;
   readonly selectedModelOption: ModelOption | null;
   readonly selectedProviderStatus: ServerProvider | null;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
@@ -504,10 +508,9 @@ export function NewTaskFlowProvider(
     stickySelection: stickyModelSelection,
     modelOptions,
   });
-  const selectedModel = resolveNewThreadModelSelection({
+  const selectedModelResolution = resolveNewThreadModelSelection({
     defaultSelection: selectedDefaultModel,
-    explicitSelection:
-      draftModelSelection ?? (projectDefaultModelSelection ? null : stickyModelSelection),
+    explicitSelection: draftModelSelection,
     fallbackSelection: selectedEnvironmentServerConfig?.settings.fallbackModelSelection ?? null,
     providers: selectedEnvironmentServerConfig?.providers ?? [],
     ...(selectedEnvironmentServerConfig
@@ -515,7 +518,9 @@ export function NewTaskFlowProvider(
       : {}),
     projectId: selectedProject?.id ?? null,
     now: modelSelectionNow,
-  }).selection;
+  });
+  const selectedModel = selectedModelResolution.selection;
+  const selectedModelFallback = selectedModelResolution.fallback;
   const selectedModelKey = selectedModel
     ? `${selectedModel.instanceId}:${selectedModel.model}`
     : null;
@@ -1008,6 +1013,7 @@ export function NewTaskFlowProvider(
     isScratchDraft,
     modelOptions,
     selectedModel,
+    selectedModelFallback,
     selectedModelOption,
     selectedProviderStatus,
     providerGroups,

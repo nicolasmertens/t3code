@@ -912,3 +912,29 @@ it.effect("suppresses terminal completion alert when thread is marked Waiting On
     );
   }),
 );
+
+it.effect("publishes clear usage-limit headline and action detail when usage_limit fails", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe(NOW)));
+    const { relay, currentShell, publications } = yield* makeTestRelay();
+    yield* relay.publishThread(THREAD_ID);
+    yield* Ref.set(
+      currentShell,
+      shell({
+        status: "failed",
+        lastErrorClass: "usage_limit",
+        latestRunCompletedAt: DateTime.makeUnsafe("2026-09-04T12:00:01.000Z"),
+      }),
+    );
+    yield* relay.publishThread(THREAD_ID);
+    yield* TestClock.adjust("5 seconds");
+    yield* relay.drain;
+    const publishedState = publications.at(-1)?.state;
+    assert.equal(publishedState?.phase, "failed");
+    assert.equal(publishedState?.headline, "Usage limit reached");
+    assert.equal(
+      publishedState?.detail,
+      "Hit usage limit. Open to choose another model and continue.",
+    );
+  }),
+);

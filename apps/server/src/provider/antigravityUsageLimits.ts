@@ -98,7 +98,7 @@ function antigravityUsageOutputToLimits(
         id: bucket.id,
         kind: window?.kind ?? "other",
         label: `${group.name?.trim() || "Antigravity"} · ${window?.label ?? (bucket.name?.trim() || "Quota")}`,
-        usedPercent: clampPercent((1 - fraction) * 100),
+        usedPercent: fraction <= 0.005 ? 100 : clampPercent((1 - fraction) * 100),
         ...(resetsAt ? { resetsAt } : {}),
         ...(window ? { windowDurationMins: window.mins } : {}),
       });

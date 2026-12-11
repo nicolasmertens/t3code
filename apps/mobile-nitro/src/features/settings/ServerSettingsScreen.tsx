@@ -718,6 +718,15 @@ export function ServerSettingsScreen() {
             {!projectSelected && autoSettleRef !== null ? (
               <GroupedSection title={m(msg("Usage limits"))}>
                 {toggle(
+                  "autoFailoverLimitedThreads",
+                  m(msg("Auto-switch on usage limit")),
+                  m(
+                    msg(
+                      "Automatically switch to a healthy model and continue when the current model runs out of quota.",
+                    ),
+                  ),
+                )}
+                {toggle(
                   "autoResumeLimitedThreads",
                   m(msg("Resume after usage limits")),
                   m(

@@ -44,6 +44,7 @@ function composerShowing(selectedModelSelection: typeof threadAModel) {
 function ResumeButton(props: {
   readonly composerRef: ComposerHandleRef;
   readonly persistSettings: () => Promise<AtomCommandResult<void, unknown>>;
+  readonly modelSelectionOverride?: typeof threadAModel;
 }) {
   const { onResume } = useComposerResume({
     environmentId: EnvironmentId.make("environment:test"),
@@ -66,7 +67,16 @@ function ResumeButton(props: {
     setThreadError: () => undefined,
   });
   return (
-    <button type="button" onClick={() => void onResume()}>
+    <button
+      type="button"
+      onClick={() =>
+        void onResume(
+          props.modelSelectionOverride
+            ? { modelSelectionOverride: props.modelSelectionOverride }
+            : undefined,
+        )
+      }
+    >
       Resume
     </button>
   );
@@ -89,5 +99,25 @@ it("continues on the resumed thread's model after the composer moves to another 
     threadId: threadA,
     manualContinuationOfRunId: "run:interrupted",
     modelSelection: threadAModel,
+  });
+});
+
+it("uses modelSelectionOverride when one-tap switching from a usage limit", async () => {
+  const { startedTurn } = setup();
+  const composerRef: ComposerHandleRef = { current: composerShowing(threadAModel) };
+  await using screen = await render(
+    <ResumeButton
+      composerRef={composerRef}
+      persistSettings={async () => AsyncResult.success(undefined)}
+      modelSelectionOverride={threadBModel}
+    />,
+  );
+
+  await screen.getByRole("button", { name: "Resume" }).click();
+
+  expect(await startedTurn.promise).toMatchObject({
+    threadId: threadA,
+    manualContinuationOfRunId: "run:interrupted",
+    modelSelection: threadBModel,
   });
 });

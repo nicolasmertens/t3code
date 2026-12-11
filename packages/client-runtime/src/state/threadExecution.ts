@@ -452,14 +452,16 @@ export function deriveResumableRunId(
   runtime: Pick<ThreadStructureRuntime, "lastErrorClass"> | null,
 ): RunId | null {
   const run = latestExecutedRun(projection.runs);
-  const resumable =
-    run?.status === "interrupted" ||
-    (run?.status === "failed" &&
-      runtime?.lastErrorClass === "usage_limit" &&
-      latestRootProviderFailure(run, projection.turnItems)?.class === "usage_limit");
+  const usageLimitFailure =
+    run?.status === "failed" &&
+    runtime?.lastErrorClass === "usage_limit" &&
+    latestRootProviderFailure(run, projection.turnItems)?.class === "usage_limit";
+  const resumable = run?.status === "interrupted" || usageLimitFailure;
   if (!resumable) return null;
-  // Without native resume the server can only resend a message the provider never received.
+  // Without native resume the server can only resend an undelivered message, unless
+  // continuing from a usage-limit failure on the same or a switched model.
   if (
+    !usageLimitFailure &&
     runProviderSession(projection, run)?.capabilities.turns.supportsNativeResume === false &&
     unsentManualContinuationSource({ manualContinuationOfRunId: run.id }, projection) === undefined
   ) {

@@ -10,6 +10,7 @@ const SHARED_SERVER_SETTING_KEYS = [
   "sidebarAutoSettleOnMerge",
   "sidebarQueuePreferences",
   "projectTagSettings",
+  "autoFailoverLimitedThreads",
   "autoResumeLimitedThreads",
   "snoozeLimitedThreads",
   "snoozePresets",

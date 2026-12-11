@@ -2,6 +2,7 @@ import { T, msg, useGT } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m, type MessageResolver } from "~/i18n/messages";
 import {
+  type ModelSelection,
   type OrchestrationV2LimitRecovery,
   type OrchestrationV2LimitRecoveryUpdate,
   type RunId,
@@ -12,6 +13,7 @@ import { limitRecoveryOwnsSnooze } from "@t3tools/client-runtime/state/thread-ex
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
+  type HealthyModelAlternative,
 } from "@t3tools/shared/usageLimits";
 import { GaugeIcon } from "lucide-react";
 import { useState } from "react";
@@ -36,6 +38,10 @@ type RecoveryProps = {
   timestampFormat: TimestampFormat;
   resetPassed?: boolean;
   displayPassed?: boolean;
+  alternatives?: ReadonlyArray<HealthyModelAlternative>;
+  isSwitching?: boolean;
+  onSwitchModelAndContinue?: (modelSelection: ModelSelection) => void;
+  onChooseModel?: () => void;
   onChange: (recovery: OrchestrationV2LimitRecoveryUpdate) => Promise<void>;
 };
 
@@ -98,6 +104,41 @@ function usageLimitRecoveryBannerItem(
   const recoveryActions = canSchedule ? (
     <RecoveryActions key={`${runId}:${resetAt}`} {...props} />
   ) : null;
+  const quickSwitchActions =
+    (props.alternatives && props.alternatives.length > 0) || props.onChooseModel ? (
+      <span className="flex flex-wrap items-center gap-1.5">
+        {props.alternatives?.map((alternative) => (
+          <Button
+            key={`${alternative.selection.instanceId}:${alternative.selection.model}`}
+            size="xs"
+            variant="outline"
+            disabled={props.isSwitching}
+            onClick={() => props.onSwitchModelAndContinue?.(alternative.selection)}
+          >
+            {resolve(
+              msg`Switch to ${{ model: `${alternative.providerDisplayName} · ${alternative.modelLabel}` }}`,
+            )}
+          </Button>
+        ))}
+        {props.onChooseModel ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={props.isSwitching}
+            onClick={props.onChooseModel}
+          >
+            {resolve(msg("Choose model..."))}
+          </Button>
+        ) : null}
+      </span>
+    ) : null;
+  const combinedActions =
+    quickSwitchActions || recoveryActions ? (
+      <>
+        {quickSwitchActions}
+        {recoveryActions}
+      </>
+    ) : null;
   const resumesUpcoming = resumes && !displayPassed;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const formattedTime = shownAt
@@ -110,7 +151,7 @@ function usageLimitRecoveryBannerItem(
         : resetPassed
           ? resolve(msg`Reset ${{ time: formattedTime }}`)
           : resolve(msg`Resets ${{ time: formattedTime }}`)
-      : resolve(msg("Reset time unavailable; retry manually"));
+      : resolve(msg("Reset time unavailable. Choose another model or retry manually."));
   if (!chatGptLimit) {
     return {
       id: `usage-limit-recovery:${runId}`,
@@ -119,7 +160,7 @@ function usageLimitRecoveryBannerItem(
       icon: <GaugeIcon />,
       title: resolve(msg("Usage limit reached")),
       description: resetDescription,
-      actions: recoveryActions,
+      actions: combinedActions,
     };
   }
   // OpenAI's partner guidelines specify this ChatGPT notice and its actions.
@@ -136,7 +177,7 @@ function usageLimitRecoveryBannerItem(
       : resetDescription,
     actions: (
       <>
-        {recoveryActions}
+        {combinedActions}
         {workspaceLimit ? (
           <Button size="xs" variant="ghost" onClick={copyAdminRequest}>
             <T>Copy request for admin</T>

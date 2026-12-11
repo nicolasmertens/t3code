@@ -20,12 +20,17 @@ export function seedDraftModelSelection(draftId: DraftId, projectRef: ScopedProj
     ? resolveProjectSettings(settings, projectRef.projectId, project ?? undefined).settings
         .defaultModelSelection
     : (project?.defaultModelSelection ?? null);
+  const stickySelection =
+    store.stickyActiveProvider != null
+      ? (store.stickyModelSelectionByProvider?.[store.stickyActiveProvider] ?? null)
+      : null;
   const resolution = resolveNewThreadModelSelection({
     defaultSelection:
       defaultSelection ??
-      (useComposerDraftStore.getState().stickyActiveProvider !== null || !settings
-        ? null
-        : resolveProjectDefaultProviderModelSelection(providers, settings, projectRef.projectId)),
+      stickySelection ??
+      (settings
+        ? resolveProjectDefaultProviderModelSelection(providers, settings, projectRef.projectId)
+        : null),
     fallbackSelection: settings?.fallbackModelSelection ?? null,
     providers,
     ...(settings ? { settings } : {}),

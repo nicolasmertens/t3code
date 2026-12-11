@@ -28,6 +28,7 @@ const testState = vi.hoisted(() => {
   } | null = null;
   let openDraftRoute: { readonly kind: "draft"; readonly draftId: string } | null = null;
   let draftHasExplicitModelPick = false;
+  let testProviders: unknown[] = [];
   const router = {
     state: {
       location: { href: "/" },
@@ -41,6 +42,8 @@ const testState = vi.hoisted(() => {
     }),
   };
   const draftStore = {
+    stickyActiveProvider: null as string | null,
+    stickyModelSelectionByProvider: {} as Record<string, { instanceId: string; model: string }>,
     getComposerDraft: vi.fn((draftId: string) => ({ draftId })),
     getDraftSessionByLogicalProjectKey: vi.fn(() => storedDraft),
     getDraftSession: vi.fn(() =>
@@ -102,6 +105,12 @@ const testState = vi.hoisted(() => {
     get targetSettings() {
       return targetSettings;
     },
+    get testProviders() {
+      return testProviders;
+    },
+    setProviders(providers: unknown[]) {
+      testProviders = providers;
+    },
     reset(
       nextStoredDraft: typeof storedDraft,
       workspaceDefaults = {
@@ -121,6 +130,9 @@ const testState = vi.hoisted(() => {
         environmentSelection: undefined,
       };
       connectedEnvironmentIds = ["environment-primary", "environment-ssh"];
+      testProviders = [];
+      draftStore.stickyActiveProvider = null;
+      draftStore.stickyModelSelectionByProvider = {};
       targetSettings = {
         defaultThreadEnvMode: workspaceDefaults.envMode,
         newWorktreesStartFromOrigin: workspaceDefaults.startFromOrigin,
@@ -153,7 +165,7 @@ const testServerConfigs = () =>
         },
       },
     ],
-    ["environment-ssh", { settings: testState.targetSettings }],
+    ["environment-ssh", { settings: testState.targetSettings, providers: testState.testProviders }],
   ]);
 
 vi.mock("../rpc/atomRegistry", () => ({
@@ -177,7 +189,8 @@ vi.mock("@t3tools/client-runtime/environment", () => ({
   scopeProjectRef: (environmentId: string, projectId: string) => ({ environmentId, projectId }),
   scopeThreadRef: (environmentId: string, threadId: string) => ({ environmentId, threadId }),
 }));
-vi.mock("@t3tools/contracts", () => ({
+vi.mock("@t3tools/contracts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@t3tools/contracts")>()),
   DEFAULT_RUNTIME_MODE: "default",
   DEFAULT_SERVER_SETTINGS: {},
 }));
@@ -228,9 +241,14 @@ vi.mock("../composerDraftStore", () => {
 vi.mock("../lib/chatThreadActions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/chatThreadActions")>()),
   hasExplicitComposerModelSelection: () => testState.draftHasExplicitModelPick,
-  resolveNewThreadModelSelectionOverride: () => ({ instanceId: "codex", model: "project-model" }),
+  resolveNewThreadModelSelectionOverride: (input: {
+    readonly projectDefaultSelection: { instanceId: string; model: string } | null;
+  }) => input.projectDefaultSelection ?? { instanceId: "codex", model: "project-model" },
 }));
-vi.mock("../providerInstances", () => ({ resolveDefaultProviderModelSelection: () => null }));
+vi.mock("../providerInstances", () => ({
+  resolveDefaultProviderModelSelection: () => null,
+  resolveProjectDefaultProviderModelSelection: () => null,
+}));
 vi.mock("../lib/t3ProjectFileDefaults", () => ({
   readT3ProjectFile: () => testState.projectFileRead,
   peekT3ProjectFile: () => undefined,
@@ -372,6 +390,91 @@ describe("useNewThreadHandler", () => {
       expect.anything(),
       "draft-existing",
       expect.objectContaining({ tags: ["MRTNS", "Urgent"] }),
+    );
+  });
+
+  it("overrides an exhausted sticky model with a healthy alternative when opening a new draft", async () => {
+    testState.reset(null);
+    testState.draftStore.stickyActiveProvider = "antigravity";
+    testState.draftStore.stickyModelSelectionByProvider = {
+      antigravity: {
+        instanceId: "antigravity_max_antigravity",
+        model: "gemini-pro-orchestrator-neon",
+      },
+    };
+    testState.setProviders([
+      {
+        driver: "antigravity",
+        instanceId: "antigravity_max_antigravity",
+        displayName: "Max Antigravity",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        status: "ready",
+        models: [
+          {
+            slug: "gemini-pro-orchestrator-neon",
+            name: "Gemini 3.1 Pro",
+            isCustom: false,
+            capabilities: null,
+          },
+        ],
+        usageLimits: {
+          checkedAt: "2026-12-11T00:00:00.000Z",
+          windows: [
+            {
+              id: "gemini-weekly",
+              kind: "weekly",
+              label: "Gemini Models · Weekly",
+              usedPercent: 100,
+              resetsAt: "2026-12-13T00:00:00.000Z",
+            },
+          ],
+        },
+      },
+      {
+        driver: "antigravity",
+        instanceId: "antigravity",
+        displayName: "Antigravity",
+        enabled: true,
+        installed: true,
+        auth: { status: "authenticated" },
+        status: "ready",
+        models: [
+          {
+            slug: "gemini-pro-orchestrator-neon",
+            name: "Gemini 3.1 Pro",
+            isCustom: false,
+            capabilities: null,
+          },
+        ],
+        usageLimits: {
+          checkedAt: "2026-12-11T00:00:00.000Z",
+          windows: [
+            {
+              id: "gemini-weekly",
+              kind: "weekly",
+              label: "Gemini Models · Weekly",
+              usedPercent: 40,
+              resetsAt: "2026-12-13T00:00:00.000Z",
+            },
+          ],
+        },
+      },
+    ]);
+
+    await useNewThreadHandler()({
+      environmentId: "environment-ssh",
+      projectId: "project-remote",
+    } as never);
+
+    expect(testState.draftStore.setModelSelection).toHaveBeenCalledWith(
+      "draft-delayed",
+      {
+        instanceId: "antigravity",
+        model: "gemini-pro-orchestrator-neon",
+      },
+      { replaceOptions: true },
     );
   });
 });

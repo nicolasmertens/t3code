@@ -2,12 +2,18 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { limitRecoveryOwnsSnooze } from "@t3tools/client-runtime/state/thread-execution";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ModelSelection,
+  ServerConfig as T3ServerConfig,
+} from "@t3tools/contracts";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_USAGE_URL,
   CHATGPT_WORKSPACE_ADMIN_REQUEST,
   CHATGPT_WORKSPACE_USAGE_LIMIT_CODE,
+  collectHealthyModelAlternatives,
 } from "@t3tools/shared/usageLimits";
 import { msg } from "gt-i18n";
 import { useState } from "react";
@@ -21,6 +27,7 @@ import { threadEnvironment } from "../../state/threads.ts";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
+import { useNowMinuteMs } from "../usage/UsageLimits.tsx";
 
 const formatResetDate = (iso: string) =>
   new Date(iso).toLocaleString(undefined, {
@@ -37,10 +44,13 @@ const formatResetDate = (iso: string) =>
 export function UsageLimitRecoveryCard(props: {
   readonly thread: EnvironmentThreadShell;
   readonly environmentId: EnvironmentId;
+  readonly serverConfig?: T3ServerConfig | null;
+  readonly onSwitchModelAndContinue?: (modelSelection: ModelSelection) => Promise<void>;
+  readonly onChooseModel?: () => void;
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const { thread, environmentId } = props;
+  const { thread, environmentId, serverConfig, onSwitchModelAndContinue, onChooseModel } = props;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -68,13 +78,39 @@ export function UsageLimitRecoveryCard(props: {
   // OpenAI's partner guidelines specify the ChatGPT notice and its action.
   const workspaceLimit = code === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || code === CHATGPT_USAGE_LIMIT_CODE;
-  if (
-    thread.runtime?.status !== "failed" ||
+  const visible =
+    thread.runtime?.status === "failed" &&
     // Older servers report ChatGPT sharing limits as provider errors.
-    (thread.runtime.lastErrorClass !== "usage_limit" && !chatGptLimit) ||
-    !runId
-  )
-    return null;
+    (thread.runtime.lastErrorClass === "usage_limit" || chatGptLimit) &&
+    Boolean(runId);
+  const nowMs = useNowMinuteMs();
+  if (!visible || !runId) return null;
+  const projectFallback = serverConfig?.settings
+    ? resolveProjectSettings(serverConfig.settings, thread.projectId).settings
+        .fallbackModelSelection
+    : null;
+  const alternatives =
+    onSwitchModelAndContinue !== undefined && serverConfig && thread.modelSelection
+      ? collectHealthyModelAlternatives({
+          exhaustedSelection: thread.modelSelection,
+          fallbackSelection:
+            projectFallback ?? serverConfig.settings.fallbackModelSelection ?? null,
+          providers: serverConfig.providers,
+          settings: serverConfig.settings,
+          projectId: thread.projectId,
+          now: nowMs,
+          excludeInstanceIds: new Set([thread.modelSelection.instanceId]),
+          limit: 2,
+        })
+      : [];
+  const switchModel = async (selection: ModelSelection) => {
+    if (!onSwitchModelAndContinue) return;
+    setPending(true);
+    setError(null);
+    await Promise.resolve(onSwitchModelAndContinue(selection)).finally(() => {
+      setPending(false);
+    });
+  };
   const resumesUpcoming = canSchedule && scheduled && !displayPassed;
   const shownAt = resumesUpcoming ? displayAt : resetAt;
   const resetDate = shownAt ? formatResetDate(shownAt) : null;
@@ -161,7 +197,7 @@ export function UsageLimitRecoveryCard(props: {
             : m(msg`Usage limit reached. Resets ${{ date: resetDate }}.`)
         : m(
             msg(
-              "Usage limit reached. The provider did not report a reset time. Retry manually when your limit is available.",
+              "Usage limit reached. The provider did not report a reset time. Choose another model or retry manually.",
             ),
           );
 
@@ -188,7 +224,7 @@ export function UsageLimitRecoveryCard(props: {
         <Text fontSize={14} color={chatGptLimit ? theme.muted : theme.warningForeground}>
           {message}
         </Text>
-        {chatGptLimit || canSchedule ? (
+        {alternatives.length > 0 || onChooseModel || chatGptLimit || canSchedule ? (
           // The margins cancel the 44 pt touch height so the links sit 8 pt under the text.
           <View
             layout={{
@@ -199,6 +235,23 @@ export function UsageLimitRecoveryCard(props: {
               marginBottom: -12,
             }}
           >
+            {alternatives.map((alternative) => (
+              <RecoveryAction
+                key={`${alternative.selection.instanceId}:${alternative.selection.model}`}
+                label={m(
+                  msg`Switch to ${{ model: `${alternative.providerDisplayName} · ${alternative.modelLabel}` }}`,
+                )}
+                disabled={pending}
+                onPress={() => void switchModel(alternative.selection)}
+              />
+            ))}
+            {onChooseModel ? (
+              <RecoveryAction
+                label={m(msg("Choose another model..."))}
+                disabled={pending}
+                onPress={onChooseModel}
+              />
+            ) : null}
             {chatGptLimit ? (
               <RecoveryAction label={action.label} disabled={actionPending} onPress={action.run} />
             ) : null}

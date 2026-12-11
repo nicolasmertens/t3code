@@ -248,6 +248,49 @@ describe("thread execution presentation", () => {
       lastErrorClass: null,
     });
     expect(deriveResumableRunId(providerError, deriveThreadRuntime(providerError))).toBeNull();
+
+    const antigravityProviderThreadId = ProviderThreadId.make("ag-thread");
+    const antigravitySessionId = ProviderSessionId.make("ag-session");
+    const antigravityAttemptId = RunAttemptId.make("ag-attempt");
+    const antigravityFailed = {
+      ...failed,
+      providerThreadId: antigravityProviderThreadId,
+    };
+    const antigravityProjection = {
+      ...v2Projection,
+      runs: [antigravityFailed],
+      attempts: [
+        {
+          id: antigravityAttemptId,
+          runId: antigravityFailed.id,
+          attemptOrdinal: 1,
+          reason: "initial",
+        },
+      ],
+      providerTurns: [
+        {
+          runAttemptId: antigravityAttemptId,
+          providerThreadId: antigravityProviderThreadId,
+          promptDropped: false,
+        },
+      ],
+      providerThreads: [
+        { id: antigravityProviderThreadId, providerSessionId: antigravitySessionId },
+      ],
+      providerSessions: [
+        {
+          id: antigravitySessionId,
+          capabilities: { turns: { supportsNativeResume: false } },
+        },
+      ],
+      turnItems: [item],
+    } as unknown as typeof v2Projection;
+    const antigravityResumableRunId = deriveResumableRunId(
+      antigravityProjection,
+      deriveThreadRuntime(antigravityProjection),
+    );
+    expect(antigravityResumableRunId).toBe(antigravityFailed.id);
+    expect(canResumeThread(antigravityProjection, antigravityResumableRunId, false)).toBe(true);
   });
 
   it("keeps live activity attached to an executing run when a newer run is queued", () => {

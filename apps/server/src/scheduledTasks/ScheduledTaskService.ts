@@ -2,6 +2,7 @@ import {
   CommandId,
   MessageId,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  type ModelSelection,
   type ProjectId,
   ScheduledTask,
   ScheduledTaskError,
@@ -62,6 +63,13 @@ import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import {
+  exhaustedUsageWindow,
+  resolveAutoFallbackModelSelection,
+} from "@t3tools/shared/usageLimits";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import {
   currentFixedTimeSlot,
   isMissedFixedTimeRun,
@@ -517,6 +525,59 @@ export const layer = Layer.effect(
     const scheduler = yield* Scheduler.Scheduler;
     const readWebhookOrigin = yield* ScheduledTaskWebhookOrigin;
     const managedPolicy = yield* ManagedPolicy.ManagedPolicy;
+    const serverSettingsOption = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+    const providerRegistryOption = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
+    const resolveSpilloverModelSelection = Effect.fn(
+      "ScheduledTaskService.resolveSpilloverModelSelection",
+    )(function* (
+      selection: ModelSelection,
+      projectId: ProjectId,
+      forceExcludeCurrent = false,
+    ): Effect.fn.Return<ModelSelection> {
+      if (Option.isNone(serverSettingsOption) || Option.isNone(providerRegistryOption)) {
+        return selection;
+      }
+      const settings = yield* serverSettingsOption.value.getSettings.pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      if (settings === null || settings.autoFailoverLimitedThreads !== true) return selection;
+      const projectSettings = resolveProjectSettings(settings, projectId);
+      const effectiveSelection = selection;
+      const providers = yield* providerRegistryOption.value.getProviders;
+      if (providers.length === 0) return selection;
+      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      const currentProvider = providers.find(
+        (entry) => entry.instanceId === effectiveSelection.instanceId,
+      );
+      if (
+        !forceExcludeCurrent &&
+        !exhaustedUsageWindow(currentProvider, nowMs, effectiveSelection.model)
+      ) {
+        return selection;
+      }
+      const alternative = resolveAutoFallbackModelSelection({
+        exhaustedSelection: effectiveSelection,
+        fallbackSelection:
+          projectSettings.settings.fallbackModelSelection ??
+          settings.fallbackModelSelection ??
+          null,
+        providers,
+        settings,
+        projectId,
+        now: nowMs,
+        ...(forceExcludeCurrent
+          ? { excludeInstanceIds: new Set([effectiveSelection.instanceId]) }
+          : {}),
+      });
+      if (alternative === null) return selection;
+      yield* Effect.logInfo("scheduled-task.model-spillover", {
+        projectId,
+        from: effectiveSelection,
+        to: alternative.selection,
+        reason: alternative.reason,
+      });
+      return alternative.selection;
+    });
     // A folder that is not a Git repository, Scratch included, cannot hold a worktree.
     // Checked at fire time too: rows saved before this fallback, or whose folder has
     // since stopped being a repository, still carry a worktree strategy. Selected tracked
@@ -1203,6 +1264,7 @@ export const layer = Layer.effect(
           threadId: ThreadId,
           projectId: ProjectId,
           retries: number,
+          modelSelection?: ModelSelection,
         ): ReturnType<typeof threadManagement.sendToThread> =>
           threadManagement
             .sendToThread({
@@ -1213,6 +1275,7 @@ export const layer = Layer.effect(
               scheduledTaskId: active.id,
               text: prompt,
               attachments: [],
+              ...(modelSelection === undefined ? {} : { modelSelection }),
               mode: "queue",
               ...(threadMode === "fresh_session" ? { freshContext: true } : {}),
               createdBy: active.createdBy,
@@ -1228,7 +1291,7 @@ export const layer = Layer.effect(
                         Effect.flatMap((shell) =>
                           shell === null || shell.projectId === projectId
                             ? Effect.fail(error)
-                            : sendBound(threadId, shell.projectId, retries - 1),
+                            : sendBound(threadId, shell.projectId, retries - 1, modelSelection),
                         ),
                       ),
               }),
@@ -1238,14 +1301,20 @@ export const layer = Layer.effect(
         const result =
           active.threadId === null
             ? yield* Effect.exit(
-                resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy).pipe(
-                  Effect.flatMap((workspaceStrategy) =>
+                Effect.Do.pipe(
+                  Effect.bind("workspaceStrategy", () =>
+                    resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy),
+                  ),
+                  Effect.bind("modelSelection", () =>
+                    resolveSpilloverModelSelection(active.modelSelection, active.projectId),
+                  ),
+                  Effect.flatMap(({ workspaceStrategy, modelSelection }) =>
                     threadLaunch.launch({
                       commandId,
                       projectId: active.projectId,
                       title: active.title,
                       titleRenamed: true,
-                      modelSelection: active.modelSelection,
+                      modelSelection,
                       runtimeMode: active.runtimeMode,
                       interactionMode: active.interactionMode,
                       workspaceStrategy,
@@ -1266,11 +1335,39 @@ export const layer = Layer.effect(
                 ),
               )
             : yield* Effect.exit(
-                // The stored selection only seeds fresh threads. A bound run
-                // follows the thread's current provider, so it passes none.
-                sendBound(ThreadId.make(active.threadId), active.projectId, 2).pipe(
-                  Effect.as(ThreadId.make(active.threadId)),
-                ),
+                Effect.gen(function* () {
+                  const boundThreadId = ThreadId.make(active.threadId!);
+                  let boundModelSelection: ModelSelection | undefined;
+                  if (
+                    Option.isSome(serverSettingsOption) &&
+                    Option.isSome(providerRegistryOption)
+                  ) {
+                    const shell = yield* threadManagement
+                      .getThreadShell(boundThreadId)
+                      .pipe(Effect.orElseSucceed(() => null));
+                    if (shell !== null) {
+                      const forceExclude =
+                        shell.status === "failed" && shell.lastErrorClass === "usage_limit";
+                      const resolved = yield* resolveSpilloverModelSelection(
+                        shell.modelSelection,
+                        shell.projectId,
+                        forceExclude,
+                      );
+                      if (
+                        resolved.instanceId !== shell.modelSelection.instanceId ||
+                        resolved.model !== shell.modelSelection.model
+                      ) {
+                        boundModelSelection = resolved;
+                      }
+                    }
+                  }
+                  return yield* sendBound(
+                    boundThreadId,
+                    active.projectId,
+                    2,
+                    boundModelSelection,
+                  ).pipe(Effect.as(boundThreadId));
+                }),
               );
 
         const runSucceeded = result._tag === "Success";
