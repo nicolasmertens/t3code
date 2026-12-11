@@ -1,6 +1,7 @@
 import { Button } from "../../components/ui/Button";
 import { QuestionAttachments } from "./QuestionAttachments";
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import { parseRecommendedOption } from "@t3tools/shared/decisionCardNorms";
 import type { ThreadUserInputQuestion } from "@t3tools/client-runtime/state/thread-requests";
 import {
   markdownProseDirection,
@@ -304,6 +305,7 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
               <View className="gap-2">
                 {question.options.map((option) => {
                   const optionValue = option.value ?? option.label.trim();
+                  const parsedOption = parseRecommendedOption(option);
                   const selected = isPendingUserInputOptionSelected(question, draft, optionValue);
                   const description =
                     option.description !== option.label ? option.description : undefined;
@@ -314,8 +316,12 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                         accessibilityState={{ checked: selected, disabled: responseDisabled }}
                         disabled={responseDisabled}
                         className={cn(
-                          "min-h-12 w-full rounded-2xl border px-3.5 py-3",
-                          selected ? "border-primary bg-primary/10" : "border-border bg-input",
+                          "min-h-14 w-full rounded-2xl border px-3.5 py-3",
+                          selected
+                            ? "border-primary bg-primary/10"
+                            : parsedOption.isRecommended
+                              ? "border-primary/40 bg-primary/5"
+                              : "border-border bg-input",
                         )}
                         onPress={() =>
                           props.onSelectOption(
@@ -326,15 +332,24 @@ export function PendingUserInputCard(props: PendingUserInputCardProps) {
                         }
                       >
                         <View className="min-w-0 flex-1 gap-0.5">
-                          <Text
-                            className={cn(
-                              "font-t3-bold text-sm",
-                              selected ? "text-foreground" : "text-foreground-secondary",
-                            )}
-                            style={proseDirectionStyle(option.label, setDirection)}
-                          >
-                            {option.label}
-                          </Text>
+                          <View className="flex-row flex-wrap items-center gap-1.5">
+                            <Text
+                              className={cn(
+                                "font-t3-bold text-sm",
+                                selected ? "text-foreground" : "text-foreground-secondary",
+                              )}
+                              style={proseDirectionStyle(parsedOption.displayLabel, setDirection)}
+                            >
+                              {parsedOption.displayLabel}
+                            </Text>
+                            {parsedOption.isRecommended ? (
+                              <View className="rounded-full bg-primary/15 px-2 py-0.5">
+                                <Text className="font-t3-bold text-[11px] text-primary">
+                                  <T>Recommended</T>
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
                           {description ? (
                             <Text
                               className="font-sans text-sm leading-5 text-foreground-muted"

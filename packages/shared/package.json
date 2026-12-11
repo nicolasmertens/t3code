@@ -767,6 +767,14 @@
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"
+    },
+    "./touchOverlap": {
+      "types": "./src/touchOverlap.ts",
+      "import": "./src/touchOverlap.ts"
+    },
+    "./decisionCardNorms": {
+      "types": "./src/decisionCardNorms.ts",
+      "import": "./src/decisionCardNorms.ts"
     }
   },
   "scripts": {

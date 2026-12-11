@@ -63,6 +63,10 @@ import * as PullRequestHttp from "./pullRequest/http.ts";
 import * as DirectApnsService from "./push/DirectApnsService.ts";
 import * as DirectApnsHttp from "./push/directApnsHttp.ts";
 import * as BrowneMetricsHttp from "./browne/browneMetricsHttp.ts";
+import * as BrowneCoordinationHttp from "./browne/BrowneCoordinationHttp.ts";
+import * as DecisionAuditService from "./browne/DecisionAuditService.ts";
+import * as HumanTasksService from "./browne/HumanTasksService.ts";
+import * as ThreadTouchesService from "./browne/ThreadTouchesService.ts";
 import * as ScheduledTaskActivityHttp from "./scheduledTasks/ScheduledTaskActivityHttp.ts";
 import * as ScheduledTaskActivityService from "./scheduledTasks/ScheduledTaskActivityService.ts";
 import * as ConditionWatchHttp from "./browne/ConditionWatchHttp.ts";
@@ -944,6 +948,12 @@ const layerCommandReadiness = HttpRouter.middleware(
   { global: true },
 );
 
+const layerBrowneCoordinationServices = Layer.mergeAll(
+  ThreadTouchesService.ThreadTouchesService.layer,
+  HumanTasksService.HumanTasksService.layer,
+  DecisionAuditService.DecisionAuditService.layer,
+).pipe(Layer.provide(ProjectionStoreV2.layer));
+
 const layerMakeRoutes = Layer.mergeAll(
   Layer.mergeAll(
     HttpApiBuilder.layer(EnvironmentHttpApi).pipe(
@@ -983,6 +993,7 @@ const layerMakeRoutes = Layer.mergeAll(
           Layer.provide(ScheduledTaskActivityService.ScheduledTaskActivityService.layer),
         ),
       ),
+      Layer.provide(BrowneCoordinationHttp.layer),
       Layer.provide(speechHttpApiLayer),
       Layer.provide(talkToFleetHttpApiLayer),
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
@@ -1049,7 +1060,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ).pipe(Layer.provideMerge(HandoffGit.layer)),
   ),
   // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
-  Layer.provide(layerPullRequestService),
+  Layer.provide(Layer.merge(layerPullRequestService, layerBrowneCoordinationServices)),
   Layer.provide(layerThreadIssueService),
   Layer.provide(layerIssueService),
   // The same activity instance RunExecutionService reports to, by layer memoization.

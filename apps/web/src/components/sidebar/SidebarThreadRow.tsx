@@ -54,6 +54,7 @@ import {
   FolderGit2Icon,
   FolderInputIcon,
   GitBranchIcon,
+  GitCompareArrowsIcon,
   HourglassIcon,
   MessageCircleQuestionIcon,
   PinIcon,
@@ -688,6 +689,8 @@ type SidebarThreadRowProps = {
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
   onQuickAssignProject?: ((threadRef: ScopedThreadRef) => void) | undefined;
+  collisionCount?: number | undefined;
+  collisionSummary?: string | null | undefined;
   showGroupRail?: boolean | undefined;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
@@ -1419,6 +1422,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       <SquarePenIcon aria-hidden className={draftPenClassName} />
     </SharedTooltipTrigger>
   ) : null;
+  const collisionIndicator =
+    (props.collisionCount ?? 0) > 0 ? (
+      <SharedTooltipTrigger
+        render={
+          <span
+            role="img"
+            aria-label={props.collisionSummary ?? gt`Overlapping thread touches`}
+            data-testid={`sidebar-collision-indicator-${thread.id}`}
+            className="inline-flex shrink-0 items-center text-warning"
+          />
+        }
+        label={props.collisionSummary ?? gt`Overlapping thread touches`}
+      >
+        <GitCompareArrowsIcon aria-hidden className="size-3.5" />
+      </SharedTooltipTrigger>
+    ) : null;
   const showPin =
     props.isPinned && (!sortable?.isDragging || (props.dragOverPinned && props.dropVerb === null));
   const pinIndicator = showPin ? (
@@ -1863,6 +1882,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {title}
             {multiline ? titleLineItems : null}
             {pinIndicator}
+            {collisionIndicator}
             {hostPressureIcon}
             {multiline || !shows("terminals") ? null : terminalStatusIcon}
             {multiline || !shows("issues") ? null : issueBadge}
@@ -2238,6 +2258,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
               {pinIndicator}
+              {collisionIndicator}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
             </div>

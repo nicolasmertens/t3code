@@ -10,6 +10,7 @@ import {
   dismissProviderStatusBannerForSession,
   ProviderStatusBanner,
 } from "./ProviderStatusBanner";
+import { ThreadCollisionBanner } from "./ThreadCollisionBanner";
 import { dismissThreadErrorBannerForSession, ThreadErrorBanner } from "./ThreadErrorBanner";
 
 /**
@@ -43,6 +44,7 @@ export function ChatBannerLane(props: {
   } = props;
   return (
     <div className="chat-banner-lane pointer-events-none absolute top-0 z-30 flex flex-col">
+      <ThreadCollisionBanner environmentId={props.environmentId} threadId={threadId} />
       <ProviderStatusBanner
         environmentId={props.environmentId}
         status={providerStatus}

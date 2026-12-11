@@ -7906,6 +7906,7 @@
   "90ed733a01d81862": ["No active threads in ", ["project"]],
   "88ebc386a522f422": "No threads in these projects yet",
   "cbe7b2d6bc34a814": ["No threads in ", ["project"], " yet"],
+  "cf960b831d7c22a9": ["Touches overlap with ", ["_gt_1"]],
   "1c8202dc72ed807c": "Pinned",
   "3b9253caa570fffe": "Active",
   "abfca5724188e907": "Working",
@@ -9719,6 +9720,7 @@
   "6c11f1262e9345cf": "Show the question and its options",
   "8d81f55316b149aa": "Hide the question and its options",
   "2b5e43938bc6c7cf": "Dismiss question without answering",
+  "b04636a77e7686a9": "Recommended",
   "22fd06b218d9da8a": "Submitting...",
   "90fb00d7799dd2a1": "Submit",
   "41f80cd5e5ee9ff2": "Next",
@@ -10596,6 +10598,12 @@
       "v": "v"
     }
   ],
+  "27a03c8898919914": "Touches released",
+  "8fed8186e718a1b1": ["Overlapping active work with ", ["count"], " threads"],
+  "bcd52066098c1552": "Dismiss overlap warning",
+  "a9aaba894022ed7d": "Overlapping active work with 1 other thread",
+  "dbb1bb943604da08": "Releasing...",
+  "0fb0189a6ab87ae8": "Release my touches",
   "6cfcdea92cfd773f": "Version Control",
   "913eaa8bec3d6292": "To pick up a block, press Space or Enter. Use the arrow keys to move it, Space or Enter to drop it, and Escape to cancel.",
   "aef65e1ba59f67a4": ["Picked up ", ["item"], "."],
@@ -11729,6 +11737,8 @@
   "23461ee9ffbb6b52": "Failed to dismiss the question.",
   "d048d81935bf7670": "Your typed text was set aside",
   "ef734a83cd2b189e": "It will be back in the composer once the question is answered.",
+  "c5522861defe93c1": "Sending answer in 6s",
+  "30acc752519ca54c": "Send now",
   "8b16abf8ce40a955": "Cloning repository",
   "12af31d8b5db6957": "Repository not cloned",
   "5beb2a689598f6b9": "Copying files",
@@ -12081,6 +12091,87 @@
   "923433741e1c10a2": "Connected",
   "55deb73d09aefc3a": "Waiting for approval…",
   "54749e4dbf685fcb": "Reconnecting…",
+  "38c339d956ecd12e": "Completing task and waking thread in 6s",
+  "3feac0412d6644c0": "Completing task in 6s",
+  "ffd88b55bacbf17e": "Task completed, but thread wake-up failed",
+  "d1bbaca52705e885": "Decision recorded",
+  "b80b9f86f2172c46": "All projects",
+  "7b0aa21dde485b57": "Open",
+  "58d2f89f470f1f63": "Dismissed",
+  "71cb7092f35f4f1c": "Coordination hub breadcrumb",
+  "15d1b78a497e9919": "Coordination section",
+  "0eb5e0fdc7917abf": "Project filter",
+  "ae751511646fb01e": "Task status filter",
+  "3d29ae1cc2f1348e": "Search coordination records",
+  "41951adb565fde71": "What needs your input or action?",
+  "8b050c111e864441": "Task title",
+  "4d561536c2b0b37e": "Optional context or steps...",
+  "4bfe36f21e51baa3": "Task details",
+  "7a63ca26e432c637": "Optional URL (https://...)",
+  "be1f44abc1d6e06d": "Task action URL",
+  "6065168d00cc051a": "No linked thread",
+  "fda92111df1ca5dd": ["Complete task ", ["_gt_1"]],
+  "feb427ce0bdf756b": "Optional completion note sent on wake...",
+  "7d1202d42f1b2f9f": ["Completion note for ", ["_gt_1"]],
+  "9414113c88126602": ["Dismiss task ", ["_gt_1"]],
+  "a9ab438eddf61635": ["Reopen task ", ["_gt_1"]],
+  "79d07a6b40305f0b": "Thread for decision",
+  "7de8216e680187df": "Select a thread...",
+  "616c2288dee05fff": "Decision summary (e.g. Use PostgreSQL instead of SQLite)",
+  "050503d475e387f5": "Decision summary",
+  "b8636762d3c9b189": [["count"], " overlapping"],
+  "8983e8cd1d13bfe0": ["Release touches for ", ["_gt_1"]],
+  "870a73bacfdedb3d": "Tasks & Decisions",
+  "69b81a68bff76f8d": "Your tasks",
+  "a3799f9730d6a44e": "Decisions",
+  "a20950a5074ebd03": "Active touches",
+  "ce5c81a41b72193a": "New task",
+  "9c84c75692ec58e8": "Record decision",
+  "4c8fd39705dc2885": "Add follow-up task",
+  "f8620f733a5da5d3": "Move linked thread to Waiting On",
+  "52c51be58fb768ec": "Adding...",
+  "9f5028cc4b8fa000": "Add task",
+  "8befc1e3d5279cdb": "No human tasks match the current filters.",
+  "115c69de3202f664": "Open",
+  "496f4b9a48eba645": "Completed",
+  "6e96ce482c3d701e": "Dismissed",
+  "2750225f7df46cbd": "Woke thread",
+  "3c4ceb6a7e1e6c0d": "Queued wake",
+  "db6bd96e4e5d99b4": "Wake failed",
+  "92ecf67861108881": "No wake",
+  "42f440b943e4ec3b": "Open link",
+  "af71533ffb9d8f5a": [
+    "Note: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "182049c015041be2": "Reopen",
+  "ece5e10bd5b5769d": "Saving...",
+  "50a4968e9b71fa12": "Save decision",
+  "5d6bbe1aac9984df": "No recorded decisions match the current filters.",
+  "eec40bbdafe2cd51": "No active touch claims match the current filters.",
+  "6cb24609520cffac": "Question",
+  "18a452a41b273607": "Approval feedback",
+  "97cf75c341fea185": "Recorded",
+  "a2be2626cc320ee3": [
+    "Chosen: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "37a7013b90ea5c31": [
+    "(Recommended: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "d1ff80deb8a23b73": "Overlaps with:",
+  "b1125b3395e32c69": "Release touches",
   "98d972592024c01a": "Could not open the link",
   "66c2203e8ec53f5e": "Could not add backend",
   "54012076139dd46f": "Failed to add backend.",
@@ -12962,7 +13053,6 @@
   "9d82ebf35bfb4043": "Nothing has happened here yet.",
   "72676bb6ee0259c2": "State",
   "b41dac24853bef0c": "Involvement",
-  "b80b9f86f2172c46": "All projects",
   "5bcb1854d06fdb27": [["hidden"], " hidden"],
   "e339f34bb2e4ad66": "Any",
   "2b234896c0ffea22": [
@@ -15733,7 +15823,6 @@
   "4f42d988bbfb63bb": "Calendar (1)",
   "adf675f4bbecd13f": "Gantt (2)",
   "774be0c1306d75f3": "Journal (3)",
-  "0eb5e0fdc7917abf": "Project filter",
   "700a0da0b2f6d66a": "Trigger filter",
   "2b367c9628d5ad72": "Search automations...",
   "434d8957a39f12f7": "Search automations",
@@ -18748,7 +18837,6 @@
   "d810ec7c6078968a": ["Delete ", ["name"]],
   "d36051f565e7adbe": "Could not download the model. Check the environment’s connection and disk space.",
   "0a75e07822f0a9dc": "Could not change the model. Try again.",
-  "b04636a77e7686a9": "Recommended",
   "d7a188a723ac7d5a": [
     [
       "count",
@@ -19266,7 +19354,6 @@
   "732147fca729ea83": "Create task",
   "5baf27d764acc26d": "Run only when every filter matches. Other requests are logged as filtered. Separate “is one of” values with commas; a value can't contain a comma.",
   "1abe7fdace9bed26": "Add filter",
-  "ce5c81a41b72193a": "New task",
   "58d9625d53534eab": "No environments available",
   "5a8eb023f363e0d8": "Connect an environment to manage scheduled tasks.",
   "8273d53bd6a6f665": [
@@ -21802,6 +21889,7 @@
   "c4828c33d09ed09c": "Go forward",
   "e0938218d8014eb5": "Browne home",
   "65e3e52b1d37b59d": "Scheduled/Automations",
+  "7e9f65b891c6a8ea": "Tasks & Decisions",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -21876,6 +21964,14 @@
   "4845d80ee1fe19a3": "Until it clears",
   "8ecce321b138f497": "For 1 hour",
   "ade891d044b9530c": "Until tomorrow",
+  "50bcafdfd82eed36": "Your tasks",
+  "8efc1dfc2abc99f3": "Close add task form",
+  "11926eda71de5376": "Add human task",
+  "23fb602f5447b372": "Open tasks and decisions",
+  "4344243a12c81943": "Add a follow-up task...",
+  "9a530839c5f8266e": "New task title",
+  "6f3c32f5b09c39da": "Wake active thread on completion",
+  "5a0de08cf856c964": "Wakes thread",
   "8e17665275690c35": ["Move ", ["title"], " to project"],
   "db3d21113a596502": "Organize No project threads",
   "2a02d6ac9cbe0b44": "Assign ungrouped threads to a project to keep your queue tidy.",
@@ -21954,6 +22050,7 @@
       }
     ]
   ],
+  "5f14922d185473f3": "Overlapping thread touches",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -23096,7 +23193,6 @@
   "e5f0a740f34abf81": "open run",
   "b64bad46b0393fcc": "read the run",
   "8779da9f65deb1b4": "filter",
-  "115c69de3202f664": "Open",
   "a7cada74ffde72c4": [
     [
       "count",

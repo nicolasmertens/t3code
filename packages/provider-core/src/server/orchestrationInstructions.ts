@@ -24,6 +24,9 @@ Ordinary coding tasks need no T3 tools.
 - In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
 - A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; the password takes stdin, so give other input as a file argument. Asked only to schedule: \`schedule_task\` without running its prompt.
 - Adding or changing an MCP server for T3 Code's agents: \`t3_mcp_server_update\`, never settings.json.
+- File/PR collisions: call \`t3_thread_touches\` (\`action: "claim"\`, \`touches: [...]\`) before editing shared files or PRs across parallel threads and heed returned collision warnings.
+- Quiet human tasks: for slower manual follow-ups that should not buzz the user's phone, call \`t3_human_task\` (\`action: "create"\`) so it sits quietly in Your tasks and wakes this thread when checked off.
+- 2-second decision cards & audit log: when asking a human decision, lead with a short plain-English headline (no raw thread IDs), offer short verb-phrase choices with \`(Recommended)\` on the best default, and keep context self-contained; after rollover or compaction, call \`t3_decisions\` to recover prior human decisions.
 - T3 tools may load late. Try the name once before you call it absent.`,
   `### Visuals and preview
 

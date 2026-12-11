@@ -8045,6 +8045,7 @@
   "90ed733a01d81862": ["No hay hilos activos en ", ["project"]],
   "88ebc386a522f422": "Aún no hay hilos en estos proyectos",
   "cbe7b2d6bc34a814": ["Aún no hay hilos en ", ["project"]],
+  "cf960b831d7c22a9": ["Los archivos tocados se solapan con ", ["_gt_1"]],
   "1c8202dc72ed807c": "Fijados",
   "3b9253caa570fffe": "Activos",
   "abfca5724188e907": "En curso",
@@ -9862,6 +9863,7 @@
   "6c11f1262e9345cf": "Mostrar la pregunta y sus opciones",
   "8d81f55316b149aa": "Ocultar la pregunta y sus opciones",
   "2b5e43938bc6c7cf": "Descartar la pregunta sin responder",
+  "b04636a77e7686a9": "Recomendado",
   "22fd06b218d9da8a": "Enviando...",
   "90fb00d7799dd2a1": "Enviar",
   "41f80cd5e5ee9ff2": "Siguiente",
@@ -10753,6 +10755,12 @@
       "v": "v"
     }
   ],
+  "27a03c8898919914": "Registros de archivos liberados",
+  "8fed8186e718a1b1": ["Trabajo activo solapado con ", ["count"], " hilos"],
+  "bcd52066098c1552": "Descartar aviso de solapamiento",
+  "a9aaba894022ed7d": "Trabajo activo solapado con otro hilo",
+  "dbb1bb943604da08": "Liberando...",
+  "0fb0189a6ab87ae8": "Liberar mis registros",
   "6cfcdea92cfd773f": "Control de versiones",
   "913eaa8bec3d6292": "Para tomar un bloque, pulsa Espacio o Intro. Muévelo con las flechas, suéltalo con Espacio o Intro y cancela con Escape.",
   "aef65e1ba59f67a4": [["item"], " seleccionado."],
@@ -11903,6 +11911,8 @@
   "23461ee9ffbb6b52": "No se pudo descartar la pregunta.",
   "d048d81935bf7670": "Se apartó el texto que escribiste",
   "ef734a83cd2b189e": "Volverá al cuadro de mensaje cuando se responda a la pregunta.",
+  "c5522861defe93c1": "Enviando respuesta en 6s",
+  "30acc752519ca54c": "Enviar ahora",
   "8b16abf8ce40a955": "Clonando el repositorio",
   "12af31d8b5db6957": "Repositorio no clonado",
   "5beb2a689598f6b9": "Copiando archivos",
@@ -12262,6 +12272,87 @@
   "923433741e1c10a2": "Conectado",
   "55deb73d09aefc3a": "Esperando aprobación…",
   "54749e4dbf685fcb": "Reconectando…",
+  "38c339d956ecd12e": "Completando tarea y reactivando hilo en 6s",
+  "3feac0412d6644c0": "Completando tarea en 6s",
+  "ffd88b55bacbf17e": "Tarea completada, pero fallo la reactivacion del hilo",
+  "d1bbaca52705e885": "Decision registrada",
+  "b80b9f86f2172c46": "Todos los proyectos",
+  "7b0aa21dde485b57": "Abierta",
+  "58d2f89f470f1f63": "Descartada",
+  "71cb7092f35f4f1c": "Ruta del centro de coordinacion",
+  "15d1b78a497e9919": "Seccion de coordinacion",
+  "0eb5e0fdc7917abf": "Filtro de proyecto",
+  "ae751511646fb01e": "Filtro de estado de tareas",
+  "3d29ae1cc2f1348e": "Buscar registros de coordinacion",
+  "41951adb565fde71": "Que requiere tu respuesta o accion?",
+  "8b050c111e864441": "Titulo de la tarea",
+  "4d561536c2b0b37e": "Contexto o pasos opcionales...",
+  "4bfe36f21e51baa3": "Detalles de la tarea",
+  "7a63ca26e432c637": "URL opcional (https://...)",
+  "be1f44abc1d6e06d": "URL de accion de la tarea",
+  "6065168d00cc051a": "Sin hilo vinculado",
+  "fda92111df1ca5dd": ["Completar tarea ", ["_gt_1"]],
+  "feb427ce0bdf756b": "Nota opcional enviada al reactivar...",
+  "7d1202d42f1b2f9f": ["Nota de cierre para ", ["_gt_1"]],
+  "9414113c88126602": ["Descartar tarea ", ["_gt_1"]],
+  "a9ab438eddf61635": ["Reabrir tarea ", ["_gt_1"]],
+  "79d07a6b40305f0b": "Hilo para la decision",
+  "7de8216e680187df": "Selecciona un hilo...",
+  "616c2288dee05fff": "Resumen de la decision (ej. Usar PostgreSQL en lugar de SQLite)",
+  "050503d475e387f5": "Resumen de la decision",
+  "b8636762d3c9b189": [["count"], " solapados"],
+  "8983e8cd1d13bfe0": ["Liberar archivos de ", ["_gt_1"]],
+  "870a73bacfdedb3d": "Tareas y Decisiones",
+  "69b81a68bff76f8d": "Tus tareas",
+  "a3799f9730d6a44e": "Decisiones",
+  "a20950a5074ebd03": "Archivos activos",
+  "ce5c81a41b72193a": "Nueva tarea",
+  "9c84c75692ec58e8": "Registrar decision",
+  "4c8fd39705dc2885": "Agregar tarea de seguimiento",
+  "f8620f733a5da5d3": "Mover hilo vinculado a En espera",
+  "52c51be58fb768ec": "Agregando...",
+  "9f5028cc4b8fa000": "Agregar tarea",
+  "8befc1e3d5279cdb": "Ninguna tarea coincide con los filtros actuales.",
+  "115c69de3202f664": "Abrir",
+  "496f4b9a48eba645": "Completada",
+  "6e96ce482c3d701e": "Descartada",
+  "2750225f7df46cbd": "Hilo reactivado",
+  "3c4ceb6a7e1e6c0d": "Reactivacion en cola",
+  "db6bd96e4e5d99b4": "Fallo la reactivacion",
+  "92ecf67861108881": "Sin reactivacion",
+  "42f440b943e4ec3b": "Abrir enlace",
+  "af71533ffb9d8f5a": [
+    "Nota: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "182049c015041be2": "Reabrir",
+  "ece5e10bd5b5769d": "Guardando...",
+  "50a4968e9b71fa12": "Guardar decision",
+  "5d6bbe1aac9984df": "Ninguna decision registrada coincide con los filtros.",
+  "eec40bbdafe2cd51": "Ningun registro activo coincide con los filtros.",
+  "6cb24609520cffac": "Pregunta",
+  "18a452a41b273607": "Comentario de aprobacion",
+  "97cf75c341fea185": "Registrada",
+  "a2be2626cc320ee3": [
+    "Elegido: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "37a7013b90ea5c31": [
+    "(Recomendado: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ")"
+  ],
+  "d1ff80deb8a23b73": "Se solapa con:",
+  "b1125b3395e32c69": "Liberar archivos",
   "98d972592024c01a": "No se pudo abrir el enlace",
   "66c2203e8ec53f5e": "No se pudo añadir el backend",
   "54012076139dd46f": "No se pudo añadir el backend.",
@@ -13154,7 +13245,6 @@
   "9d82ebf35bfb4043": "Aquí no ha pasado nada todavía.",
   "72676bb6ee0259c2": "Estado",
   "b41dac24853bef0c": "Participación",
-  "b80b9f86f2172c46": "Todos los proyectos",
   "5bcb1854d06fdb27": [["hidden"], " ocultos"],
   "e339f34bb2e4ad66": "Cualquiera",
   "2b234896c0ffea22": [
@@ -15920,7 +16010,6 @@
   "4f42d988bbfb63bb": "Calendario (1)",
   "adf675f4bbecd13f": "Gantt (2)",
   "774be0c1306d75f3": "Diario (3)",
-  "0eb5e0fdc7917abf": "Filtro de proyecto",
   "700a0da0b2f6d66a": "Filtro de activador",
   "2b367c9628d5ad72": "Buscar automatizaciones...",
   "434d8957a39f12f7": "Buscar automatizaciones",
@@ -18969,7 +19058,6 @@
   "d810ec7c6078968a": ["Eliminar ", ["name"]],
   "d36051f565e7adbe": "No se pudo descargar el modelo. Comprueba la conexión y el espacio en disco del entorno.",
   "0a75e07822f0a9dc": "No se pudo cambiar el modelo. Inténtalo de nuevo.",
-  "b04636a77e7686a9": "Recomendado",
   "d7a188a723ac7d5a": [
     [
       "count",
@@ -19484,7 +19572,6 @@
   "732147fca729ea83": "Crear tarea",
   "5baf27d764acc26d": "Se ejecuta solo cuando coinciden todos los filtros. Las demás solicitudes se registran como filtradas. Separa los valores de «es uno de» con comas; un valor no puede contener una coma.",
   "1abe7fdace9bed26": "Añadir filtro",
-  "ce5c81a41b72193a": "Nueva tarea",
   "58d9625d53534eab": "No hay entornos disponibles",
   "5a8eb023f363e0d8": "Conecta un entorno para gestionar las tareas programadas.",
   "8273d53bd6a6f665": [
@@ -22056,6 +22143,7 @@
   "c4828c33d09ed09c": "Adelante",
   "e0938218d8014eb5": "Inicio de Browne",
   "65e3e52b1d37b59d": "Programado/Automatizaciones",
+  "7e9f65b891c6a8ea": "Tareas y Decisiones",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -22131,6 +22219,14 @@
   "4845d80ee1fe19a3": "Hasta que se resuelva",
   "8ecce321b138f497": "Durante 1 hora",
   "ade891d044b9530c": "Hasta mañana",
+  "50bcafdfd82eed36": "Tus tareas",
+  "8efc1dfc2abc99f3": "Cerrar formulario de tarea",
+  "11926eda71de5376": "Agregar tarea humana",
+  "23fb602f5447b372": "Abrir tareas y decisiones",
+  "4344243a12c81943": "Agregar tarea de seguimiento...",
+  "9a530839c5f8266e": "Titulo de nueva tarea",
+  "6f3c32f5b09c39da": "Reactivar hilo activo al completar",
+  "5a0de08cf856c964": "Reactiva hilo",
   "8e17665275690c35": ["Move ", ["title"], " to project"],
   "db3d21113a596502": "Organize No project threads",
   "2a02d6ac9cbe0b44": "Assign ungrouped threads to a project to keep your queue tidy.",
@@ -22209,6 +22305,7 @@
       }
     ]
   ],
+  "5f14922d185473f3": "Archivos solapados entre hilos",
   "c44f94c59e5d5430": [
     [
       "count",
@@ -23371,7 +23468,6 @@
   "e5f0a740f34abf81": "abrir ejecución",
   "b64bad46b0393fcc": "leer la ejecución",
   "8779da9f65deb1b4": "filtrar",
-  "115c69de3202f664": "Abrir",
   "a7cada74ffde72c4": [
     [
       "count",
