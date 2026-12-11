@@ -61,6 +61,7 @@ import {
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Notice } from "../../components/ui/Notice";
 import { threadContextsOutsideEnvironment } from "@t3tools/shared/composerContextReferences";
 
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
@@ -1259,6 +1260,14 @@ export function NewTaskDraftScreen(props: {
               )
             }
             onRemove={() => void removeClonedProject()}
+          />
+        </View>
+      ) : null}
+      {flow.selectedModelFallback && flow.selectedModelOption ? (
+        <View className="px-3 pb-2">
+          <Notice
+            icon="arrow.left.arrow.right"
+            message={gt`Switched from ${{ provider: flow.selectedModelFallback.provider.displayName ?? flow.selectedModelFallback.provider.driver }} (usage limit reached) to ${{ model: flow.selectedModelOption.label }}`}
           />
         </View>
       ) : null}

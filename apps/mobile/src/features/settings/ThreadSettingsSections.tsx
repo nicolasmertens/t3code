@@ -125,6 +125,7 @@ export function AutoSettleSettingsRows(props: {
 
   const writeToAll = (
     patch: Partial<AutoSettleSettings> & {
+      autoFailoverLimitedThreads?: boolean;
       autoResumeLimitedThreads?: boolean;
       snoozeLimitedThreads?: boolean;
     },
@@ -153,6 +154,14 @@ export function AutoSettleSettingsRows(props: {
     <View className="gap-6">
       {!projectSelected ? (
         <SettingsSection title={gt`Usage limits`}>
+          <SettingsSwitchRow
+            icon="arrow.left.arrow.right"
+            label={gt`Auto-switch on usage limit`}
+            subtitle={gt`Automatically switch to a healthy model and continue when the current model runs out of quota.`}
+            value={uniformMobileSetting(displayTargets, "autoFailoverLimitedThreads")}
+            disabled={disabledFor("autoFailoverLimitedThreads")}
+            onValueChange={(value) => writeToAll({ autoFailoverLimitedThreads: value })}
+          />
           <SettingsSwitchRow
             icon="clock"
             label={gt`Resume after usage limits`}

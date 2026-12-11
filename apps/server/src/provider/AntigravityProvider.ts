@@ -45,6 +45,8 @@ import {
 } from "@t3tools/provider-core/server/snapshotProbe";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
+  applyUsageLimitsUpdate,
+  makeUsageLimits,
   resolveUsageLimitsAfterProbe,
   withUsageAccess,
 } from "@t3tools/provider-core/server/usageLimits";
@@ -717,6 +719,23 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     snapshot: {
       ...managed,
       getSnapshot,
+      applyUsageLimits: (update) =>
+        managed.applyUsageLimits(update).pipe(
+          Effect.andThen(
+            SubscriptionRef.update(metadata, (state) => {
+              const previous = state.draft.usageLimits;
+              const usageLimits = update.needsUsageAccess
+                ? previous?.needsUsageAccess
+                  ? previous
+                  : { checkedAt: update.checkedAt, windows: [], needsUsageAccess: true as const }
+                : update.complete && update.windows.length > 0
+                  ? makeUsageLimits(update)
+                  : applyUsageLimitsUpdate({ previous, update, checkedAt: update.checkedAt });
+              if (usageLimits === previous) return state;
+              return { ...state, draft: { ...state.draft, usageLimits } };
+            }),
+          ),
+        ),
       // A revoked grant clears limits without a health check, which can hang. Each read launches
       // agy, so only a user's refresh skips the interval, and it joins a read already running.
       refreshUsage: ({ fresh = false } = {}) =>

@@ -178,16 +178,21 @@ export function createNewThreadHandler(router: AnyRouter) {
       project,
     );
     const configuredDefaultModelSelection = projectSettings.settings.defaultModelSelection ?? null;
+    const storeState = useComposerDraftStore.getState();
+    const stickyModelSelection =
+      storeState.stickyActiveProvider != null
+        ? (storeState.stickyModelSelectionByProvider?.[storeState.stickyActiveProvider] ?? null)
+        : null;
     const fallbackResolution = resolveNewThreadModelSelection({
       defaultSelection:
         configuredDefaultModelSelection ??
-        (carryModelSelection || useComposerDraftStore.getState().stickyActiveProvider !== null
-          ? null
-          : resolveProjectDefaultProviderModelSelection(
-              environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
-              targetServerSettings,
-              projectRef.projectId,
-            )),
+        carryModelSelection ??
+        stickyModelSelection ??
+        resolveProjectDefaultProviderModelSelection(
+          environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
+          targetServerSettings,
+          projectRef.projectId,
+        ),
       fallbackSelection: targetServerSettings.fallbackModelSelection ?? null,
       providers: environmentServerConfigs.get(projectRef.environmentId)?.providers ?? [],
       settings: targetServerSettings,

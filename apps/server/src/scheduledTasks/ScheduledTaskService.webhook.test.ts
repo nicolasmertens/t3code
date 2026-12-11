@@ -4,10 +4,19 @@ import * as NodeCrypto from "node:crypto";
 import * as NodePlatformCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
+  DEFAULT_SERVER_SETTINGS,
   type ManagedPolicyDocument,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
   ScheduledTaskUpsertInput,
   SecretRequestError,
+  type ServerProvider,
+  type ServerSettings,
+  ThreadId,
 } from "@t3tools/contracts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettingsService from "../serverSettings.ts";
 import * as DateTime from "effect/DateTime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
@@ -106,6 +115,10 @@ const withService = <A, E>(
     readonly sql?: SqlClient.SqlClient;
     readonly workers?: Map<string, Effect.Effect<void>>;
     readonly policy?: ManagedPolicyDocument;
+    readonly settings?: ServerSettings;
+    readonly providers?: ReadonlyArray<ServerProvider>;
+    readonly getThreadShell?: ThreadManagementService.ThreadManagementService["Service"]["getThreadShell"];
+    readonly sendToThread?: ThreadManagementService.ThreadManagementService["Service"]["sendToThread"];
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -170,7 +183,24 @@ const withService = <A, E>(
         namedProjectsRoot: "/projects",
         isScratchProject: () => Effect.succeed(false),
       }),
-      Layer.mock(ThreadManagementService.ThreadManagementService)({}),
+      Layer.mock(ThreadManagementService.ThreadManagementService)({
+        ...(options.getThreadShell ? { getThreadShell: options.getThreadShell } : {}),
+        ...(options.sendToThread ? { sendToThread: options.sendToThread } : {}),
+      }),
+      ...(options.settings === undefined
+        ? []
+        : [
+            Layer.mock(ServerSettingsService.ServerSettingsService)({
+              getSettings: Effect.succeed(options.settings),
+            }),
+          ]),
+      ...(options.providers === undefined
+        ? []
+        : [
+            Layer.mock(ProviderRegistry.ProviderRegistry)({
+              getProviders: Effect.succeed(options.providers),
+            }),
+          ]),
       Layer.mock(SecretRequests.SecretRequests)({
         consume: ({ ref }) => {
           const value = secretsByRef.get(ref);
@@ -902,4 +932,157 @@ it.effect("checks filters after the signature and max age, and runs only matchin
       ]);
     }),
   ),
+);
+
+it.effect(
+  "spills new-thread and bound-thread webhooks over to a healthy sibling when exhausted",
+  () =>
+    Effect.gen(function* () {
+      const nowIso = DateTime.formatIso(yield* DateTime.now);
+      const futureReset = DateTime.formatIso(DateTime.add(yield* DateTime.now, { hours: 12 }));
+      const providers: ReadonlyArray<ServerProvider> = [
+        {
+          driver: ProviderDriverKind.make("antigravity"),
+          instanceId: ProviderInstanceId.make("antigravity_max_antigravity"),
+          displayName: "Max Antigravity",
+          enabled: true,
+          installed: true,
+          version: "1.5.22",
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: nowIso,
+          slashCommands: [],
+          skills: [],
+          models: [
+            {
+              slug: "gemini-pro-orchestrator-neon",
+              name: "Orchestrator (Neon)",
+              isCustom: false,
+              capabilities: null,
+            },
+          ],
+          usageLimits: {
+            checkedAt: nowIso,
+            windows: [
+              {
+                id: "gemini-weekly",
+                kind: "weekly",
+                label: "Gemini",
+                usedPercent: 100,
+                resetsAt: futureReset,
+              },
+            ],
+          },
+        },
+        {
+          driver: ProviderDriverKind.make("antigravity"),
+          instanceId: ProviderInstanceId.make("antigravity"),
+          displayName: "Antigravity",
+          enabled: true,
+          installed: true,
+          version: "1.5.22",
+          status: "ready",
+          auth: { status: "authenticated" },
+          checkedAt: nowIso,
+          slashCommands: [],
+          skills: [],
+          models: [
+            {
+              slug: "gemini-pro-orchestrator-neon",
+              name: "Orchestrator (Neon)",
+              isCustom: false,
+              capabilities: null,
+            },
+          ],
+          usageLimits: {
+            checkedAt: nowIso,
+            windows: [
+              {
+                id: "gemini-weekly",
+                kind: "weekly",
+                label: "Gemini",
+                usedPercent: 30,
+                resetsAt: futureReset,
+              },
+            ],
+          },
+        },
+      ];
+      const settings: ServerSettings = {
+        ...DEFAULT_SERVER_SETTINGS,
+        autoFailoverLimitedThreads: true,
+        providerInstances: {
+          ...DEFAULT_SERVER_SETTINGS.providerInstances,
+          [ProviderInstanceId.make("antigravity_max_antigravity")]: {
+            driver: ProviderDriverKind.make("antigravity"),
+            enabled: true,
+          },
+          [ProviderInstanceId.make("antigravity")]: {
+            driver: ProviderDriverKind.make("antigravity"),
+            enabled: true,
+          },
+        },
+      };
+      const sends = yield* Queue.unbounded<ThreadManagementService.ThreadManagementSendInput>();
+      const boundThreadId = ThreadId.make("thread-bound-limited");
+      yield* withService(
+        ({ service, launches }) =>
+          Effect.gen(function* () {
+            const newThreadTask = (yield* service.upsert(
+              yield* webhookTaskInput({
+                id: "scheduled-task:spillover-new",
+                threadMode: "new_thread",
+                modelSelection: {
+                  instanceId: "antigravity_max_antigravity",
+                  model: "gemini-pro-orchestrator-neon",
+                },
+              }),
+            )).task;
+            const res1 = yield* service.triggerWebhook(requestFor(newThreadTask));
+            assert.equal(res1._tag, "accepted");
+            const launched = yield* Queue.take(launches);
+            assert.deepEqual(launched.modelSelection, {
+              instanceId: ProviderInstanceId.make("antigravity"),
+              model: "gemini-pro-orchestrator-neon",
+            });
+
+            const boundTask = (yield* service.upsert(
+              yield* webhookTaskInput({
+                id: "scheduled-task:spillover-bound",
+                threadMode: "continue",
+                threadId: boundThreadId,
+                modelSelection: {
+                  instanceId: "antigravity_max_antigravity",
+                  model: "gemini-pro-orchestrator-neon",
+                },
+              }),
+            )).task;
+            const res2 = yield* service.triggerWebhook(requestFor(boundTask));
+            assert.equal(res2._tag, "accepted");
+            const sent = yield* Queue.take(sends);
+            assert.deepEqual(sent.modelSelection, {
+              instanceId: ProviderInstanceId.make("antigravity"),
+              model: "gemini-pro-orchestrator-neon",
+            });
+          }),
+        {
+          settings,
+          providers,
+          getThreadShell: (threadId) =>
+            Effect.succeed({
+              id: threadId,
+              projectId: ProjectId.make("project-webhook"),
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("antigravity_max_antigravity"),
+                model: "gemini-pro-orchestrator-neon",
+              },
+              status: "failed",
+              lastErrorClass: "usage_limit",
+              archivedAt: null,
+              deletedAt: null,
+            } as never),
+          sendToThread: (input) => Queue.offer(sends, input).pipe(Effect.as({} as never)),
+        },
+      );
+    }),
 );

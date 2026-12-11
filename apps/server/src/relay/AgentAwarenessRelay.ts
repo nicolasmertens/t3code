@@ -17,6 +17,7 @@ import {
 } from "@t3tools/contracts/relay";
 import {
   type SubagentRequestAwareness,
+  USAGE_LIMIT_AWARENESS_DETAIL,
   projectThreadAwarenessV2,
   subagentAwaitsUser,
   turnItemCanChangeUserWait,
@@ -245,7 +246,11 @@ function sanitizeRelayAgentActivityState(
     return null;
   }
   const { detail: _detail, ...rest } = state;
-  const detail = (state.phase === "failed" ? REDACTED_RELAY_AGENT_FAILURE_DETAIL : state.detail)
+  const preservedDetail =
+    state.detail?.trim() === USAGE_LIMIT_AWARENESS_DETAIL
+      ? USAGE_LIMIT_AWARENESS_DETAIL
+      : REDACTED_RELAY_AGENT_FAILURE_DETAIL;
+  const detail = (state.phase === "failed" ? preservedDetail : state.detail)
     ?.trim()
     .slice(0, RELAY_AGENT_ACTIVITY_DETAIL_MAX_LENGTH)
     .trim();

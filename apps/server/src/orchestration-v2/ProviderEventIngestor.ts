@@ -16,6 +16,8 @@ import {
   RunAttemptId,
   RunId,
   type RuntimeRequestId,
+  type ServerProvider,
+  type ServerProviderUsageWindow,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -27,6 +29,7 @@ import * as SqlError from "effect/sql/SqlError";
 
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { usageWindowAppliesToModel } from "@t3tools/shared/usageLimits";
 import {
   ProviderTurnAnalytics,
   type ProviderTurnAnalyticsContext,
@@ -78,6 +81,80 @@ const isLockTimeout = (error: EventSink.EventSinkV2Error) =>
   SqlError.isSqlError(error.cause) && error.cause.reason._tag === "LockTimeoutError";
 const retryLockTimeout = <A, R>(write: Effect.Effect<A, EventSink.EventSinkV2Error, R>) =>
   Effect.retry(write, { while: isLockTimeout, times: 2 });
+
+function buildExhaustedUsageLimitsReport(input: {
+  readonly snapshot: ServerProvider;
+  readonly model: string | undefined;
+  readonly resetAt: string | undefined;
+  readonly now: DateTime.Utc;
+}) {
+  const { snapshot, model, resetAt, now } = input;
+  const nowMs = DateTime.toEpochMillis(now);
+  const checkedAt = DateTime.formatIso(now);
+  const existingWindows = snapshot.usageLimits?.windows ?? [];
+  const applicable =
+    model === undefined
+      ? existingWindows
+      : existingWindows.filter((window) =>
+          usageWindowAppliesToModel(
+            snapshot.driver,
+            window,
+            model,
+            existingWindows,
+            snapshot.models,
+          ),
+        );
+  const parsedReset = resetAt !== undefined ? Date.parse(resetAt) : Number.NaN;
+  const isLongReset = Number.isFinite(parsedReset) && parsedReset - nowMs > 6 * 60 * 60 * 1000;
+  if (applicable.length > 0) {
+    const target =
+      applicable.find((window) =>
+        isLongReset
+          ? window.kind === "weekly" || window.kind === "monthly"
+          : window.kind === "session",
+      ) ?? applicable[0]!;
+    return {
+      checkedAt,
+      windows: [
+        {
+          ...target,
+          usedPercent: 100,
+          ...(resetAt !== undefined ? { resetsAt: resetAt } : {}),
+        },
+      ],
+    };
+  }
+  const kind: ServerProviderUsageWindow["kind"] = isLongReset ? "weekly" : "session";
+  let window: ServerProviderUsageWindow;
+  if (snapshot.driver === "antigravity") {
+    const slug =
+      snapshot.models.find((entry) => model !== undefined && entry.aliases?.includes(model))
+        ?.slug ??
+      model ??
+      "";
+    const isGemini = !/^(claude|gpt)-/.test(slug);
+    window = {
+      id: `${isGemini ? "gemini" : "3p"}-${isLongReset ? "weekly" : "5h"}`,
+      kind,
+      label: `${isGemini ? "Gemini Models" : "Claude and GPT models"} · ${isLongReset ? "Weekly" : "5-hour"}`,
+      usedPercent: 100,
+      ...(resetAt !== undefined ? { resetsAt: resetAt } : {}),
+    };
+  } else {
+    window = {
+      id: kind,
+      kind,
+      label: isLongReset ? "Weekly" : "Session",
+      usedPercent: 100,
+      ...(resetAt !== undefined ? { resetsAt: resetAt } : {}),
+    };
+  }
+  return {
+    checkedAt,
+    windows: [window],
+    ...(existingWindows.length === 0 ? { complete: true } : {}),
+  };
+}
 
 export const ProviderEventIngestorV2Error = Schema.Union([
   ProviderEventNormalizeError,
@@ -839,9 +916,53 @@ export const layer: Layer.Layer<
                   )
                     return;
                   const instance = yield* instances.getInstance(input.providerInstanceId);
-                  if (!instance?.snapshot.refreshUsage) return;
+                  if (!instance) return;
+                  const storedFailureResetAt = storedEvents.reduce<string | undefined>(
+                    (found, stored) => {
+                      if (found !== undefined) return found;
+                      if (
+                        stored.event.type === "turn-item.updated" &&
+                        stored.event.payload.type === "error" &&
+                        stored.event.payload.failure.class === "usage_limit" &&
+                        stored.event.payload.failure.resetAt != null
+                      ) {
+                        return stored.event.payload.failure.resetAt;
+                      }
+                      return undefined;
+                    },
+                    undefined,
+                  );
+                  const resetAt = storedFailureResetAt ?? input.event.failure.resetAt ?? undefined;
+                  const snapshot = yield* instance.snapshot.getSnapshot.pipe(
+                    Effect.orElseSucceed(() => undefined),
+                  );
+                  if (snapshot !== undefined) {
+                    const failedModel = yield* (
+                      input.runId !== undefined
+                        ? projections
+                            .getThreadRecords(input.threadId, ["runs"], {
+                              runIds: [input.runId],
+                            })
+                            .pipe(Effect.map((records) => records.runs[0]?.modelSelection.model))
+                        : projections
+                            .getThread(input.threadId)
+                            .pipe(Effect.map((thread) => thread.modelSelection.model))
+                    ).pipe(Effect.orElseSucceed(() => undefined));
+                    const now = yield* DateTime.now;
+                    yield* instance.snapshot
+                      .applyUsageLimits(
+                        buildExhaustedUsageLimitsReport({
+                          snapshot,
+                          model: failedModel,
+                          resetAt,
+                          now,
+                        }),
+                      )
+                      .pipe(Effect.ignoreCause({ log: true }));
+                  }
+                  if (!instance.snapshot.refreshUsage) return;
                   yield* instance.snapshot
-                    .refreshUsage()
+                    .refreshUsage({ fresh: true })
                     .pipe(
                       Effect.ignoreCause({ log: true }),
                       Effect.forkIn(scope, { startImmediately: true }),

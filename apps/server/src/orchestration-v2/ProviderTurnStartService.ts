@@ -81,6 +81,7 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
+import { latestRootProviderFailure } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import {
   ContextHandoffBackgroundWorkError,
@@ -895,6 +896,15 @@ export const layer: Layer.Layer<
       }
       const manualResume =
         run.manualContinuationOfRunId !== undefined && attempt.reason !== "steering_restart";
+      const continuedRun =
+        run.manualContinuationOfRunId !== undefined
+          ? (projection.runs.find((candidate) => candidate.id === run.manualContinuationOfRunId) ??
+            null)
+          : null;
+      const manualResumeFromUsageLimit =
+        manualResume &&
+        continuedRun?.status === "failed" &&
+        latestRootProviderFailure(continuedRun, projection.turnItems)?.class === "usage_limit";
       const resumeSource = manualResume
         ? unsentManualContinuationSource(run, projection)
         : undefined;
@@ -2411,12 +2421,14 @@ export const layer: Layer.Layer<
         activeSideChatOutcomeHandoffs.length > 0 ||
         restartNote !== "" ||
         noteContinuation;
-      // Pending context turns the resume into a prompted turn, which needs no native resume.
+      // Pending context (or continuing after a usage-limit failure on a provider without
+      // native resume) turns the resume into a prompted turn, which needs no native resume.
       if (
         manualResume &&
         unsentResumeMessage === undefined &&
         session.resumeTurn === undefined &&
-        !carriesPendingContext
+        !carriesPendingContext &&
+        !manualResumeFromUsageLimit
       ) {
         yield* settleStartFailure({
           signal: "resume-unsupported",
@@ -2717,8 +2729,12 @@ export const layer: Layer.Layer<
                   (missed) =>
                     !turnInput.message.attachments.some((current) => current.id === missed.id),
                 );
-          // Like pending history, pending images need a prompt; native resume carries none.
-          const prompted = context !== "" || missedAttachments.length > 0;
+          // Like pending history, pending images or usage-limit continuations without native
+          // resume need a prompt; native resume carries none.
+          const prompted =
+            context !== "" ||
+            missedAttachments.length > 0 ||
+            (Boolean(turnInput.resume) && session.resumeTurn === undefined);
           // A resume that must be prompted still needs a request, or the agent has nothing to do.
           const requestText =
             turnInput.resume && prompted && userText === "" ? RESUME_PROMPT : userText;
@@ -2938,6 +2954,11 @@ export const layer: Layer.Layer<
               }),
         ),
       );
+      const promptRequiredUsageLimitResume =
+        manualResumeFromUsageLimit &&
+        unsentResumeMessage === undefined &&
+        session.resumeTurn === undefined &&
+        !carriesPendingContext;
       const deliverySession = carriesPendingContext
         ? makeDeliverySession(session, startWithHandoffs)
         : session;
@@ -2968,7 +2989,8 @@ export const layer: Layer.Layer<
               .filter((turn) => turn.providerThreadId === providerThread.id)
               .map((turn) => turn.ordinal),
           ) + 1,
-        resume: manualResume && unsentResumeMessage === undefined,
+        resume:
+          manualResume && unsentResumeMessage === undefined && !promptRequiredUsageLimitResume,
         nativeThreadHasTurns:
           nativeInputRunIds.size > 0 ||
           (legacyInputRunIds.size > 0 &&
@@ -2989,7 +3011,7 @@ export const layer: Layer.Layer<
         loadUnsettledWork: runControls.loadUnsettledWork,
         message: {
           messageId: message.id,
-          text: userText,
+          text: promptRequiredUsageLimitResume && userText === "" ? RESUME_PROMPT : userText,
           attachments: providerMessage.attachments,
           createdBy: message.createdBy,
           creationSource: message.creationSource,

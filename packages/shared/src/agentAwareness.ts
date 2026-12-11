@@ -61,6 +61,10 @@ export function subagentAwaitsUser(
   );
 }
 
+export const USAGE_LIMIT_AWARENESS_HEADLINE = "Usage limit reached";
+export const USAGE_LIMIT_AWARENESS_DETAIL =
+  "Hit usage limit. Open to choose another model and continue.";
+
 export interface AgentAwarenessState {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -99,7 +103,9 @@ export interface ProjectThreadAwarenessV2Input {
     | "status"
     | "title"
     | "updatedAt"
-  >;
+  > & {
+    readonly lastErrorClass?: OrchestrationV2ThreadShell["lastErrorClass"];
+  };
   /** What a live subagent below this thread is waiting on the user for. */
   readonly pendingSubagentRequest?: SubagentRequestAwareness | null;
 }
@@ -130,19 +136,22 @@ export function projectThreadAwarenessV2(
   ) {
     return null;
   }
+  const usageLimitFailure = phase === "failed" && thread.lastErrorClass === "usage_limit";
   const detail =
     phase === "completed"
       ? "Review the completed task."
-      : phase === "failed"
-        ? "The agent run failed."
-        : undefined;
+      : usageLimitFailure
+        ? USAGE_LIMIT_AWARENESS_DETAIL
+        : phase === "failed"
+          ? "The agent run failed."
+          : undefined;
   return {
     environmentId,
     threadId: thread.id,
     projectTitle: project.title,
     threadTitle: thread.title,
     phase,
-    headline: headlineForPhase(phase),
+    headline: usageLimitFailure ? USAGE_LIMIT_AWARENESS_HEADLINE : headlineForPhase(phase),
     ...(detail === undefined ? {} : { detail }),
     modelTitle: thread.modelSelection.model,
     // A child's request leaves the parent's own timestamp alone. Alerts are

@@ -15,7 +15,7 @@ import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
-import { makeAggregateState } from "./directApnsAggregate.ts";
+import { makeAggregateState, notificationForActivity } from "./directApnsAggregate.ts";
 import {
   alertCollapseId,
   createApnsJwtSigner,
@@ -128,6 +128,24 @@ describe("directApnsClient", () => {
     });
     const encodedSize = new TextEncoder().encode(JSON.stringify(request.payload)).byteLength;
     assert.isAtMost(encodedSize, MAX_LIVE_ACTIVITY_PAYLOAD_BYTES);
+  });
+
+  it("uses clear 'Usage limit reached' copy on APNs aggregate and push notifications", () => {
+    const terminal = makeActivityState({
+      phase: "failed",
+      headline: "Usage limit reached",
+      detail: "Hit usage limit. Open to choose another model and continue.",
+    });
+    const state = makeAggregateState({
+      activeStates: [],
+      terminalState: terminal,
+      nowMs: NOW_MS,
+      appTitle: "Browne",
+    });
+    assert.equal(state?.subtitle, "Usage limit reached");
+    assert.equal(state?.activities[0]?.status, "Usage limit");
+    const push = notificationForActivity(state!.activities[0]!);
+    assert.equal(push.body, "Usage limit: t3code");
   });
 });
 

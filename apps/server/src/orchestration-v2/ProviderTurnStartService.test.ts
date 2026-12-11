@@ -20,6 +20,7 @@ import {
   RunId,
   ScheduledTaskId,
   ThreadId,
+  TurnItemId,
   ProjectId,
   WORKSPACE_MISSING_ERROR_CODE,
   missingWorkspaceMessage,
@@ -527,6 +528,7 @@ it.each([
 function makeLocalCommandHarness(input: {
   readonly text: string;
   readonly manualContinuation?: boolean;
+  readonly usageLimitFailureContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
   readonly steeringRestart?: boolean;
   readonly nativeGoals?: boolean;
@@ -958,6 +960,88 @@ function makeLocalCommandHarness(input: {
       messages: [
         { ...message, id: originalMessageId, text: "Original request" },
         ...projection.messages,
+      ],
+    };
+  }
+  if (input.usageLimitFailureContinuation) {
+    const failedRunId = RunId.make("stopped-run");
+    const originalMessageId = MessageId.make("usage-limit-original-message");
+    const usageLimitAttemptId = RunAttemptId.make("usage-limit-attempt");
+    const existing = projection.runs.some((candidate) => candidate.id === failedRunId);
+    projection = {
+      ...projection,
+      runs: existing
+        ? projection.runs.map((candidate) =>
+            candidate.id === failedRunId
+              ? { ...candidate, status: "failed" as const, completedAt: now }
+              : candidate,
+          )
+        : [
+            {
+              ...run,
+              id: failedRunId,
+              manualContinuationOfRunId: undefined,
+              userMessageId: originalMessageId,
+              activeAttemptId: usageLimitAttemptId,
+              ordinal: 1,
+              status: "failed" as const,
+              completedAt: now,
+            },
+            ...projection.runs,
+          ],
+      messages: [
+        { ...message, id: originalMessageId, text: "Original request" },
+        ...projection.messages,
+      ],
+      attempts: [
+        ...projection.attempts,
+        {
+          ...projection.attempts[0]!,
+          id: usageLimitAttemptId,
+          runId: failedRunId,
+          providerThreadId: oldProviderThreadId,
+          status: "failed" as const,
+        },
+      ],
+      providerTurns: [
+        ...projection.providerTurns,
+        {
+          id: ProviderTurnId.make("usage-limit-turn"),
+          providerThreadId: oldProviderThreadId,
+          nodeId: rootNodeId,
+          runAttemptId: usageLimitAttemptId,
+          nativeTurnRef: null,
+          ordinal: 1,
+          status: "failed" as const,
+          startedAt: now,
+          completedAt: now,
+        },
+      ],
+      turnItems: [
+        ...projection.turnItems,
+        {
+          id: TurnItemId.make("usage-limit-failure"),
+          threadId,
+          runId: failedRunId,
+          nodeId: rootNodeId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          type: "error",
+          status: "failed",
+          title: "Usage limit reached",
+          startedAt: now,
+          completedAt: now,
+          updatedAt: now,
+          failure: {
+            class: "usage_limit",
+            message: "Plan limit reached",
+            code: null,
+            retryable: null,
+          },
+        },
       ],
     };
   }
@@ -2256,6 +2340,23 @@ effectIt.effect("refuses unsupported resume instead of manufacturing a user prom
         }),
       ]),
     );
+  }),
+);
+
+effectIt.effect("continues a usage_limit failure without native resume using RESUME_PROMPT", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "",
+      manualContinuation: true,
+      usageLimitFailureContinuation: true,
+      nativeResumeUnsupported: true,
+      sideChat: { contextRun: "delivered" },
+    });
+    yield* harness.start;
+    expect(harness.startRootRun).toHaveBeenCalledTimes(1);
+    expect(harness.startTurn).toHaveBeenCalledTimes(1);
+    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe("Continue where you left off.");
+    expect(harness.startRootRun.mock.calls[0]?.[0].resume).toBe(false);
   }),
 );
 

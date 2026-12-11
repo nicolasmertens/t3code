@@ -535,6 +535,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage quota rate limit reset wake recover continue")],
   },
   {
+    id: "auto-failover-limited-threads",
+    title: msg("Auto-switch when a model hits its limit"),
+    to: "/settings/threads",
+    searchTerms: [msg("usage quota rate limit failover fallback switch model recover continue")],
+  },
+  {
     id: "auto-resume-limited-threads",
     title: msg("Resume after usage limits"),
     to: "/settings/threads",

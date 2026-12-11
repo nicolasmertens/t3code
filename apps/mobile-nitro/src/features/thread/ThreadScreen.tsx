@@ -160,6 +160,7 @@ import {
   TimelineEntry,
   type TimelineRow,
 } from "./Timeline.tsx";
+import { openModelPicker } from "../modelPicker/ModelPicker.tsx";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard.tsx";
 import {
   syncWorktreeSetupDetails,
@@ -334,9 +335,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   const thread = useAtomValue(environmentThreadDetails.quietThreadAtom(threadRef));
   const shell = useAtomValue(environmentThreadShells.threadShellAtom(threadRef));
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? [];
-  const windowsHost =
-    useAtomValue(serverEnvironment.configValueAtom(environmentId))?.environment.platform.os ===
-    "windows";
+  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
+  const windowsHost = serverConfig?.environment.platform.os === "windows";
   const {
     hasMoreHistory,
     loading: historyLoading,
@@ -1514,6 +1514,16 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                       key={shell.latestRun?.runId}
                       thread={shell}
                       environmentId={environmentId}
+                      serverConfig={serverConfig}
+                      {...(canOperate
+                        ? {
+                            onSwitchModelAndContinue: async (selection) => {
+                              if (missingWorkspace !== null) return;
+                              await resumeThreadRun(threadRef, selection);
+                            },
+                            onChooseModel: () => openModelPicker(threadRef),
+                          }
+                        : {})}
                     />
                   ) : null}
                   <ChildThreadApprovals threadRef={threadRef} />

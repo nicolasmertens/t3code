@@ -31,6 +31,7 @@ describe("projectThreadAwarenessV2", () => {
         | "pendingRuntimeRequest"
         | "lineage"
         | "settledOverride"
+        | "lastErrorClass"
       >
     > = {},
   ) => ({
@@ -216,5 +217,22 @@ describe("projectThreadAwarenessV2", () => {
         }),
       }),
     ).toMatchObject({ phase: "running", headline: "Agent is working" });
+  });
+
+  it("reports clear usage-limit headline and action detail for quota failures", () => {
+    expect(
+      projectThreadAwarenessV2({
+        environmentId: "env-1" as EnvironmentId,
+        project,
+        thread: v2Thread({
+          status: "failed",
+          lastErrorClass: "usage_limit",
+        }),
+      }),
+    ).toMatchObject({
+      phase: "failed",
+      headline: "Usage limit reached",
+      detail: "Hit usage limit. Open to choose another model and continue.",
+    });
   });
 });

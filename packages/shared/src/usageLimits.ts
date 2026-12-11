@@ -11,6 +11,7 @@ import {
   isProviderAvailable,
   PROVIDER_DISPLAY_NAMES,
   type ServerProvider,
+  type ServerProviderModel,
   type ServerProviderUsageLimits,
   type ServerProviderUsageWindow,
   type UsageLimitSourceAccount,
@@ -21,6 +22,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
+import { createModelSelection, resolveSelectableModel } from "./model.ts";
 
 const MINUTE = 60_000;
 
@@ -40,6 +42,24 @@ function antigravityWindowLimitsModel(
   );
 }
 
+const EXHAUSTED_USED_PERCENT_THRESHOLD = 99.5;
+
+const UNFILTERED_MODEL_PATTERN = /abliterat|uncensored/i;
+
+export type HealthyModelAlternativeReason =
+  | "configured_fallback"
+  | "sibling_account"
+  | "favorite"
+  | "available";
+
+export interface HealthyModelAlternative {
+  readonly selection: ModelSelection;
+  readonly providerDisplayName: string;
+  readonly modelLabel: string;
+  readonly remainingPct: number | null;
+  readonly reason: HealthyModelAlternativeReason;
+}
+
 export function exhaustedUsageWindow(
   provider: ServerProvider | undefined,
   now: number,
@@ -48,7 +68,7 @@ export function exhaustedUsageWindow(
   const windows = provider?.usageLimits?.windows ?? [];
   const exhausted = windows.filter(
     (window) =>
-      (window.usedPercent ?? 0) >= 100 &&
+      (window.usedPercent ?? 0) >= EXHAUSTED_USED_PERCENT_THRESHOLD &&
       (model === undefined || window.modelIds === undefined || window.modelIds.includes(model)) &&
       (model === undefined ||
         window.providerIds === undefined ||
@@ -84,6 +104,305 @@ export function exhaustedUsageWindow(
   }
 }
 
+function isUnfilteredModel(model: string, modelLabel?: string): boolean {
+  return (
+    UNFILTERED_MODEL_PATTERN.test(model) ||
+    (modelLabel !== undefined && UNFILTERED_MODEL_PATTERN.test(modelLabel))
+  );
+}
+
+function resolveModelEntry(
+  provider: ServerProvider,
+  requestedModel: string,
+  allowUnlisted: boolean,
+): ServerProviderModel | { readonly slug: string; readonly name: string } | null {
+  if (provider.models.length > 0) {
+    const slug = resolveSelectableModel(provider.driver, requestedModel, provider.models);
+    if (slug !== null) {
+      return (
+        provider.models.find((entry) => entry.slug === slug) ?? {
+          slug,
+          name: slug,
+        }
+      );
+    }
+    return allowUnlisted ? { slug: requestedModel, name: requestedModel } : null;
+  }
+  return allowUnlisted ? { slug: requestedModel, name: requestedModel } : null;
+}
+
+function isProviderUsableForSelection(input: {
+  readonly provider: ServerProvider | undefined;
+  readonly settings?: ServerSettings;
+  readonly projectId?: ProjectId | null;
+  readonly excludeInstanceIds?: ReadonlySet<string>;
+}): input is {
+  readonly provider: ServerProvider;
+  readonly settings?: ServerSettings;
+  readonly projectId?: ProjectId | null;
+  readonly excludeInstanceIds?: ReadonlySet<string>;
+} {
+  const { provider } = input;
+  return Boolean(
+    provider &&
+    provider.enabled &&
+    provider.installed &&
+    provider.auth.status !== "unauthenticated" &&
+    isProviderAvailable(provider) &&
+    !input.excludeInstanceIds?.has(provider.instanceId) &&
+    (!input.settings?.providerInstances ||
+      !input.settings?.projectSettingsOverrides ||
+      resolveProjectProviderInstanceEnabled(
+        input.settings,
+        input.projectId ?? null,
+        provider.instanceId,
+      )),
+  );
+}
+
+function compareQuotaPreference(aPct: number | null, bPct: number | null): number {
+  if (aPct !== null && bPct === null) return -1;
+  if (aPct === null && bPct !== null) return 1;
+  if (aPct !== null && bPct !== null && aPct !== bPct) return bPct - aPct;
+  return 0;
+}
+
+export function collectHealthyModelAlternatives(input: {
+  readonly exhaustedSelection: ModelSelection;
+  readonly fallbackSelection?: ModelSelection | null;
+  readonly providers: readonly ServerProvider[];
+  readonly settings?: ServerSettings;
+  readonly projectId?: ProjectId | null;
+  readonly now: number;
+  readonly excludeInstanceIds?: ReadonlySet<string>;
+  readonly limit?: number;
+}): ReadonlyArray<HealthyModelAlternative> {
+  const exhaustedProvider = input.providers.find(
+    (entry) => entry.instanceId === input.exhaustedSelection.instanceId,
+  );
+  const exhaustedModelEntry = exhaustedProvider
+    ? resolveModelEntry(exhaustedProvider, input.exhaustedSelection.model, true)
+    : null;
+  const allowUnfiltered = isUnfilteredModel(
+    input.exhaustedSelection.model,
+    exhaustedModelEntry?.name,
+  );
+  const exhaustedKey = `${input.exhaustedSelection.instanceId}:${exhaustedModelEntry?.slug ?? input.exhaustedSelection.model}`;
+
+  const seen = new Set<string>([
+    exhaustedKey,
+    `${input.exhaustedSelection.instanceId}:${input.exhaustedSelection.model}`,
+  ]);
+  const results: HealthyModelAlternative[] = [];
+
+  const hiddenByInstance = new Map<string, ReadonlySet<string>>();
+  for (const [instanceId, prefs] of Object.entries(
+    input.settings?.providerModelPreferences ?? {},
+  )) {
+    hiddenByInstance.set(instanceId, new Set(prefs.hiddenModels));
+  }
+
+  const tryEvaluate = (inputCandidate: {
+    readonly provider: ServerProvider | undefined;
+    readonly selection: ModelSelection;
+    readonly allowUnlisted: boolean;
+    readonly allowUnfilteredOverride: boolean;
+    readonly respectHidden: boolean;
+    readonly reason: HealthyModelAlternativeReason;
+  }): HealthyModelAlternative | null => {
+    const { provider, selection } = inputCandidate;
+    if (
+      !provider ||
+      !isProviderUsableForSelection({
+        provider,
+        ...(input.settings ? { settings: input.settings } : {}),
+        ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+        ...(input.excludeInstanceIds ? { excludeInstanceIds: input.excludeInstanceIds } : {}),
+      })
+    ) {
+      return null;
+    }
+    const resolvedModel = resolveModelEntry(
+      provider,
+      selection.model,
+      inputCandidate.allowUnlisted,
+    );
+    if (resolvedModel === null) return null;
+    if (
+      inputCandidate.respectHidden &&
+      hiddenByInstance.get(provider.instanceId)?.has(resolvedModel.slug)
+    ) {
+      return null;
+    }
+    if (
+      !inputCandidate.allowUnfilteredOverride &&
+      isUnfilteredModel(resolvedModel.slug, resolvedModel.name)
+    ) {
+      return null;
+    }
+    const dedupeKey = `${provider.instanceId}:${resolvedModel.slug}`;
+    if (seen.has(dedupeKey)) return null;
+    if (exhaustedUsageWindow(provider, input.now, resolvedModel.slug)) return null;
+    const quota = summarizeAccountQuota(
+      provider.driver,
+      provider.usageLimits,
+      resolvedModel.slug,
+      input.now,
+      provider.models,
+    );
+    if (quota.exhausted) return null;
+
+    const normalizedSelection =
+      resolvedModel.slug === selection.model
+        ? selection
+        : createModelSelection(provider.instanceId, resolvedModel.slug, selection.options);
+    return {
+      selection: normalizedSelection,
+      providerDisplayName:
+        provider.displayName?.trim() ||
+        PROVIDER_DISPLAY_NAMES[provider.driver] ||
+        provider.instanceId,
+      modelLabel: resolvedModel.name,
+      remainingPct: quota.remainingPct,
+      reason: inputCandidate.reason,
+    };
+  };
+
+  const pushCandidate = (candidate: HealthyModelAlternative | null) => {
+    if (candidate === null) return;
+    const key = `${candidate.selection.instanceId}:${candidate.selection.model}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    results.push(candidate);
+  };
+
+  // 1. Explicit configured fallback selection.
+  if (input.fallbackSelection) {
+    const fallbackProvider = input.providers.find(
+      (entry) => entry.instanceId === input.fallbackSelection?.instanceId,
+    );
+    pushCandidate(
+      tryEvaluate({
+        provider: fallbackProvider,
+        selection: input.fallbackSelection,
+        allowUnlisted: true,
+        allowUnfilteredOverride: true,
+        respectHidden: false,
+        reason: "configured_fallback",
+      }),
+    );
+  }
+
+  // 2. Healthy sibling accounts offering the exact same model (sorted by highest remaining quota).
+  if (exhaustedProvider !== undefined) {
+    const siblingMatches: HealthyModelAlternative[] = [];
+    for (const provider of input.providers) {
+      if (
+        provider.driver !== exhaustedProvider.driver ||
+        provider.instanceId === exhaustedProvider.instanceId
+      ) {
+        continue;
+      }
+      const candidate = tryEvaluate({
+        provider,
+        selection: createModelSelection(
+          provider.instanceId,
+          exhaustedModelEntry?.slug ?? input.exhaustedSelection.model,
+          input.exhaustedSelection.options,
+        ),
+        allowUnlisted: provider.models.length === 0,
+        allowUnfilteredOverride: allowUnfiltered,
+        respectHidden: false,
+        reason: "sibling_account",
+      });
+      if (candidate !== null) siblingMatches.push(candidate);
+    }
+    siblingMatches.sort((a, b) => compareQuotaPreference(a.remainingPct, b.remainingPct));
+    for (const candidate of siblingMatches) pushCandidate(candidate);
+  }
+
+  // 3. Healthy favorites (same driver first, subscription quota ahead of API/unknown, higher % first).
+  const favoriteCandidates: Array<{
+    readonly alt: HealthyModelAlternative;
+    readonly sameDriver: boolean;
+  }> = [];
+  for (const favorite of input.settings?.favorites ?? []) {
+    const provider = input.providers.find((entry) => entry.instanceId === favorite.provider);
+    const alt = tryEvaluate({
+      provider,
+      selection: createModelSelection(favorite.provider, favorite.model),
+      allowUnlisted: false,
+      allowUnfilteredOverride: allowUnfiltered,
+      respectHidden: true,
+      reason: "favorite",
+    });
+    if (alt !== null && provider !== undefined) {
+      favoriteCandidates.push({
+        alt,
+        sameDriver: exhaustedProvider !== undefined && provider.driver === exhaustedProvider.driver,
+      });
+    }
+  }
+  favoriteCandidates.sort(
+    (a, b) =>
+      compareQuotaPreference(a.alt.remainingPct, b.alt.remainingPct) ||
+      Number(b.sameDriver) - Number(a.sameDriver),
+  );
+  for (const entry of favoriteCandidates) pushCandidate(entry.alt);
+
+  // 4. Other healthy models on sibling accounts or other enabled providers.
+  const otherCandidates: Array<{
+    readonly alt: HealthyModelAlternative;
+    readonly sameDriver: boolean;
+    readonly isDefault: boolean;
+  }> = [];
+  for (const provider of input.providers) {
+    const sameDriver =
+      exhaustedProvider !== undefined && provider.driver === exhaustedProvider.driver;
+    const orderedModels = [...provider.models].sort(
+      (a, b) => Number(Boolean(b.isDefault)) - Number(Boolean(a.isDefault)),
+    );
+    for (const model of orderedModels) {
+      const alt = tryEvaluate({
+        provider,
+        selection: createModelSelection(provider.instanceId, model.slug),
+        allowUnlisted: false,
+        allowUnfilteredOverride: allowUnfiltered,
+        respectHidden: true,
+        reason: "available",
+      });
+      if (alt !== null) {
+        otherCandidates.push({
+          alt,
+          sameDriver,
+          isDefault: Boolean(model.isDefault),
+        });
+      }
+    }
+  }
+  otherCandidates.sort(
+    (a, b) =>
+      compareQuotaPreference(a.alt.remainingPct, b.alt.remainingPct) ||
+      Number(b.sameDriver) - Number(a.sameDriver) ||
+      Number(b.isDefault) - Number(a.isDefault),
+  );
+  for (const entry of otherCandidates) pushCandidate(entry.alt);
+
+  return input.limit === undefined ? results : results.slice(0, Math.max(0, input.limit));
+}
+
+export function resolveAutoFallbackModelSelection(input: {
+  readonly exhaustedSelection: ModelSelection;
+  readonly fallbackSelection?: ModelSelection | null;
+  readonly providers: readonly ServerProvider[];
+  readonly settings?: ServerSettings;
+  readonly projectId?: ProjectId | null;
+  readonly now: number;
+  readonly excludeInstanceIds?: ReadonlySet<string>;
+}): HealthyModelAlternative | null {
+  return collectHealthyModelAlternatives({ ...input, limit: 1 })[0] ?? null;
+}
+
 export function resolveNewThreadModelSelection(input: {
   readonly defaultSelection: ModelSelection | null;
   readonly explicitSelection?: ModelSelection | null;
@@ -95,30 +414,21 @@ export function resolveNewThreadModelSelection(input: {
 }) {
   const selection = input.explicitSelection ?? input.defaultSelection;
   const unchanged = { selection, fallback: null };
-  if (input.explicitSelection || !selection || !input.fallbackSelection) return unchanged;
+  if (input.explicitSelection || !selection) return unchanged;
   const provider = input.providers.find((entry) => entry.instanceId === selection.instanceId);
   const window = exhaustedUsageWindow(provider, input.now, selection.model);
-  const fallback = input.providers.find(
-    (entry) => entry.instanceId === input.fallbackSelection?.instanceId,
-  );
-  if (
-    !provider ||
-    !window ||
-    !fallback?.enabled ||
-    !fallback.installed ||
-    fallback.auth.status === "unauthenticated" ||
-    !isProviderAvailable(fallback) ||
-    exhaustedUsageWindow(fallback, input.now, input.fallbackSelection.model) ||
-    (input.settings &&
-      !resolveProjectProviderInstanceEnabled(
-        input.settings,
-        input.projectId ?? null,
-        fallback.instanceId,
-      ))
-  )
-    return unchanged;
+  if (!provider || !window) return unchanged;
+  const fallback = resolveAutoFallbackModelSelection({
+    exhaustedSelection: selection,
+    fallbackSelection: input.fallbackSelection,
+    providers: input.providers,
+    ...(input.settings ? { settings: input.settings } : {}),
+    ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+    now: input.now,
+  });
+  if (!fallback) return unchanged;
   return {
-    selection: input.fallbackSelection,
+    selection: fallback.selection,
     fallback: { provider, resetsAt: window.resetsAt ?? null },
   };
 }
@@ -1195,7 +1505,7 @@ function claudeScopeToken(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "_");
 }
 
-function usageWindowAppliesToModel(
+export function usageWindowAppliesToModel(
   driver: ServerProvider["driver"],
   window: ServerProviderUsageWindow,
   model: string,
@@ -1283,7 +1593,7 @@ function summarizeAccountQuota(
   return {
     remainingPct: Math.max(0, 100 - maxUsed),
     resetsAtMs,
-    exhausted: maxUsed >= 100,
+    exhausted: maxUsed >= EXHAUSTED_USED_PERCENT_THRESHOLD,
   };
 }
 

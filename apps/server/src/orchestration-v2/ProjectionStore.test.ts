@@ -8519,6 +8519,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
         if (lastErrorClass === "usage_limit") {
           assert.deepEqual(candidate, {
             id: sqlShell.id,
+            projectId: sqlShell.projectId,
+            modelSelection: sqlShell.modelSelection,
             status: sqlShell.status,
             lastErrorClass: sqlShell.lastErrorClass,
             usageLimitResetAt: sqlShell.usageLimitResetAt,
@@ -8762,6 +8764,24 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           autoResume: true,
         })).find((row) => row.id === threadId),
       );
+      yield* sql`UPDATE orchestration_v2_projection_turn_items
+        SET payload_json = json_remove(payload_json, '$.failure.resetAt')
+        WHERE turn_item_id = 'limit-shell:error'`;
+      assert.isUndefined(
+        (yield* store.getLimitRecoveryCandidates({ ...recoveryOptions, autoFailover: false })).find(
+          (row) => row.id === threadId,
+        ),
+      );
+      const failoverCandidate = (yield* store.getLimitRecoveryCandidates({
+        ...recoveryOptions,
+        autoFailover: true,
+      })).find((row) => row.id === threadId);
+      assert.isDefined(failoverCandidate);
+      assert.equal(failoverCandidate?.projectId, ProjectId.make("project:limit-shell"));
+      assert.deepEqual(failoverCandidate?.modelSelection, modelSelection);
+      yield* sql`UPDATE orchestration_v2_projection_turn_items
+        SET payload_json = json_set(payload_json, '$.failure.resetAt', ${limitItem.failure.resetAt})
+        WHERE turn_item_id = 'limit-shell:error'`;
       yield* sql`UPDATE orchestration_v2_projection_threads SET payload_json = ${originalRow!.payload_json} WHERE thread_id = ${threadId}`;
       const session = {
         id: ProviderSessionId.make("session:limit-shell:shared"),
